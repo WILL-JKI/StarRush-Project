@@ -98,8 +98,11 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _restart_encounter() -> void:
+	for projectile in get_tree().get_nodes_in_group("boss_projectile"):
+		if is_instance_valid(projectile):
+			projectile.queue_free()
 	for child in get_children():
-		if child is SerpentProjectile or child is PlayerBolt:
+		if child is PlayerBolt:
 			child.queue_free()
 
 	player.global_position = _player_spawn

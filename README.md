@@ -1,6 +1,6 @@
 # StarRush
 
-Protótipo 3D de **Boss Rush** feito em **Godot 4.8**. Você controla a **Tsuba** em arenas de teste e enfrenta bosses a partir de um hub de debug. O boss atual é o **Destroyer Serpent**, uma serpente metálica procedural com vários ataques e uma fase 2 colossal.
+Protótipo 3D de **Boss Rush** feito em **Godot 4.8**. Você controla a **Tsuba** em arenas de teste e enfrenta bosses a partir de um hub de debug. Os bosses atuais são o **Destroyer Serpent**, uma serpente metálica procedural com vários ataques e uma fase 2 colossal, e **Aurelia & Serena — Irmãs da Dança**, duelistas procedurais cuja batalha vira coreografia sincronizada na fase 2.
 
 ## Requisitos
 
@@ -64,7 +64,8 @@ res://
 │   └── shaders/
 ├── bosses/
 │   ├── boss_catalog.gd         # Catálogo de bosses disponíveis
-│   └── destroyer_serpent/      # Cena, script, projétil e shader do boss atual
+│   ├── destroyer_serpent/      # Serpente metálica procedural e projétil
+│   └── dance_sisters/          # Irmãs da Dança: controlador, atores procedurais, agulhas e telegraphs
 ├── characters/
 │   ├── shared/                 # Movimento/fachada do jogador e componentes de HP, câmera, arma e visual
 │   └── tsuba/                  # Cena e modelos da Tsuba
@@ -86,7 +87,12 @@ Para um novo boss funcionar no hub, na arena e no Modo Dev, a cena raiz dele dev
 - emitir `health_changed(current_hp, max_hp)` e `defeated`;
 - opcionalmente emitir `state_changed(state_name)` e `phase_changed(phase)` para atualizar o HUD.
 
-Depois disso, basta adicionar a entrada do boss no catálogo. Os detalhes e as convenções completas estão no `AGENTS.md`.
+Depois disso, basta adicionar a entrada do boss no catálogo. Projéteis de boss devem entrar no grupo `"boss_projectile"` para a arena limpar todos no restart. Os detalhes e as convenções completas estão no `AGENTS.md`.
+
+## Bosses
+
+- **The Destroyer (Serpente Metálica):** corpo segmentado procedural, ataques subterrâneos/aéreos, laser e fase 2 colossal com HP recarregado.
+- **Aurelia & Serena (Irmãs da Dança):** HP compartilhado de 2200. Na fase 1, Aurelia duela sozinha com investidas telegrafadas, valsa de três passos, agulhas e slam com onda de choque, enquanto Serena observa sem hurtbox ativa. Aos 58% de HP, Serena entra e os ataques viram dança sincronizada: investidas cruzadas em X, chamada e resposta, órbita espelhada, dueto de agulhas e slams duplos escalonados. O visual atual é procedural e pode ser substituído por modelos importados depois.
 
 ## Validação
 

@@ -20,6 +20,17 @@ const BOSSES: Array[Dictionary] = [
 		"defeated_banner": "DESTROYER DERROTADO!\nPressione [R] para enfrentar novamente",
 		"initial_state_label": "Aproximação Subterrânea",
 	},
+	{
+		"id": "dance_sisters",
+		"display_name": "Aurelia & Serena (Irmãs da Dança)",
+		"scene_path": "res://bosses/dance_sisters/dance_sisters.tscn",
+		"spawn_position": Vector3.ZERO,
+		"hud_title": "IRMÃS DA DANÇA",
+		"phase2_hud_title": "DANÇA SINCRONIZADA",
+		"phase2_banner": "FASE 2!\nSERENA ENTRA NA DANÇA!",
+		"defeated_banner": "IRMÃS DA DANÇA DERROTADAS!\nPressione [R] para enfrentar novamente",
+		"initial_state_label": "Reverência Inicial",
+	},
 ]
 
 

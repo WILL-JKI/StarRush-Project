@@ -31,12 +31,18 @@ res://
 │   └── dev_mode.gd             # Autoload global do Modo Dev [F1] (voo, god mode, atributos, teleporte)
 ├── bosses/                     # Chefes do Boss Rush (1 subpasta por boss)
 │   ├── boss_catalog.gd         # Catálogo de bosses (id, nome, cena, spawn e textos de HUD)
-│   └── destroyer_serpent/
-│       ├── destroyer_serpent.tscn
-│       ├── destroyer_serpent.gd
-│       ├── serpent_projectile.gd
-│       └── shaders/
-│           └── boss_core.gdshader
+│   ├── destroyer_serpent/
+│   │   ├── destroyer_serpent.tscn
+│   │   ├── destroyer_serpent.gd
+│   │   ├── serpent_projectile.gd
+│   │   └── shaders/
+│   │       └── boss_core.gdshader
+│   └── dance_sisters/
+│       ├── dance_sisters.tscn
+│       ├── dance_sisters.gd        # Controlador da batalha/coreografia
+│       ├── dance_sister_actor.gd   # Visual procedural e hurtbox de cada irmã
+│       ├── needle_projectile.gd
+│       └── dance_telegraph.gd
 ├── characters/                 # Personagens jogáveis e controlador compartilhado
 │   ├── shared/
 │   │   ├── player_controller.gd  # Movimento e fachada pública do jogador
@@ -81,6 +87,7 @@ res://
   - emitir `health_changed(current_hp, max_hp)` e `defeated`;
   - opcionalmente emitir `state_changed(state_name)` e `phase_changed(phase)` para o HUD.
 - O `DevMode` encontra o boss atual pelo grupo `"boss"` (não pelo nome do nó) e usa apenas esse contrato, com checagens de método/propriedade antes de forçar fase 2, resetar ou derrotar.
+- Projéteis de boss devem entrar no grupo `"boss_projectile"`; a `boss_arena` limpa esse grupo (e os `PlayerBolt`s) no restart com `R`, sem conhecer classes específicas de cada boss.
 
 ### Boss (`bosses/destroyer_serpent/destroyer_serpent.gd`)
 - Construído proceduralmente com formas geométricas (`MeshInstance3D`) e materiais compartilhados + `boss_core.gdshader`. Entra no grupo `"boss"` no `_ready()` e segue o contrato mínimo acima.
@@ -90,8 +97,14 @@ res://
 - **Fase 2**: ao atingir `<= 10%` do HP máximo na Fase 1, o boss entra em `PHASE_TRANSITION`, recarrega o HP até 100%, dobra de tamanho (`scale` e espaçamento dos segmentos) e intensifica o visual/ritmo de combate.
 - **Sinais**: `health_changed(current_hp, max_hp)`, `state_changed(state_name)`, `phase_changed(phase)`, `defeated`.
 
+### Boss (`bosses/dance_sisters/dance_sisters.gd`)
+- **Aurelia & Serena — Irmãs da Dança** (`dance_sisters`): duelistas procedurais originais inspiradas em batalhas sincronizadas. O controlador (`dance_sisters.gd`) cuida da coreografia/estados; `dance_sister_actor.gd` constrói o visual temporário com primitivas, poses procedurais e hurtbox de cada irmã, para facilitar substituir por modelo importado depois. Telegraphs planos ficam em `dance_telegraph.gd` e agulhas em `needle_projectile.gd`.
+- HP compartilhado de 2200, sem refill. Na **fase 1**, Aurelia (verde-azulado/dourado) luta sozinha com Passo Cortante, Agulhas em Compassos, Valsa de Três Passos e Queda da Reverência; Serena (rosa/violeta) observa flutuando ao fundo, visível mas com hurtbox inativa.
+- Aos **58% de HP**, entra a fase 2 após reverência/sincronização: Serena ativa a hurtbox e os ataques viram coreografia dupla — Cruzamento em X, Chamada e Resposta, Órbita Espelhada, Dueto de Agulhas e Reverência Dupla (slams escalonados). Dano letal derrota mesmo cruzando o limiar; forçar 10% de HP no DevMode dispara a fase 2.
+- Danos iniciais: contato 12, investida 16–18, agulha 10, slam 24. Investidas/slams têm telegraph no chão, pausas de leitura e recuperação vulnerável. Cada irmã ativa tem `Area3D` no grupo `"boss_hurtbox"` com metadados `boss_ref` e `segment_node` apontando para o ator atingido.
+
 ### Obstáculos e Projéteis
-- `PlayerBolt` e `SerpentProjectile` são destruídos ao colidir com `StaticBody3D` (paredes e obstáculos sólidos de `boss_arena.gd` servem como cobertura real além de teste de *wall jump*).
+- `PlayerBolt`, `SerpentProjectile` e `DanceNeedleProjectile` são destruídos ao colidir com `StaticBody3D` (paredes e obstáculos sólidos de `boss_arena.gd` servem como cobertura real além de teste de *wall jump*). Projéteis de boss usam o grupo comum `"boss_projectile"`.
 
 ---
 
