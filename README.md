@@ -155,7 +155,8 @@ As ações ficam no **InputMap** do `project.godot` (`Project Settings > Input M
 | `restart_encounter` | `R` | Reiniciar o combate na Boss Arena |
 | `toggle_dev_mode` | `F1` | Abrir/fechar o Modo Dev |
 | `fly_down` | `Ctrl` ou `C` | Descer no modo voo do Modo Dev |
-| — | Mouse / scroll | Girar a câmera / zoom |
+| — | Mouse / scroll | Girar a câmera / zoom (em 1ª pessoa, scroll ajusta o FOV) |
+| `toggle_camera` | `V` | Alternar primeira/terceira pessoa |
 | `pause_game` | `Esc` ou `P` | Pausar (arena) / abrir menu (hub); fecha painéis abertos primeiro |
 | `open_settings` | `F2` | Configurações de áudio, câmera, acessibilidade e vídeo |
 | `open_help` | `H` | Ajuda, controles e rever tutorial |
@@ -172,7 +173,8 @@ Teclado/mouse e controle funcionam **juntos**, e os prompts na tela (HUD, tutori
 | `RT` | Atirar, com mira assistida leve configurável |
 | `A` / `B` | Pular/confirmar • Dash-correr/cancelar |
 | `X` / `Y` | Interagir/portal • Invocar boss (2×) / próximo terreno |
-| `LB` / `RB` | Zoom −/+ (no códice, cicla as abas; `LB` também é reroll) |
+| `LB` / `RB` | Zoom −/+ ou FOV em 1ª pessoa (no códice, cicla as abas; `LB` também é reroll) |
+| `Share` | Alternar primeira/terceira pessoa |
 | `LT` | Banir a carta focada no level up |
 | `Back` / `Start` / `R3` | Reiniciar run • Pausa • Ajuda |
 | D-pad/analógico + `A`/`B` | Navegar em menus, loja, códice, configurações e cartas |
@@ -187,7 +189,7 @@ Em **Configurações (F2) > Idioma**, escolha **Automático**, **Português** ou
 
 O jogo tem **áudio 100% procedural**, sem arquivos de som: efeitos sintetizados em runtime (tiro, acertos, mortes, XP, level up, compra, dash, elites/eventos, boss, vitória/derrota) com limites anti-spam, e música ambiente em loop que muda entre hub, preparação e boss, com tom levemente diferente por terreno.
 
-**Esc/P** (ou **Start**) pausa de verdade na arena (continuar, configurações, ajuda, reiniciar ou voltar ao hub) e abre o menu no hub. **F2** abre as configurações: idioma automático/português/inglês, volumes geral/SFX/música e mute, sensibilidade do mouse, inverter Y, deadzone/curva/sensibilidade do gamepad, mira assistida, vibração, remapeamento de controles, tremor de câmera, intensidade de flashes, hitstop, números de dano, tamanho do HUD/fontes, telegraphs em alto contraste, qualidade de partículas, tela cheia, resolução e VSync — tudo aplicado na hora, persistido separado do save de progresso e com botão de restaurar padrões. **H** abre a ajuda com objetivo, controles e leitura de combate.
+**Esc/P** (ou **Start**) pausa de verdade na arena (continuar, configurações, ajuda, reiniciar ou voltar ao hub) e abre o menu no hub. **F2** abre as configurações: idioma automático/português/inglês, câmera preferida (terceira pessoa é o padrão), FOV e balanço de cabeça da primeira pessoa, indicadores direcionais, volumes geral/SFX/música e mute, sensibilidade do mouse, inverter Y, deadzone/curva/sensibilidade do gamepad, mira assistida, vibração, remapeamento de controles, tremor de câmera, intensidade de flashes, hitstop, números de dano, tamanho do HUD/fontes, telegraphs em alto contraste, qualidade de partículas, tela cheia, resolução e VSync — tudo aplicado na hora, persistido separado do save de progresso e com botão de restaurar padrões. **H** abre a ajuda com objetivo, controles e leitura de combate.
 
 Na primeira vez, um **tutorial contextual** curto acompanha os primeiros passos (mover/câmera, terrenos/loja, atirar/dash, XP, cartas e invocação do boss com **B**), avançando pelas suas ações sem bloquear o jogo; dá para pular com **Ctrl+Enter** e rever depois pela ajuda.
 
@@ -291,7 +293,9 @@ Depois disso, basta adicionar a entrada do boss no catálogo. Projéteis de boss
 
 ## Câmera
 
-A câmera mantém a distância do zoom ao passar por blocos/terreno: em vez de ser puxada para perto, o objeto entre a câmera e a Tsuba fica semitransparente até sair da linha de visão. Primeira pessoa é um plano futuro; por enquanto o modo é terceira pessoa com anti-oclusão.
+A câmera mantém a distância do zoom ao passar por blocos/terreno: em vez de ser puxada para perto, o objeto entre a câmera e a Tsuba fica semitransparente até sair da linha de visão.
+
+**Primeira pessoa é opcional** e terceira pessoa continua o padrão: aperte **V** (gamepad: **Share**, remapeável) ou escolha a câmera preferida em **Configurações (F2) > Câmera**. A troca é suave; o corpo some da câmera mas mantém a sombra, e a arma inicial vira um viewmodel procedural no canto da tela, com a cor do personagem. Em primeira pessoa o scroll/`LB/RB` ajusta o **FOV** (60–100) em vez da distância, o balanço de cabeça pode ser reduzido ou desligado, e setas direcionais avisam de onde veio o dano (vermelha) e ameaças próximas fora da visão (laranja) — tudo configurável e salvo nas preferências. Movimento, dash, pulo duplo, wall jump, tiro e mira assistida funcionam nos dois modos.
 
 ## Validação
 

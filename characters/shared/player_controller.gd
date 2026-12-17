@@ -154,6 +154,17 @@ var camera_max_distance: float:
 	set(value):
 		_set_delegated("CameraRig", "camera_max_distance", value)
 
+var camera_mode: String:
+	get:
+		var component := _get_camera_rig()
+		return component.camera_mode if component != null else str(_pending_delegated.get("camera_mode", "third_person"))
+	set(value):
+		var component := _get_camera_rig()
+		if component != null:
+			component.set_camera_mode(value)
+		else:
+			_pending_delegated["camera_mode"] = value
+
 var outline_enabled: bool:
 	get:
 		var component := _get_player_visual()
@@ -303,7 +314,7 @@ func _physics_process(delta: float) -> void:
 			_dash_timer = 0.0
 			_is_sprinting = false
 			if gameplay_allowed and Input.is_action_pressed("primary_attack") and _attack_input_active():
-				weapon.try_fire(self, camera_rig.camera, visual)
+				weapon.try_fire(self, camera_rig.camera, visual, camera_rig.is_first_person())
 			move_and_slide()
 			player_visual.update_movement_particles(delta, is_on_floor(), velocity, 0.0, sprint_speed)
 			player_visual.update_locomotion(velocity, move_speed, is_on_floor())
@@ -357,9 +368,12 @@ func _physics_process(delta: float) -> void:
 	if direction.length_squared() > 0.01 and _wall_jump_lock_timer <= 0.0:
 		var target_angle := atan2(direction.x, direction.z)
 		player_visual.face_toward(target_angle, turn_speed, delta)
+	if camera_rig.is_first_person():
+		# Corpo/sombra e dash sem direção seguem a câmera, não o strafe.
+		player_visual.set_facing(camera_rig.get_yaw() + PI)
 
 	if gameplay_allowed and Input.is_action_pressed("primary_attack") and _attack_input_active():
-		weapon.try_fire(self, camera_rig.camera, visual)
+		weapon.try_fire(self, camera_rig.camera, visual, camera_rig.is_first_person())
 
 	move_and_slide()
 	if not on_floor and is_on_floor():
@@ -386,7 +400,7 @@ func _process_fly_movement(direction: Vector3, delta: float) -> void:
 		player_visual.face_toward(target_angle, turn_speed, delta)
 
 	if gameplay_allowed and Input.is_action_pressed("primary_attack") and _attack_input_active():
-		weapon.try_fire(self, camera_rig.camera, visual)
+		weapon.try_fire(self, camera_rig.camera, visual, camera_rig.is_first_person())
 
 	move_and_slide()
 
@@ -440,9 +454,11 @@ func _start_dash(move_dir: Vector3) -> void:
 		audio.call("play_sfx", "dash", randf_range(0.95, 1.05))
 
 
-func _on_health_damaged(amount: float, shield_absorbed: float) -> void:
+func _on_health_damaged(amount: float, shield_absorbed: float, source_pos: Vector3 = Vector3.ZERO) -> void:
 	var audio := get_node_or_null("/root/AudioManager")
 	var polish := get_node_or_null("/root/PolishOverlay")
+	if polish != null and polish.has_method("directional_damage"):
+		polish.call("directional_damage", source_pos, maxf(amount, shield_absorbed))
 	if amount <= 0.0 and shield_absorbed > 0.0:
 		if audio != null:
 			audio.call("play_sfx", "shield_hit")
@@ -534,7 +550,9 @@ func _update_root_feedback() -> void:
 			var pulse := 1.0 + sin(Time.get_ticks_msec() * 0.012) * 0.06
 			_root_ring.scale = Vector3.ONE * pulse
 	if _root_label != null:
-		_root_label.visible = active
+		# Em primeira pessoa o anel no chão + HUD bastam; o rótulo 3D
+		# ficaria colado na câmera.
+		_root_label.visible = active and not camera_rig.is_first_person_target()
 		if active:
 			var input_manager := get_node_or_null("/root/InputManager")
 			var escape_prompt := "Dash/Pulo/Mover"

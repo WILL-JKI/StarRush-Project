@@ -56,6 +56,17 @@ var _achievement_label: Label
 var _achievement_queue: Array = []
 var _achievement_until_ms: int = 0
 var _achievement_signal_connected: bool = false
+## Indicadores direcionais de primeira pessoa (etapa 21): dano recebido e
+## ameaça próxima fora do campo de visão, ao redor do crosshair.
+var _damage_direction_label: Label
+var _threat_direction_label: Label
+var _first_person_crosshair: Label
+var _damage_direction: Vector3 = Vector3.ZERO
+var _damage_direction_timer: float = 0.0
+var _damage_direction_strength: float = 0.0
+var _threat_direction: Vector3 = Vector3.ZERO
+var _threat_timer: float = 0.0
+var _threat_scan_timer: float = 0.0
 
 
 func _ready() -> void:
@@ -349,8 +360,9 @@ func _refresh_tutorial() -> void:
 		return str(im.call("prompt", action)) if im != null else "[?]"
 	var gamepad := im != null and bool(im.call("is_gamepad_active"))
 	var texts := [
-		"① Mova-se com %s e gire a câmera com %s.\nAproxime-se da PORTA: TERRENOS e pressione %s." % [
-			"analógico esquerdo" if gamepad else "WASD", "analógico direito" if gamepad else "mouse", pr.call("interact")],
+		"① Mova-se com %s e gire a câmera com %s. %s alterna 1ª/3ª pessoa.\nAproxime-se da PORTA: TERRENOS e pressione %s." % [
+			"analógico esquerdo" if gamepad else "WASD", "analógico direito" if gamepad else "mouse",
+			pr.call("toggle_camera"), pr.call("interact")],
 		"② No painel, escolha o modo e a Floresta 1. A loja fica fora da run:\ncompre personagens, habilidades e opções com moedas.",
 		"③ Na preparação: %s atira, %s dá dash\n(toque) ou corre (segurar), %s pula." % [
 			pr.call("primary_attack"), pr.call("dash"), pr.call("jump")],
@@ -554,6 +566,39 @@ func shake(amount: float) -> void:
 	)
 
 
+## Dano vindo de fora da visão em primeira pessoa: seta vermelha ao redor
+## do crosshair apontando para a origem, acompanhando a câmera ao girar.
+func directional_damage(source_pos: Vector3, amount: float = 1.0) -> void:
+	var settings := _settings()
+	if settings != null and not bool(settings.call("get_bool", "directional_indicators")):
+		return
+	var player := get_tree().get_first_node_in_group("player") as Node3D
+	if player == null or source_pos == Vector3.ZERO:
+		return
+	var rig := player.get_node_or_null("CameraRig")
+	if rig == null or not bool(rig.call("is_first_person")):
+		return
+	var direction := source_pos - player.global_position
+	direction.y = 0.0
+	if direction.length_squared() < 0.01:
+		return
+	_damage_direction = direction.normalized()
+	_damage_direction_timer = 0.95
+	_damage_direction_strength = clampf(0.45 + amount / 35.0, 0.45, 1.0)
+
+
+func directional_damage_visible() -> bool:
+	return _damage_direction_label != null and _damage_direction_label.visible
+
+
+func threat_indicator_visible() -> bool:
+	return _threat_direction_label != null and _threat_direction_label.visible
+
+
+func first_person_crosshair_visible() -> bool:
+	return _first_person_crosshair != null and _first_person_crosshair.visible
+
+
 func hitstop(duration: float = 0.045, time_scale: float = 0.08) -> void:
 	var settings := _settings()
 	if settings == null or not bool(settings.call("get_bool", "hitstop_enabled")):
@@ -623,6 +668,7 @@ func _process(delta: float) -> void:
 		_flash_alpha = maxf(0.0, _flash_alpha - delta * 2.8)
 		_flash.color.a = _flash_alpha
 	_update_shake(delta)
+	_update_directional_indicators(delta)
 	_update_damage_numbers(delta)
 	_update_tutorial_context()
 	_update_achievement_toast()
@@ -862,7 +908,138 @@ func _build_ui() -> void:
 	_flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_flash.color = Color(1, 0.2, 0.15, 0)
 	add_child(_flash)
+	_build_directional_indicators()
 	_build_achievement_toast()
+
+
+func _build_directional_indicators() -> void:
+	_damage_direction_label = _direction_label("DamageDirectionIndicator", Color(1.0, 0.22, 0.16), 46)
+	_threat_direction_label = _direction_label("ThreatDirectionIndicator", Color(1.0, 0.62, 0.16), 34)
+	_first_person_crosshair = Label.new()
+	_first_person_crosshair.name = "FirstPersonCrosshair"
+	_first_person_crosshair.text = "+"
+	_first_person_crosshair.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_first_person_crosshair.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_first_person_crosshair.add_theme_font_size_override("font_size", 24)
+	_first_person_crosshair.add_theme_color_override("font_color", Color(0.85, 1.0, 1.0, 0.95))
+	_first_person_crosshair.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+	_first_person_crosshair.add_theme_constant_override("outline_size", 6)
+	_first_person_crosshair.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_first_person_crosshair.visible = false
+	add_child(_first_person_crosshair)
+
+
+func _direction_label(label_name: String, color: Color, font_size: int) -> Label:
+	var label := Label.new()
+	label.name = label_name
+	label.text = "▲"
+	label.custom_minimum_size = Vector2(64, 64)
+	label.size = Vector2(64, 64)
+	label.pivot_offset = Vector2(32, 32)
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	label.add_theme_font_size_override("font_size", font_size)
+	label.add_theme_color_override("font_color", color)
+	label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.92))
+	label.add_theme_constant_override("outline_size", 8)
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	label.visible = false
+	add_child(label)
+	return label
+
+
+func _update_directional_indicators(delta: float) -> void:
+	if _damage_direction_label == null:
+		return
+	_damage_direction_timer = maxf(0.0, _damage_direction_timer - delta)
+	_threat_timer = maxf(0.0, _threat_timer - delta)
+	_threat_scan_timer -= delta
+	var settings := _settings()
+	var enabled := settings == null or bool(settings.call("get_bool", "directional_indicators"))
+	var player := get_tree().get_first_node_in_group("player") as Node3D
+	var rig := player.get_node_or_null("CameraRig") if player != null else null
+	var first_person := rig != null and bool(rig.call("is_first_person"))
+	var camera := get_viewport().get_camera_3d()
+	var show := enabled and first_person and camera != null and _mode == "" and not get_tree().paused
+	# Crosshair próprio só onde a cena não tem um (planície/arena inicial);
+	# hub e Boss Arena já trazem o deles.
+	var scene := get_tree().current_scene
+	var scene_has_crosshair := scene != null and scene.find_child("Crosshair", true, false) != null
+	if _first_person_crosshair != null:
+		_first_person_crosshair.visible = first_person and _mode == "" and not scene_has_crosshair
+		if _first_person_crosshair.visible:
+			var viewport_size := get_viewport().get_visible_rect().size
+			_first_person_crosshair.size = Vector2(48, 48)
+			_first_person_crosshair.position = viewport_size * 0.5 - Vector2(24, 24)
+	if show and _threat_scan_timer <= 0.0:
+		_threat_scan_timer = 0.12
+		_scan_offscreen_threat(player, camera)
+	_place_direction_label(
+		_damage_direction_label, _damage_direction, camera,
+		show and _damage_direction_timer > 0.0,
+		clampf(_damage_direction_timer / 0.95, 0.0, 1.0) * _damage_direction_strength,
+		0.30
+	)
+	_place_direction_label(
+		_threat_direction_label, _threat_direction, camera,
+		show and _threat_timer > 0.0, 0.82, 0.38
+	)
+
+
+func _scan_offscreen_threat(player: Node3D, camera: Camera3D) -> void:
+	var forward := -camera.global_transform.basis.z
+	forward.y = 0.0
+	if forward.length_squared() < 0.01:
+		return
+	forward = forward.normalized()
+	var best_distance := 16.0
+	var best_direction := Vector3.ZERO
+	for group_name in ["run_enemy", "slime_minion", "vesper_minion", "enemy_projectile", "boss_projectile"]:
+		for node in get_tree().get_nodes_in_group(group_name):
+			if not (node is Node3D) or not is_instance_valid(node):
+				continue
+			if node.get("active") == false or node.get("dying") == true:
+				continue
+			var offset := (node as Node3D).global_position - player.global_position
+			offset.y = 0.0
+			var distance := offset.length()
+			if distance < 0.5 or distance >= best_distance:
+				continue
+			# Dentro do cone central a ameaça já é legível; avisa só fora dele.
+			if forward.dot(offset / distance) > 0.62:
+				continue
+			best_distance = distance
+			best_direction = offset / distance
+	if best_direction != Vector3.ZERO:
+		_threat_direction = best_direction
+		_threat_timer = 0.28
+
+
+func _place_direction_label(label: Label, world_direction: Vector3, camera: Camera3D,
+		visible_now: bool, alpha: float, radius_fraction: float) -> void:
+	label.visible = visible_now and world_direction != Vector3.ZERO and camera != null
+	if not label.visible:
+		return
+	var forward := -camera.global_transform.basis.z
+	forward.y = 0.0
+	var right := camera.global_transform.basis.x
+	right.y = 0.0
+	if forward.length_squared() < 0.01 or right.length_squared() < 0.01:
+		label.visible = false
+		return
+	forward = forward.normalized()
+	right = right.normalized()
+	var angle := atan2(world_direction.dot(right), world_direction.dot(forward))
+	var viewport_size := get_viewport().get_visible_rect().size
+	var radius := minf(viewport_size.x, viewport_size.y) * radius_fraction
+	var center := viewport_size * 0.5 + Vector2(sin(angle), -cos(angle)) * radius
+	label.size = Vector2(64, 64)
+	label.pivot_offset = Vector2(32, 32)
+	label.position = center - Vector2(32, 32)
+	label.rotation = angle
+	var color := label.get_theme_color("font_color")
+	color.a = clampf(alpha, 0.0, 1.0)
+	label.add_theme_color_override("font_color", color)
 
 
 func _build_achievement_toast() -> void:
@@ -1004,7 +1181,7 @@ func _build_help_box() -> VBoxContainer:
 Escolha um terreno, prepare-se derrotando monstros e coletando XP, monte a build nas cartas e derrote o boss. Terrenos desbloqueiam em sequência; moedas alimentam a loja fora da run.
 
 CONTROLES
-• WASD/setas — mover  •  Mouse — câmera  •  Scroll — zoom
+• WASD/setas — mover  •  Mouse — câmera  •  Scroll — zoom/FOV (1ª pessoa)  •  V — alternar 1ª/3ª pessoa
 • Clique esquerdo — atirar  •  Espaço — pular/pulo duplo/wall jump
 • Shift (toque) — dash invulnerável  •  Shift (segurar) — correr
 • E — portal/interagir  •  B duas vezes — invocar boss antes (bônus)
@@ -1013,7 +1190,7 @@ CONTROLES
 • Esc/P — pausa  •  F2 — configurações  •  H — ajuda  •  F1 — Modo Dev
 
 LEITURA DE COMBATE
-Telegraph amarelo/vermelho = saia da área ou pule/dash. Círculo verde/ciano = zona segura. Escudeiro quase não toma dano de frente: flanqueie. Atirador é bloqueado por cobertura.
+Telegraph amarelo/vermelho = saia da área ou pule/dash. Círculo verde/ciano = zona segura. Escudeiro quase não toma dano de frente: flanqueie. Atirador é bloqueado por cobertura. Em primeira pessoa, seta vermelha indica a origem do dano e seta laranja avisa ameaça próxima fora da visão; FOV, balanço de cabeça e indicadores ficam em Configurações > Câmera.
 
 TERRENOS E OBJETIVOS
 Cada Floresta tem props, hazard e 3 objetivos secundários opcionais no HUD. Poças de Geleia desaceleram; Conduítes descarregam após telegraph; Círculos do Compasso buffam dano/cadência; sombra do Eclipse desacelera e luz acelera. Objetivos pagam moedas bônus e nunca bloqueiam o próximo terreno.
@@ -1063,6 +1240,10 @@ func _build_settings_box() -> VBoxContainer:
 	_add_slider(rows, "music_volume", "Música", 0.0, 1.0, 0.05, true)
 	_add_check(rows, "mute_all", "Silenciar tudo")
 	rows.add_child(_section_label("CÂMERA E ACESSIBILIDADE"))
+	_add_camera_mode_option(rows)
+	_add_slider(rows, "first_person_fov", "FOV da primeira pessoa", 60.0, 100.0, 1.0, false)
+	_add_slider(rows, "first_person_head_bob", "Balanço de cabeça (1ª pessoa)", 0.0, 1.0, 0.05, true)
+	_add_check(rows, "directional_indicators", "Indicadores direcionais (1ª pessoa)")
 	_add_slider(rows, "mouse_sensitivity", "Sensibilidade do mouse", 0.35, 2.2, 0.05, true)
 	_add_check(rows, "invert_y", "Inverter eixo Y da câmera")
 	_add_slider(rows, "camera_shake", "Tremor de câmera", 0.0, 1.0, 0.05, true)
@@ -1164,6 +1345,26 @@ func _add_language_option(parent: VBoxContainer) -> void:
 	)
 
 
+func _add_camera_mode_option(parent: VBoxContainer) -> void:
+	var row := _setting_row(parent, "Câmera preferida")
+	var option := OptionButton.new()
+	option.name = "Setting_camera_mode_preference"
+	option.custom_minimum_size = Vector2(190, 32)
+	for text in ["Terceira pessoa", "Primeira pessoa"]:
+		option.add_item(text)
+	row.add_child(option)
+	_settings_controls["camera_mode_preference"] = {"control": option, "kind": "camera_mode"}
+	option.item_selected.connect(func(index: int):
+		if _syncing_settings:
+			return
+		var settings := _settings()
+		if settings != null:
+			settings.call("set_value", "camera_mode_preference",
+				"first_person" if index == 1 else "third_person")
+		_play_ui("ui_click")
+	)
+
+
 func _add_slider(parent: VBoxContainer, key: String, label_text: String,
 		min_value: float, max_value: float, step: float, percent: bool) -> void:
 	var row := _setting_row(parent, label_text)
@@ -1232,7 +1433,10 @@ func _update_slider_label(key: String, value: float) -> void:
 	var label := entry.get("value_label") as Label
 	if label == null:
 		return
-	label.text = "%d%%" % int(round(value * 100.0)) if bool(entry.get("percent", false)) else "%.2f" % value
+	if key == "first_person_fov":
+		label.text = "%.0f°" % value
+	else:
+		label.text = "%d%%" % int(round(value * 100.0)) if bool(entry.get("percent", false)) else "%.2f" % value
 
 
 func _refresh_settings_controls() -> void:
@@ -1254,6 +1458,9 @@ func _refresh_settings_controls() -> void:
 			if str(entry.get("kind", "")) == "language":
 				var mode := str(settings.call("get_value", key))
 				(control as OptionButton).select(maxi(0, ["auto", "pt", "en"].find(mode)))
+			elif str(entry.get("kind", "")) == "camera_mode":
+				var camera_mode := str(settings.call("get_value", key))
+				(control as OptionButton).select(1 if camera_mode == "first_person" else 0)
 			else:
 				(control as OptionButton).select(int(settings.call("get_int", key)))
 	_syncing_settings = false
@@ -1326,7 +1533,7 @@ func _help_body_text() -> String:
 Escolha um terreno, prepare-se derrotando monstros e coletando XP, monte a build nas cartas e derrote o boss. Terrenos desbloqueiam em sequência; moedas alimentam a loja fora da run.
 
 CONTROLES (%s)
-• %s — mover  •  %s — câmera  •  %s — zoom
+• %s — mover  •  %s — câmera  •  %s — zoom/FOV (1ª pessoa)  •  %s — alternar 1ª/3ª pessoa
 • %s — atirar  •  %s — pular/pulo duplo/wall jump
 • %s (toque) — dash invulnerável  •  %s (segurar) — correr
 • %s — portal/interagir  •  %s duas vezes — invocar boss antes (bônus)
@@ -1336,7 +1543,7 @@ CONTROLES (%s)
 Teclado/mouse e gamepad funcionam juntos; remapeie em Configurações > Remapear. Desconectar o controle em uso pausa a arena.
 
 LEITURA DE COMBATE
-Telegraph amarelo/vermelho = saia da área ou pule/dash. Círculo verde/ciano = zona segura. Escudeiro quase não toma dano de frente: flanqueie. Atirador é bloqueado por cobertura.
+Telegraph amarelo/vermelho = saia da área ou pule/dash. Círculo verde/ciano = zona segura. Escudeiro quase não toma dano de frente: flanqueie. Atirador é bloqueado por cobertura. Em primeira pessoa, seta vermelha indica a origem do dano e seta laranja avisa ameaça próxima fora da visão; FOV, balanço de cabeça e indicadores ficam em Configurações > Câmera.
 
 TERRENOS E OBJETIVOS
 Cada Floresta tem props, hazard e 3 objetivos secundários opcionais no HUD. Poças de Geleia desaceleram; Conduítes descarregam após telegraph; Círculos do Compasso buffam dano/cadência; sombra do Eclipse desacelera e luz acelera. Objetivos pagam moedas bônus e nunca bloqueiam o próximo terreno.
@@ -1344,7 +1551,7 @@ Cada Floresta tem props, hazard e 3 objetivos secundários opcionais no HUD. Po�
 MODOS
 Normal: um terreno + boss. Desafio Diário (após Floresta 1): seed da data fixa terreno/personagem/modificadores/cartas; bônus de 150 só na 1ª vitória do dia, repetir é treino. Boss Rush (após as 4 Florestas): 4 bosses em sequência com preparação curta, build mantida e cura parcial. Endless (após Floresta 4): ciclos de 3min + boss com escala crescente; sobreviva o máximo.""" % [
 		"gamepad" if gamepad else "teclado/mouse",
-		move_text, camera_text, zoom_text,
+		move_text, camera_text, zoom_text, _prompt("toggle_camera"),
 		_prompt("primary_attack"), _prompt("jump"),
 		_prompt("dash"), _prompt("dash"),
 		_prompt("interact"), _prompt("summon_boss"),

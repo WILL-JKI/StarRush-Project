@@ -125,6 +125,13 @@ def validate_structure() -> list[str]:
     )
     settings = read_text("core/game_settings.gd")
     require('"language_mode": "auto"' in settings, "game_settings.gd: language_mode padrão ausente", errors)
+    require(
+        '"camera_mode_preference": "third_person"' in settings,
+        "game_settings.gd: terceira pessoa deve continuar o padrão",
+        errors,
+    )
+    require('"id": "toggle_camera"' in settings, "game_settings.gd: toggle_camera não remapeável", errors)
+    require("toggle_camera={" in project, "project.godot: ação toggle_camera ausente", errors)
     localization_catalog = read_text("core/localization_catalog.gd")
     keyed = re.findall(r'"([a-z][a-z0-9_.]+)": \{"pt":', localization_catalog)
     require(len(keyed) >= 5, "localization_catalog.gd: poucas chaves estáveis", errors)

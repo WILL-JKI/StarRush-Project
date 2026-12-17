@@ -2,7 +2,7 @@ extends Node
 
 signal hp_changed(current_hp: float, max_hp: float)
 signal defeated
-signal damaged(amount: float, shield_absorbed: float)
+signal damaged(amount: float, shield_absorbed: float, source_pos: Vector3)
 signal healed(amount: float)
 
 @export var max_hp: float = 100.0
@@ -55,13 +55,13 @@ func take_damage(
 		remaining -= absorbed
 		if remaining <= 0.0:
 			_invuln_timer = invulnerability_duration
-			damaged.emit(0.0, absorbed)
+			damaged.emit(0.0, absorbed, source_pos)
 			return
 	var reduced_amount := remaining * (1.0 - clampf(armor_percent, 0.0, 0.75))
 	current_hp = maxf(0.0, current_hp - reduced_amount)
 	_invuln_timer = invulnerability_duration
 	hp_changed.emit(current_hp, max_hp)
-	damaged.emit(reduced_amount, amount - remaining)
+	damaged.emit(reduced_amount, amount - remaining, source_pos)
 
 	var away := body.global_position - source_pos
 	away.y = 0.0

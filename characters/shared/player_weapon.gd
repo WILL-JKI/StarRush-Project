@@ -64,7 +64,7 @@ func clear_projectiles() -> void:
 		bolt.deactivate()
 
 
-func try_fire(body: CharacterBody3D, camera: Camera3D, visual_root: Node3D) -> bool:
+func try_fire(body: CharacterBody3D, camera: Camera3D, visual_root: Node3D, first_person: bool = false) -> bool:
 	if not can_fire():
 		return false
 
@@ -78,11 +78,20 @@ func try_fire(body: CharacterBody3D, camera: Camera3D, visual_root: Node3D) -> b
 	query.exclude = [body.get_rid()]
 	query.collide_with_areas = true
 	var hit := space_state.intersect_ray(query)
+	var aim_distance := 65.0
 	if not hit.is_empty():
 		aim_target = hit.position
+		aim_distance = cam_origin.distance_to(aim_target)
 	aim_target = _apply_aim_assist(body, cam_origin, cam_dir, aim_target)
 
 	var spawn_pos := body.global_position + Vector3(0.0, 1.25, 0.0)
+	if first_person:
+		# Nasce perto do viewmodel, mas nunca além da cobertura que a mira
+		# já enxergou: encostado numa parede, o tiro não atravessa o bloco.
+		var forward_offset := clampf(aim_distance - 0.10, 0.14, 0.62)
+		spawn_pos = cam_origin + cam_dir * forward_offset \
+			+ camera.global_transform.basis.x.normalized() * 0.16 \
+			- camera.global_transform.basis.y.normalized() * 0.10
 	var base_direction := aim_target - spawn_pos
 	if base_direction.length_squared() < 0.001:
 		base_direction = cam_dir

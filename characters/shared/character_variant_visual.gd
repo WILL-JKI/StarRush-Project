@@ -11,6 +11,8 @@ class_name CharacterVariantVisual
 
 var character_id: String = "tsuba"
 var weapon_id: String = "bolt"
+var is_viewmodel: bool = false
+var _first_person_body_hidden: bool = false
 
 var _weapon_root: Node3D
 var _float_parts: Array[Node3D] = []
@@ -31,7 +33,68 @@ static func attach_to(player: Node, character: Dictionary, weapon: Dictionary) -
 	return visual
 
 
+## Viewmodel de primeira pessoa (etapa 21): só a arma procedural e um
+## amuleto com a cor do personagem, para a identidade continuar legível sem
+## o corpo bloquear a mira. A geometria aponta para +Z; o CameraRig gira o
+## conjunto para a frente da câmera (-Z).
+func setup_viewmodel(character: Dictionary, weapon: Dictionary) -> void:
+	is_viewmodel = true
+	scale = Vector3.ONE * 0.22
+	_outline_color = character.get("outline_color", Color(0.45, 0.95, 1.0))
+	character_id = str(character.get("id", "tsuba"))
+	weapon_id = str(weapon.get("id", "bolt"))
+	for child in get_children():
+		child.queue_free()
+		remove_child(child)
+	_float_parts.clear()
+	_base_positions.clear()
+	var accent: Color = character.get("accessory_color", Color(0.45, 0.95, 1.0))
+	_weapon_root = Node3D.new()
+	_weapon_root.name = "ViewmodelWeapon"
+	_weapon_root.position = Vector3.ZERO
+	add_child(_weapon_root)
+	_build_weapon(weapon)
+	# Amuleto pequeno ao lado da arma: cor/silhueta do personagem no canto
+	# da tela, sem virar uma segunda arma nem cobrir o crosshair.
+	var charm := _add_prism(
+		"ViewmodelCharacterCharm", Vector3(-0.52, -0.28, -0.12),
+		Vector3(0.16, 0.34, 0.16), accent, Vector3(0.0, 0.0, 0.35), _weapon_root
+	)
+	# Perto da câmera, a emissão do mundo estoura para branco; o viewmodel
+	# usa metade da energia para manter cor/forma legíveis.
+	for node in find_children("*", "MeshInstance3D", true, false):
+		var material := (node as MeshInstance3D).material_override as StandardMaterial3D
+		if material != null:
+			material.emission_energy_multiplier = 0.55
+	_register_float(charm, 0.035, 2.4, 1.2)
+	_register_float(_weapon_root, 0.025, 1.9)
+
+
+## Em primeira pessoa o corpo/acessórios viram "só sombra": somem da câmera
+## sem apagar a sombra no chão. A arma flutuante do mundo some porque o
+## viewmodel assume esse papel. Restaurar devolve o cast_shadow original.
+func set_first_person_body_hidden(hidden: bool) -> void:
+	if is_viewmodel:
+		return
+	_first_person_body_hidden = hidden
+	if _weapon_root != null and is_instance_valid(_weapon_root):
+		_weapon_root.visible = not hidden
+	for node in find_children("*", "MeshInstance3D", true, false):
+		var mesh_inst := node as MeshInstance3D
+		if _weapon_root != null and _weapon_root.is_ancestor_of(mesh_inst):
+			continue
+		if not mesh_inst.has_meta("camera_original_cast_shadow"):
+			mesh_inst.set_meta("camera_original_cast_shadow", int(mesh_inst.cast_shadow))
+		mesh_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY if hidden \
+			else int(mesh_inst.get_meta("camera_original_cast_shadow"))
+
+
+func first_person_body_hidden() -> bool:
+	return _first_person_body_hidden
+
+
 func setup(character: Dictionary, weapon: Dictionary) -> void:
+	is_viewmodel = false
 	# O rig da Tsuba tem ~0,98m de altura; as peças são desenhadas em
 	# escala 1,8m e reduzidas aqui para abraçar o modelo sem engolir.
 	scale = Vector3.ONE * 0.56
@@ -58,6 +121,8 @@ func setup(character: Dictionary, weapon: Dictionary) -> void:
 	add_child(_weapon_root)
 	_build_weapon(weapon)
 	_register_float(_weapon_root, 0.10, 1.7)
+	if _first_person_body_hidden:
+		set_first_person_body_hidden(true)
 
 
 func _process(delta: float) -> void:
