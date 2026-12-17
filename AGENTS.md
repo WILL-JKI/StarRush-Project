@@ -18,6 +18,7 @@ O projeto usa **organização por entidade/funcionalidade** (evite recriar pasta
 res://
 ├── addons/                     # Plugins do editor (não mover)
 ├── arenas/                     # Arenas de combate e protótipos de cenário
+│   ├── terrain_catalog.gd      # Catálogo de terrenos/fases (duração, boss, unlock, tema)
 │   ├── arena.tscn              # Arena simples inicial (movimentação básica)
 │   ├── debug_hub.tscn          # Cena principal de debug com obstáculos, alvo e portais
 │   ├── boss_arena.tscn         # Arena ampla (140x140m) com obstáculos e combate contra boss
@@ -82,6 +83,13 @@ res://
   - Câmera: mouse capturado (`ESC` alterna captura) e zoom no scroll
 - **Contorno da personagem**: aplicado dinamicamente por `PlayerVisual.apply_stencil_outline()` duplicando os `BaseMaterial3D` da malha com `BaseMaterial3D.STENCIL_MODE_OUTLINE` (mantém o contorno apenas na silhueta externa, sem linhas internas).
 - **Animações de `Tsuba_rig.glb`**: `jump`, `walk`, `run`, `clap`.
+
+### Terrenos e Loop Principal
+- **Loop pretendido** (estilo Vampire Survivors/Megabonk): o jogador escolhe um **terreno** (ex.: Floresta 1/2/3), passa a fase de preparação derrotando monstros e juntando upgrades de status/habilidades, e então o **boss dono do terreno** surge. O loop é se preparar para o boss. A fundação da run (timer/spawner/XP/upgrades) ainda não existe; hoje a arena entra direto no boss.
+- `arenas/terrain_catalog.gd` é a fonte única dos terrenos: `id`, `display_name`, `description`, `duration_seconds` (preparação), `boss_id` (catálogo de bosses), `boss_label`, `difficulty_label`, `boss_hp_multiplier`, `unlock_requires` (terreno anterior; `""` = liberado), `available`, `scene_path`, `enemy_pool`/`enemy_density` (placeholder para a run) e `theme` (cores de chão/céu/ambiente/luz/neblina).
+- **Terrenos atuais**: Floresta 1 (5 min, Destroyer, multiplicador 1.0, liberada), Floresta 2 (10 min, Irmãs da Dança, multiplicador 1.15, desbloqueia ao concluir a Floresta 1) e Floresta 3 (10 min, multiplicador 1.3, `available: false` — o terceiro boss ainda não existe; aparece como "em breve" e não pode ser selecionada nem no Modo Dev). Os terrenos desbloqueiam em sequência e servem como nível de dificuldade.
+- Estado em memória no autoload `DevMode`: `selected_terrain_id`, `unlocked_terrain_ids`, `is_terrain_unlocked()`, `select_terrain(id, force=false)` (sincroniza `selected_boss_id` e `boss_hp_multiplier` a partir do terreno; recusa terreno bloqueado/indisponível), `unlock_terrain()`, `unlock_next_terrain()`, `unlock_all_terrains()` (só disponíveis) e sinal `terrain_state_changed`. Save/moeda/loja fora da run (personagens, habilidades, modo expert, troca de boss) são o item 6 da lista e vão persistir os desbloqueios; a transição preparação→boss e o desbloqueio ao derrotar o boss são o item 5.
+- Fluxo: portal de terrenos no `debug_hub` abre cartões Floresta 1/2/3 (duração, boss, dificuldade, cadeado/selecionado); selecionar sincroniza o painel de boss, e a troca manual de boss no `OptionButton` continua como override de debug (o terreno/tema permanece). Ao entrar, `boss_hp_multiplier` final = multiplicador do terreno × ajuste manual do hub (0.5x/1.0x/2.0x). A `boss_arena` lê o terreno selecionado, aplica o tema visual (shader do chão, céu, ambiente, neblina e luz — duplicando materiais/ambiente para não vazar entre cenas; `instance_alpha` do fade anti-oclusão intacto), mostra terreno/duração no HUD e instancia o boss. O painel F1 mostra o terreno atual/desbloqueados e tem botões de desbloquear próximo/todos para teste.
 
 ### Catálogo e Contrato de Bosses
 - `bosses/boss_catalog.gd` é a fonte única dos bosses disponíveis: cada entrada tem `id`, `display_name`, `scene_path`, `spawn_position` e textos de HUD/banner (`hud_title`, `phase2_hud_title`, `phase2_banner`, `defeated_banner`, `initial_state_label`). Para adicionar um boss, crie a cena dele e uma entrada no catálogo; não adicione código específico no hub/arena.

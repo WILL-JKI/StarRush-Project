@@ -1,9 +1,19 @@
 extends CanvasLayer
 
 const BossCatalog := preload("res://bosses/boss_catalog.gd")
+const TerrainCatalog := preload("res://arenas/terrain_catalog.gd")
+
+## Emitido quando o terreno selecionado ou os desbloqueios mudam (o hub
+## escuta para atualizar os cartões de seleção).
+signal terrain_state_changed
 
 var selected_boss_id: String = BossCatalog.DEFAULT_BOSS_ID
 var boss_hp_multiplier: float = 1.0
+
+## Terreno selecionado e desbloqueios, só em memória por enquanto.
+## O save/moeda/loja (item 6 da lista) vai persistir isso depois.
+var selected_terrain_id: String = TerrainCatalog.DEFAULT_TERRAIN_ID
+var unlocked_terrain_ids: Array[String] = [TerrainCatalog.DEFAULT_TERRAIN_ID]
 
 var _panel: PanelContainer
 var _info_label: Label
@@ -15,6 +25,7 @@ var _jump_spin: SpinBox
 var _fly_speed_spin: SpinBox
 var _damage_spin: SpinBox
 var _boss_section: VBoxContainer
+var _terrain_label: Label
 var _hint_label: Label
 var _syncing_ui: bool = false
 
@@ -39,6 +50,63 @@ func toggle_panel() -> void:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	else:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
+func is_terrain_unlocked(terrain_id: String) -> bool:
+	return unlocked_terrain_ids.has(terrain_id)
+
+
+## Seleciona o terreno e sincroniza boss/multiplicador a partir dele.
+## Retorna false se o terreno não existe, ainda não está disponível
+## ("em breve") ou está bloqueado (a menos que force = true, só p/ debug).
+func select_terrain(terrain_id: String, force: bool = false) -> bool:
+	if not TerrainCatalog.has_terrain(terrain_id):
+		return false
+	var terrain := TerrainCatalog.get_terrain(terrain_id)
+	if not bool(terrain.get("available", true)):
+		return false
+	if not force and not is_terrain_unlocked(terrain_id):
+		return false
+	selected_terrain_id = terrain_id
+	var boss_id := str(terrain.get("boss_id", ""))
+	if BossCatalog.has_boss(boss_id):
+		selected_boss_id = boss_id
+	boss_hp_multiplier = float(terrain.get("boss_hp_multiplier", 1.0))
+	terrain_state_changed.emit()
+	return true
+
+
+func unlock_terrain(terrain_id: String) -> bool:
+	if not TerrainCatalog.has_terrain(terrain_id):
+		return false
+	if unlocked_terrain_ids.has(terrain_id):
+		return false
+	unlocked_terrain_ids.append(terrain_id)
+	terrain_state_changed.emit()
+	return true
+
+
+## Desbloqueia o próximo terreno disponível ainda bloqueado, na ordem do
+## catálogo. Retorna o id desbloqueado ou "" se não houver.
+func unlock_next_terrain() -> String:
+	for terrain in TerrainCatalog.get_all():
+		var terrain_id := str(terrain.get("id", ""))
+		if bool(terrain.get("available", true)) and not is_terrain_unlocked(terrain_id):
+			unlock_terrain(terrain_id)
+			return terrain_id
+	return ""
+
+
+## Desbloqueia todos os terrenos disponíveis (teste). Terrenos "em breve"
+## continuam indisponíveis.
+func unlock_all_terrains() -> void:
+	for terrain in TerrainCatalog.get_all():
+		if bool(terrain.get("available", true)):
+			unlock_terrain(str(terrain.get("id", "")))
+
+
+func get_selected_terrain() -> Dictionary:
+	return TerrainCatalog.get_terrain(selected_terrain_id)
 
 
 func _process(_delta: float) -> void:
@@ -86,7 +154,23 @@ func _sync_from_scene() -> void:
 		_damage_spin.value = float(player.get("attack_damage"))
 
 	_boss_section.visible = _get_boss() != null
+	_refresh_terrain_label()
 	_syncing_ui = false
+
+
+func _refresh_terrain_label() -> void:
+	if _terrain_label == null:
+		return
+	var terrain := get_selected_terrain()
+	var unlocked_names: Array[String] = []
+	for terrain_id in unlocked_terrain_ids:
+		unlocked_names.append(str(TerrainCatalog.get_terrain(terrain_id).get("display_name", terrain_id)))
+	_terrain_label.text = "Terreno atual: %s (%s, %s)\nDesbloqueados: %s" % [
+		str(terrain.get("display_name", selected_terrain_id)),
+		TerrainCatalog.format_duration(int(terrain.get("duration_seconds", 0))),
+		str(terrain.get("boss_label", "")),
+		", ".join(unlocked_names),
+	]
 
 
 func _get_player() -> Node3D:
@@ -206,6 +290,33 @@ func _build_ui() -> void:
 	)
 	vbox.add_child(heal_btn)
 
+	vbox.add_child(HSeparator.new())
+	var terrain_lbl := Label.new()
+	terrain_lbl.text = "Terrenos"
+	vbox.add_child(terrain_lbl)
+
+	_terrain_label = Label.new()
+	_terrain_label.add_theme_font_size_override("font_size", 11)
+	_terrain_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	vbox.add_child(_terrain_label)
+
+	var unlock_next_btn := Button.new()
+	unlock_next_btn.text = "Desbloquear Próximo Terreno (teste)"
+	unlock_next_btn.pressed.connect(func():
+		unlock_next_terrain()
+		_refresh_terrain_label()
+	)
+	vbox.add_child(unlock_next_btn)
+
+	var unlock_all_btn := Button.new()
+	unlock_all_btn.text = "Desbloquear Todos os Terrenos (teste)"
+	unlock_all_btn.pressed.connect(func():
+		unlock_all_terrains()
+		_refresh_terrain_label()
+	)
+	vbox.add_child(unlock_all_btn)
+	_refresh_terrain_label()
+
 	_boss_section = VBoxContainer.new()
 	_boss_section.add_theme_constant_override("separation", 6)
 	vbox.add_child(_boss_section)
@@ -256,7 +367,7 @@ func _build_ui() -> void:
 
 	for entry in [
 		{"label": "Hub de Debug (Principal)", "path": "res://arenas/debug_hub.tscn"},
-		{"label": "Boss Arena (Destroyer)", "path": "res://arenas/boss_arena.tscn"},
+		{"label": "Boss Arena (terreno selecionado)", "path": "res://arenas/boss_arena.tscn"},
 		{"label": "Cenário Natural (Visual)", "path": "res://arenas/natural_plains.tscn"},
 		{"label": "Arena Inicial", "path": "res://arenas/arena.tscn"},
 	]:
