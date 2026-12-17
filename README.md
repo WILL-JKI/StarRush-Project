@@ -161,6 +161,12 @@ O jogo tem **áudio 100% procedural**, sem arquivos de som: efeitos sintetizados
 
 Na primeira vez, um **tutorial contextual** curto acompanha os primeiros passos (mover/câmera, terrenos/loja, atirar/dash, XP, cartas e invocação do boss com **B**), avançando pelas suas ações sem bloquear o jogo; dá para pular com **Ctrl+Enter** e rever depois pela ajuda.
 
+## Direção visual e legibilidade
+
+O visual é 100% procedural (sem modelos ou assets externos): cada terreno tem paleta própria de céu, neblina, luz, chão, flora e props — Clareira Gelatinosa verde, Fundição azul-aço, Palco violeta/rosa e Jardim do Eclipse âmbar — com fundo escuro e contido para monstros, bosses e telegraphs saltarem da tela. A grade do chão é sutil, a borda da arena é listrada e os portais do hub têm faixa/anel coloridos e nomes legíveis de longe.
+
+A leitura de combate usa código redundante (cor + forma, nunca só cor): **perigo** é laranja/vermelho com anel forte e forma honesta (o explosivo telegrafa um disco do tamanho real da explosão); **suas habilidades** têm anel interno ciano/branco; **área segura** é verde/ciano com anel espesso. Elites mostram símbolo + nome do modificador, o jogador tem contorno colorido e anel no chão para não sumir na horda, e cada boss muda de forma/cor na fase final. Nas configurações, **telegraphs em alto contraste** trocam perigo para amarelo e seguro para ciano, a **escala do HUD** ajusta as fontes e a **qualidade de partículas** controla o custo visual.
+
 ## Modo Dev (F1)
 
 O autoload `DevMode` (`core/dev_mode.gd`) abre um painel de debug com:

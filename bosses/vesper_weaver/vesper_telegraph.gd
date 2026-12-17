@@ -19,12 +19,12 @@ func _ready() -> void:
 	top_level = true
 	_mats["thread"] = _make_mat(Color(1.0, 0.72, 0.30, 0.34), 1.15)
 	_mats["thread_broken"] = _make_mat(Color(0.62, 0.48, 0.95, 0.18), 0.7)
-	_mats["warning"] = _make_mat(Color(1.0, 0.55, 0.18, 0.58), 1.6)
+	_mats["warning"] = _make_mat(Color(1.0, 0.55, 0.18, 0.66), 1.6)
 	_mats["danger"] = _make_mat(Color(1.0, 0.16, 0.42, 0.88), 2.4)
-	_mats["safe"] = _make_mat(Color(0.38, 1.0, 0.62, 0.30), 1.35)
+	_mats["safe"] = _make_mat(Color(0.38, 1.0, 0.62, 0.42), 1.35)
 	_mats["safe_ring"] = _make_mat(Color(0.55, 1.0, 0.68, 0.92), 2.0)
 	_mats["shadow"] = _make_mat(Color(0.03, 0.015, 0.07, 0.46), 0.25)
-	_mats["eclipse"] = _make_mat(Color(0.62, 0.28, 1.0, 0.42), 1.7)
+	_mats["eclipse"] = _make_mat(Color(0.62, 0.28, 1.0, 0.24), 1.7)
 	for i in range(MAX_LINES):
 		var line := MeshInstance3D.new()
 		var mesh := CylinderMesh.new()
@@ -54,9 +54,9 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	_time += delta
 	var pulse := 0.82 + 0.18 * sin(_time * 10.0)
-	(_mats["warning"] as StandardMaterial3D).albedo_color.a = 0.58 * pulse
+	(_mats["warning"] as StandardMaterial3D).albedo_color.a = 0.66 * pulse
 	(_mats["danger"] as StandardMaterial3D).albedo_color.a = 0.88 * pulse
-	(_mats["safe"] as StandardMaterial3D).albedo_color.a = 0.30 * (0.88 + 0.12 * sin(_time * 5.0))
+	(_mats["safe"] as StandardMaterial3D).albedo_color.a = 0.42 * (0.88 + 0.12 * sin(_time * 5.0))
 
 
 ## specs: [{from: Vector3, to: Vector3, radius: float, kind: String}]
@@ -76,6 +76,7 @@ func show_lines(specs: Array) -> void:
 		var radius := float(spec.get("radius", 0.08))
 		var kind := str(spec.get("kind", "thread"))
 		line.visible = true
+		line.name = "SafeTelegraphLine" if kind.begins_with("safe") else ("DangerTelegraphLine" if kind in ["danger", "warning"] else "ThreadLine")
 		line.material_override = _mats.get(kind, _mats["thread"])
 		line.global_position = (from_pos + to_pos) * 0.5
 		line.scale = Vector3(radius, length, radius)
@@ -99,6 +100,7 @@ func show_discs(specs: Array) -> void:
 		var radius := float(spec.get("radius", 1.0))
 		var kind := str(spec.get("kind", "warning"))
 		disc.visible = true
+		disc.name = "SafeTelegraphDisc" if kind.begins_with("safe") else ("DangerTelegraphDisc" if kind in ["danger", "warning", "eclipse"] else "ShadowDisc")
 		disc.material_override = _mats.get(kind, _mats["warning"])
 		disc.global_position = Vector3(center.x, center.y, center.z)
 		disc.global_rotation = Vector3.ZERO

@@ -20,15 +20,17 @@ void sky() {
 	if (y >= 0.0) {
 		float h_blend = pow(1.0 - clamp(y, 0.0, 1.0), 2.4);
 		float mid_blend = smoothstep(0.0, 0.55, y);
-		sky_col = mix(mid_sky_color, zenith_color, mid_blend);
-		sky_col = mix(sky_col, horizon_color, h_blend * 0.85);
+		sky_col = mix(mid_sky_color, zenith_color * 0.72, mid_blend);
+		sky_col = mix(sky_col, horizon_color, h_blend * 0.72);
+		// Faixa de horizonte mais definida separa céu e chão à distância.
+		sky_col += horizon_color * 0.16 * exp(-abs(y) * 14.0);
 
 		// Subtle crisp starfield in upper sky
 		vec3 star_cell = floor(dir * star_density);
 		float n = hash31(star_cell);
-		if (n > 0.992) {
-			float twinkle = 0.65 + 0.35 * sin(TIME * 2.2 + n * 120.0);
-			sky_col += vec3(0.75, 0.88, 1.0) * twinkle * smoothstep(0.1, 0.5, y);
+		if (n > 0.996) {
+			float twinkle = 0.45 + 0.25 * sin(TIME * 2.2 + n * 120.0);
+			sky_col += vec3(0.75, 0.88, 1.0) * twinkle * smoothstep(0.18, 0.55, y);
 		}
 	} else {
 		sky_col = mix(horizon_color * 0.55, ground_color, smoothstep(0.0, -0.35, y));

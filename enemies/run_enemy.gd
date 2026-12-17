@@ -19,20 +19,20 @@ signal exploded(enemy: RunEnemy, center: Vector3, radius: float, damage: float, 
 const ARCHETYPES := {
 	"chaser": {
 		"max_hp": 62.0, "speed": 3.7, "contact_damage": 8.0, "xp_value": 1,
-		"radius": 0.78, "height": 0.85, "color": Color(0.10, 0.52, 0.18),
+		"radius": 0.78, "height": 0.85, "color": Color(0.08, 0.46, 0.16),
 	},
 	"swift": {
 		"max_hp": 36.0, "speed": 5.8, "contact_damage": 6.0, "xp_value": 1,
-		"radius": 0.55, "height": 1.05, "color": Color(0.04, 0.50, 0.72),
+		"radius": 0.55, "height": 1.05, "color": Color(0.10, 0.72, 0.85),
 	},
 	"tank": {
 		"max_hp": 265.0, "speed": 2.15, "contact_damage": 16.0, "xp_value": 5,
-		"radius": 1.28, "height": 1.65, "color": Color(0.42, 0.16, 0.72),
+		"radius": 1.28, "height": 1.65, "color": Color(0.30, 0.12, 0.58),
 	},
 	# Atirador: mantém ~15m, telegrafa e dispara; cobertura bloqueia o tiro.
 	"shooter": {
 		"max_hp": 85.0, "speed": 2.65, "contact_damage": 7.0, "xp_value": 2,
-		"radius": 0.65, "height": 1.25, "color": Color(0.55, 0.78, 0.12),
+		"radius": 0.65, "height": 1.25, "color": Color(0.72, 0.85, 0.10),
 	},
 	# Investidor: telegrafa a linha e avança rápido; sair da linha evita.
 	"charger": {
@@ -42,12 +42,12 @@ const ARCHETYPES := {
 	# Escudeiro: dano frontal fortemente reduzido; flanquear/atacar por trás.
 	"shieldbearer": {
 		"max_hp": 195.0, "speed": 2.30, "contact_damage": 10.0, "xp_value": 3,
-		"radius": 0.90, "height": 1.55, "color": Color(0.28, 0.42, 0.78),
+		"radius": 0.90, "height": 1.55, "color": Color(0.32, 0.45, 0.62),
 	},
 	# Invocador: fica atrás, gera perseguidores com cap e acelera aliados perto.
 	"summoner": {
 		"max_hp": 155.0, "speed": 2.40, "contact_damage": 8.0, "xp_value": 4,
-		"radius": 0.78, "height": 1.60, "color": Color(0.72, 0.22, 0.88),
+		"radius": 0.78, "height": 1.60, "color": Color(0.85, 0.20, 0.75),
 	},
 	# Explosivo: aproxima, acende o pavio com telegraph e detona em área.
 	"bomber": {
@@ -57,10 +57,10 @@ const ARCHETYPES := {
 }
 
 const ELITE_MODIFIERS := {
-	"swift": {"name": "Veloz", "color": Color(0.25, 0.90, 1.0)},
-	"armored": {"name": "Blindado", "color": Color(0.85, 0.88, 0.95)},
-	"explosive": {"name": "Explosivo", "color": Color(1.0, 0.45, 0.15)},
-	"regenerating": {"name": "Regenerador", "color": Color(0.35, 1.0, 0.45)},
+	"swift": {"name": "Veloz", "symbol": "»", "color": Color(0.25, 0.90, 1.0)},
+	"armored": {"name": "Blindado", "symbol": "⬢", "color": Color(0.85, 0.88, 0.95)},
+	"explosive": {"name": "Explosivo", "symbol": "✹", "color": Color(1.0, 0.45, 0.15)},
+	"regenerating": {"name": "Regenerador", "symbol": "+", "color": Color(0.35, 1.0, 0.45)},
 }
 
 ## IDs de pool dos terrenos -> arquétipo + tinta. IDs desconhecidos caem
@@ -286,6 +286,7 @@ func take_damage(amount: float, hit_pos: Vector3 = Vector3.ZERO, _hit_segment: N
 	_since_damage = 0.0
 	_flash_timer = 0.12
 	if _flash_shell != null:
+		_flash_shell.material_override = _shared_material(Color(1, 1, 1, 0.55))
 		_flash_shell.visible = true
 	# Pequeno empurrão para o tiro "pesar" sem física.
 	if hit_pos != Vector3.ZERO:
@@ -336,6 +337,7 @@ func _physics_process(delta: float) -> void:
 	if _freeze_timer > 0.0:
 		_freeze_timer -= delta
 		if _flash_shell != null:
+			_flash_shell.material_override = _shared_material(Color(0.45, 0.90, 1.0, 0.50))
 			_flash_shell.visible = _freeze_timer > 0.0
 		return
 
@@ -508,12 +510,13 @@ func _update_telegraph(dir: Vector3, dist: float) -> void:
 	if archetype == "shooter" and _state == "aiming":
 		show = true
 		length = maxf(2.0, dist)
-		width = 0.22
-		color = Color(0.75, 1.0, 0.25, 0.65)
+		width = 0.30
+		color = Color(0.75, 1.0, 0.25, 0.78)
 	elif archetype == "charger" and _state in ["windup", "charging"]:
 		show = true
 		length = 10.0
 		width = 1.5
+		color = Color(1.0, 0.35, 0.2, 0.68)
 	elif archetype == "bomber" and _state == "fuse":
 		show = true
 		length = 8.2
@@ -527,10 +530,13 @@ func _update_telegraph(dir: Vector3, dist: float) -> void:
 		mat.albedo_color = color
 		mat.emission = Color(color.r, color.g, color.b)
 	if archetype == "bomber":
+		# Disco, não quadrado: os cantos não mentem sobre o raio da explosão.
+		_telegraph.mesh = _shared_mesh("telegraph_disc")
 		_telegraph.position = Vector3(0.0, 0.06, 0.0)
 		_telegraph.rotation = Vector3.ZERO
 		_telegraph.scale = Vector3(length, 0.08, width)
 	else:
+		_telegraph.mesh = _shared_mesh("telegraph_box")
 		# Caixa fina esticada à frente (+Z local) indicando a linha do ataque.
 		_telegraph.position = Vector3(0.0, 0.08, length * 0.5)
 		_telegraph.rotation = Vector3.ZERO
@@ -551,9 +557,7 @@ func _build_nodes() -> void:
 	add_child(_hurtbox)
 	_telegraph = MeshInstance3D.new()
 	_telegraph.name = "Telegraph"
-	var box := BoxMesh.new()
-	box.size = Vector3.ONE
-	_telegraph.mesh = box
+	_telegraph.mesh = _shared_mesh("telegraph_box")
 	var tmat := StandardMaterial3D.new()
 	tmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	tmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -569,8 +573,9 @@ func _build_nodes() -> void:
 	_elite_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	_elite_label.no_depth_test = true
 	_elite_label.font_size = 64
-	_elite_label.pixel_size = 0.009
-	_elite_label.outline_size = 10
+	_elite_label.pixel_size = 0.0062
+	_elite_label.outline_size = 12
+	_elite_label.outline_modulate = Color(0.01, 0.02, 0.05, 0.95)
 	_elite_label.visible = false
 	add_child(_elite_label)
 
@@ -580,7 +585,7 @@ func _rebuild_visual(cfg: Dictionary, accent: Color) -> void:
 		child.queue_free()
 	var color: Color = cfg["color"]
 	# Mistura leve com o destaque do terreno para o pool "pertencer" à fase.
-	color = color.lerp(accent, 0.22)
+	color = color.lerp(accent, 0.12)
 	var height := float(cfg["height"])
 	_base_scale = Vector3.ONE
 	match archetype:
@@ -634,9 +639,9 @@ func _rebuild_visual(cfg: Dictionary, accent: Color) -> void:
 	_aura_ring = null
 	if is_elite:
 		var elite_color: Color = ELITE_MODIFIERS[elite_modifier]["color"]
-		_add_mesh("elite_crown", Color(1.0, 0.82, 0.25), Vector3(0, height * 1.22, 0), Vector3(0, 0, 0.12))
+		_add_mesh("elite_crown", elite_color, Vector3(0, height * 1.22, 0), Vector3(0, 0, 0.12))
 		_aura_ring = _add_mesh("elite_aura", Color(elite_color.r, elite_color.g, elite_color.b, 0.50), Vector3(0, 0.10, 0))
-		_elite_label.text = "★ " + elite_display_name().to_upper()
+		_elite_label.text = "%s %s" % [str(ELITE_MODIFIERS[elite_modifier].get("symbol", "★")), elite_display_name().to_upper()]
 		_elite_label.modulate = elite_color.lightened(0.30)
 		_elite_label.position = Vector3(0, height * 1.48, 0)
 		_elite_label.visible = true
@@ -782,6 +787,17 @@ static func _shared_mesh(key: String) -> Mesh:
 			f.radial_segments = 10
 			f.rings = 5
 			mesh = f
+		"telegraph_box":
+			var b2 := BoxMesh.new()
+			b2.size = Vector3.ONE
+			mesh = b2
+		"telegraph_disc":
+			var disc := CylinderMesh.new()
+			disc.top_radius = 0.5
+			disc.bottom_radius = 0.5
+			disc.height = 1.0
+			disc.radial_segments = 36
+			mesh = disc
 		_:
 			var d := BoxMesh.new()
 			d.size = Vector3.ONE

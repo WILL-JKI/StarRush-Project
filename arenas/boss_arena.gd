@@ -281,16 +281,29 @@ func _apply_terrain_theme() -> void:
 			env.sky = env.sky.duplicate() as Sky
 			env.sky.sky_material = sky_mat
 		env.ambient_light_color = theme.get("ambient", env.ambient_light_color)
+		env.ambient_light_energy = 0.85
 		env.fog_enabled = true
 		env.fog_mode = Environment.FOG_MODE_DEPTH
 		env.fog_light_color = theme.get("fog", Color(0.3, 0.4, 0.55))
-		env.fog_depth_begin = 55.0
-		env.fog_depth_end = 150.0
+		env.fog_depth_begin = 68.0
+		env.fog_depth_end = 175.0
 		world_env.environment = env
 	# Luz principal segue a cor do terreno.
 	var sun := get_node_or_null("DirectionalLight3D") as DirectionalLight3D
 	if sun != null:
 		sun.light_color = theme.get("light", sun.light_color)
+		sun.light_energy = 1.55
+	var fill := get_node_or_null("FillLight3D") as DirectionalLight3D
+	if fill != null:
+		fill.light_color = (theme.get("ambient", fill.light_color) as Color).lightened(0.15)
+		fill.light_energy = 0.35
+	# Partículas ambientes na cor do terreno (qualidade segue a configuração).
+	var particles := get_node_or_null("AmbientParticles") as GPUParticles3D
+	if particles != null and particles.process_material is ParticleProcessMaterial:
+		var process := (particles.process_material as ParticleProcessMaterial).duplicate() as ParticleProcessMaterial
+		var accent: Color = theme.get("accent", Color(0.6, 0.82, 1.0))
+		process.color = Color(accent.r, accent.g, accent.b, 0.38)
+		particles.process_material = process
 
 
 func _compute_segment_config() -> Dictionary:
@@ -611,7 +624,7 @@ func _show_spawn_ring(pos: Vector3) -> void:
 		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		mat.emission_enabled = true
 		mat.emission = Color(1.0, 0.3, 0.2)
-		mat.emission_energy_multiplier = 2.4
+		mat.emission_energy_multiplier = 1.7
 		_spawn_ring.material_override = mat
 		_spawn_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(_spawn_ring)
@@ -758,11 +771,13 @@ func _build_run_hud() -> void:
 	_run_panel.name = "RunPanel"
 	_run_panel.anchor_left = 0.5
 	_run_panel.anchor_right = 0.5
-	_run_panel.offset_left = -190.0
-	_run_panel.offset_top = 18.0
-	_run_panel.offset_right = 190.0
-	_run_panel.offset_bottom = 206.0
+	_run_panel.offset_left = -235.0
+	_run_panel.offset_top = 14.0
+	_run_panel.offset_right = 235.0
+	_run_panel.offset_bottom = 228.0
+	_apply_hud_panel_style(_run_panel)
 	_run_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_run_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	_run_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	$HUD.add_child(_run_panel)
 	var vbox := VBoxContainer.new()
@@ -770,15 +785,15 @@ func _build_run_hud() -> void:
 	_run_panel.add_child(vbox)
 	_run_title_label = Label.new()
 	_run_title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_run_title_label.add_theme_font_size_override("font_size", 16)
+	_run_title_label.add_theme_font_size_override("font_size", 15)
 	vbox.add_child(_run_title_label)
 	_run_timer_label = Label.new()
 	_run_timer_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_run_timer_label.add_theme_font_size_override("font_size", 30)
+	_run_timer_label.add_theme_font_size_override("font_size", 28)
 	vbox.add_child(_run_timer_label)
 	_run_stats_label = Label.new()
 	_run_stats_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_run_stats_label.add_theme_font_size_override("font_size", 13)
+	_run_stats_label.add_theme_font_size_override("font_size", 11)
 	vbox.add_child(_run_stats_label)
 	# Nível/XP no painel do jogador.
 	var player_vbox := $HUD/PlayerPanel/VBox as VBoxContainer
@@ -808,39 +823,72 @@ func _build_run_hud() -> void:
 	_build_label = Label.new()
 	_build_label.add_theme_font_size_override("font_size", 11)
 	_build_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_build_label.custom_minimum_size = Vector2(330.0, 72.0)
+	_build_label.custom_minimum_size = Vector2(252.0, 0.0)
+	_build_label.max_lines_visible = 3
+	_build_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_build_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_build_label.clip_text = false
 	player_vbox.add_child(_build_label)
 	player_vbox.move_child(_build_label, 4)
-	$HUD/PlayerPanel.offset_right = 380.0
-	$HUD/PlayerPanel.offset_bottom = 238.0
+	$HUD/PlayerPanel.offset_left = 14.0
+	$HUD/PlayerPanel.offset_top = 14.0
+	$HUD/PlayerPanel.offset_right = 302.0
+	$HUD/PlayerPanel.offset_bottom = 206.0
+	_apply_hud_panel_style($HUD/PlayerPanel as PanelContainer)
 	var controls_label := $HUD/PlayerPanel/VBox/ControlsLabel as Label
 	_controls_label = controls_label
 	if controls_label != null:
-		controls_label.custom_minimum_size.x = 318.0
+		controls_label.custom_minimum_size.x = 252.0
+		controls_label.add_theme_font_size_override("font_size", 10)
 		controls_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		controls_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		controls_label.clip_text = false
+
+
+## Estilo coeso dos painéis de HUD (item 18): fundo escuro translúcido,
+## borda fina no acento do terreno e cantos arredondados. O mundo continua
+## visível atrás sem perder contraste do texto.
+func _apply_hud_panel_style(panel: PanelContainer) -> void:
+	if panel == null:
+		return
+	var accent: Color = _terrain_config.get("theme", {}).get("accent", Color(0.45, 0.8, 1.0))
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.03, 0.05, 0.09, 0.78)
+	style.border_color = Color(accent.r, accent.g, accent.b, 0.55)
+	style.set_border_width_all(1)
+	style.set_corner_radius_all(8)
+	style.set_content_margin_all(10.0)
+	panel.add_theme_stylebox_override("panel", style)
 
 
 func _layout_top_hud() -> void:
 	var boss_panel := $HUD/BossBarPanel as PanelContainer
 	boss_panel.offset_left = -260.0
 	boss_panel.offset_right = 260.0
+	_apply_hud_panel_style(boss_panel)
 	if _run_panel == null:
 		return
 	var boss_phase := run_manager != null and (run_manager.phase == RunManager.Phase.BOSS or run_manager.phase == RunManager.Phase.TRANSITION)
 	if boss_phase:
-		boss_panel.offset_top = 18.0
-		boss_panel.offset_bottom = 150.0
-		_run_panel.offset_top = 158.0
-		_run_panel.offset_bottom = 332.0
+		boss_panel.offset_top = 14.0
+		boss_panel.offset_bottom = 140.0
+		# Faixa compacta: título/timer somem (a barra do boss já diz tudo);
+		# ficam nível/abates/escala em até 3 linhas.
+		_run_title_label.visible = false
+		_run_timer_label.visible = false
+		_run_panel.offset_top = 146.0
+		_run_panel.offset_bottom = 214.0
+		result_label.offset_top = -102.0
+		result_label.offset_bottom = -22.0
 	else:
-		_run_panel.offset_top = 18.0
-		_run_panel.offset_bottom = 206.0
-		boss_panel.offset_top = 214.0
-		boss_panel.offset_bottom = 346.0
+		_run_title_label.visible = true
+		_run_timer_label.visible = true
+		_run_panel.offset_top = 14.0
+		_run_panel.offset_bottom = 228.0
+		boss_panel.offset_top = 236.0
+		boss_panel.offset_bottom = 362.0
+		result_label.offset_top = -96.0
+		result_label.offset_bottom = -16.0
 
 
 func _build_summon_prompt() -> void:
@@ -956,10 +1004,6 @@ func _update_run_hud() -> void:
 			_run_timer_label.text += "  •  total %s" % _format_time(_total_elapsed_seconds())
 	var stats_text := "Nível %d • Abates %d • Monstros %d" % [
 		run_manager.level, run_manager.kills, run_manager.alive_enemy_count()
-	]
-	stats_text += "\n%s + %s" % [
-		str(_character_config.get("name", "Tsuba")),
-		str((run_build.weapon_config if run_build != null else _weapon_config).get("name", "Bolt Equilibrado")),
 	]
 	if _mode_id == "boss_rush":
 		stats_text += "\nBosses %d/4 • moedas acumuladas %d • cura 35%% ao avançar" % [
@@ -1774,15 +1818,17 @@ func _refresh_control_prompts() -> void:
 
 func _build_perimeter_monoliths() -> void:
 	var monolith_mat := StandardMaterial3D.new()
-	monolith_mat.albedo_color = Color(0.16, 0.22, 0.32)
+	var theme: Dictionary = _terrain_config.get("theme", {})
+	monolith_mat.albedo_color = (theme.get("floor_base", Color(0.16, 0.22, 0.32)) as Color).lightened(0.55)
 	monolith_mat.metallic = 0.8
 	monolith_mat.roughness = 0.35
 
 	var beacon_mat := StandardMaterial3D.new()
-	beacon_mat.albedo_color = Color(0.25, 0.72, 1.0)
+	var beacon_color: Color = theme.get("accent", Color(0.25, 0.72, 1.0))
+	beacon_mat.albedo_color = beacon_color
 	beacon_mat.emission_enabled = true
-	beacon_mat.emission = Color(0.2, 0.65, 1.0)
-	beacon_mat.emission_energy_multiplier = 2.6
+	beacon_mat.emission = beacon_color
+	beacon_mat.emission_energy_multiplier = 1.5
 
 	var monolith_size := Vector3(2.4, 14.0, 2.4)
 	var beacon_mesh := BoxMesh.new()
@@ -1805,17 +1851,18 @@ func _build_perimeter_monoliths() -> void:
 
 func _build_test_obstacles() -> void:
 	var wall_mat := StandardMaterial3D.new()
-	wall_mat.albedo_color = Color(0.22, 0.31, 0.44)
+	var theme: Dictionary = _terrain_config.get("theme", {})
+	wall_mat.albedo_color = (theme.get("floor_grid", Color(0.22, 0.31, 0.44)) as Color).lightened(0.35)
 	wall_mat.metallic = 0.45
 	wall_mat.roughness = 0.55
 
 	var platform_mat := StandardMaterial3D.new()
-	platform_mat.albedo_color = Color(0.26, 0.44, 0.56)
+	platform_mat.albedo_color = (theme.get("floor_major", Color(0.26, 0.44, 0.56)) as Color).darkened(0.45)
 	platform_mat.metallic = 0.35
 	platform_mat.roughness = 0.5
 
 	var cover_mat := StandardMaterial3D.new()
-	cover_mat.albedo_color = Color(0.75, 0.42, 0.24)
+	cover_mat.albedo_color = (theme.get("accent", Color(0.75, 0.42, 0.24)) as Color).lerp(theme.get("floor_base", Color(0.1, 0.12, 0.16)), 0.45).darkened(0.20)
 	cover_mat.metallic = 0.25
 	cover_mat.roughness = 0.6
 
@@ -1916,33 +1963,38 @@ func _build_grass_patches() -> void:
 			z += step
 		x += step
 
+	# Item 18: flora segue a paleta do terreno (raiz escura, ponta no acento
+	# misturado ao verde) para F2/F3/F4 não parecerem o mesmo gramado.
+	var theme: Dictionary = _terrain_config.get("theme", {})
+	var accent: Color = theme.get("accent", Color(0.35, 0.85, 0.45))
+	var moss: Color = theme.get("moss", Color(0.09, 0.23, 0.15))
 	var variant_configs := [
 		{
 			"name": "ArenaGrass_ShortTurf",
 			"mesh": _create_grass_mesh(5, 0.54, 0.12, 0.22, false),
-			"root": Color(0.06, 0.22, 0.14),
-			"tip": Color(0.28, 0.74, 0.40),
+			"root": moss.darkened(0.25),
+			"tip": accent.lerp(Color(0.28, 0.74, 0.40), 0.55).darkened(0.30),
 			"wind_strength": 0.14,
 		},
 		{
 			"name": "ArenaGrass_TallReed",
 			"mesh": _create_grass_mesh(3, 1.18, 0.085, 0.38, false),
-			"root": Color(0.11, 0.25, 0.12),
-			"tip": Color(0.52, 0.84, 0.34),
+			"root": moss.darkened(0.10),
+			"tip": accent.lerp(Color(0.52, 0.84, 0.34), 0.50).darkened(0.24),
 			"wind_strength": 0.34,
 		},
 		{
 			"name": "ArenaGrass_StarFlora",
 			"mesh": _create_grass_mesh(4, 0.78, 0.10, 0.28, false),
-			"root": Color(0.06, 0.24, 0.24),
-			"tip": Color(0.24, 0.88, 0.74),
+			"root": moss.darkened(0.30),
+			"tip": accent.lerp(Color(0.24, 0.88, 0.74), 0.45).darkened(0.28),
 			"wind_strength": 0.22,
 		},
 		{
 			"name": "ArenaGrass_Wildflower",
 			"mesh": _create_grass_mesh(3, 0.88, 0.09, 0.26, true),
-			"root": Color(0.08, 0.24, 0.15),
-			"tip": Color(0.34, 0.78, 0.42),
+			"root": moss.darkened(0.20),
+			"tip": accent.lerp(Color(0.34, 0.78, 0.42), 0.60).darkened(0.28),
 			"flower": Color(1.0, 0.86, 0.36),
 			"wind_strength": 0.24,
 		},

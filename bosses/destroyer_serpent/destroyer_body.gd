@@ -5,6 +5,7 @@ extends Node3D
 
 var segments: Array[Node3D] = []
 var segment_cores: Array[Array] = []
+var segment_armor: Array[Array] = [] # [{mesh, mat}] por segmento (flash de hit)
 var telegraph_ring: MeshInstance3D
 var laser_root: Node3D
 var laser_aim_mesh: MeshInstance3D
@@ -19,6 +20,7 @@ var _armor_dark_mat: StandardMaterial3D
 var _armor_trim_mat: StandardMaterial3D
 var _core_mat: Material
 var _hit_flash_mat: StandardMaterial3D
+var _fire_flash_mat: StandardMaterial3D
 var _telegraph_mat: StandardMaterial3D
 var _laser_fire_mat: StandardMaterial3D
 var _laser_core_mat: StandardMaterial3D
@@ -43,6 +45,9 @@ func reset_visuals() -> void:
 	for cores in segment_cores:
 		for core_mesh in cores:
 			(core_mesh as MeshInstance3D).material_override = null
+	for armor in segment_armor:
+		for entry in armor:
+			(entry["mesh"] as MeshInstance3D).material_override = entry["mat"]
 	for seg in segments:
 		seg.visible = true
 		seg.scale = Vector3.ONE
@@ -54,12 +59,18 @@ func set_segment_scale(value: float) -> void:
 		seg.scale = Vector3.ONE * value
 
 
-func flash_segment(idx: int, duration: float) -> void:
+## kind "hit": branco quente em núcleos E armadura (acertei).
+## kind "fire": âmbar só nos núcleos (segmento disparou/laser).
+func flash_segment(idx: int, duration: float, kind: String = "hit") -> void:
 	if idx < 0 or idx >= segment_cores.size():
 		return
 	_flash_timers[idx] = duration
+	var mat := _fire_flash_mat if kind == "fire" else _hit_flash_mat
 	for core_mesh in segment_cores[idx]:
-		(core_mesh as MeshInstance3D).material_override = _hit_flash_mat
+		(core_mesh as MeshInstance3D).material_override = mat
+	if kind != "fire" and idx < segment_armor.size():
+		for entry in segment_armor[idx]:
+			(entry["mesh"] as MeshInstance3D).material_override = _hit_flash_mat
 
 
 func update_flash_timers(delta: float) -> void:
@@ -74,6 +85,9 @@ func update_flash_timers(delta: float) -> void:
 		_flash_timers.erase(idx)
 		for core_mesh in segment_cores[idx]:
 			(core_mesh as MeshInstance3D).material_override = null
+		if idx < segment_armor.size():
+			for entry in segment_armor[idx]:
+				(entry["mesh"] as MeshInstance3D).material_override = entry["mat"]
 
 
 func pulse_core_material() -> void:
@@ -104,12 +118,12 @@ func apply_phase_visuals(phase: int) -> void:
 
 func _init_materials() -> void:
 	_armor_dark_mat = StandardMaterial3D.new()
-	_armor_dark_mat.albedo_color = Color(0.13, 0.15, 0.19)
+	_armor_dark_mat.albedo_color = Color(0.20, 0.23, 0.30)
 	_armor_dark_mat.metallic = 0.92
 	_armor_dark_mat.roughness = 0.28
 
 	_armor_trim_mat = StandardMaterial3D.new()
-	_armor_trim_mat.albedo_color = Color(0.32, 0.36, 0.42)
+	_armor_trim_mat.albedo_color = Color(0.44, 0.49, 0.57)
 	_armor_trim_mat.metallic = 0.88
 	_armor_trim_mat.roughness = 0.34
 
@@ -132,6 +146,12 @@ func _init_materials() -> void:
 	_hit_flash_mat.emission_enabled = true
 	_hit_flash_mat.emission = Color(1.0, 0.85, 0.5)
 	_hit_flash_mat.emission_energy_multiplier = 6.0
+
+	_fire_flash_mat = StandardMaterial3D.new()
+	_fire_flash_mat.albedo_color = Color(1.0, 0.62, 0.15)
+	_fire_flash_mat.emission_enabled = true
+	_fire_flash_mat.emission = Color(1.0, 0.5, 0.08)
+	_fire_flash_mat.emission_energy_multiplier = 5.0
 
 	_telegraph_mat = StandardMaterial3D.new()
 	_telegraph_mat.albedo_color = Color(1.0, 0.15, 0.1, 0.8)
@@ -200,7 +220,7 @@ func _build_laser_visuals() -> void:
 	laser_core_mesh.rotation.x = PI * 0.5
 
 	laser_impact_ring = MeshInstance3D.new()
-	laser_impact_ring.name = "LaserImpactRing"
+	laser_impact_ring.name = "TelegraphLaserImpactRing"
 	var impact_mesh := TorusMesh.new()
 	impact_mesh.inner_radius = 1.2
 	impact_mesh.outer_radius = 1.9
@@ -219,6 +239,7 @@ func _build_serpent() -> void:
 
 	segments.clear()
 	segment_cores.clear()
+	segment_armor.clear()
 
 	for i in range(_boss.segment_count):
 		var seg: Node3D
@@ -233,6 +254,12 @@ func _build_serpent() -> void:
 		_segments_root.add_child(seg)
 		segments.append(seg)
 		segment_cores.append(cores)
+		var armor: Array = []
+		for child in seg.get_children():
+			var mi := child as MeshInstance3D
+			if mi != null and mi.material_override in [_armor_dark_mat, _armor_trim_mat]:
+				armor.append({"mesh": mi, "mat": mi.material_override})
+		segment_armor.append(armor)
 
 
 func _create_head_segment(cores: Array) -> Node3D:

@@ -22,12 +22,12 @@ background_color = Color(0.025, 0.035, 0.065, 1)
 sky = SubResource("Sky_boss")
 ambient_light_source = 3
 ambient_light_color = Color(0.62, 0.74, 0.94, 1)
-ambient_light_sky_contribution = 0.85
-ambient_light_energy = 1.45
+ambient_light_sky_contribution = 0.55
+ambient_light_energy = 0.85
 tonemap_mode = 3
 glow_enabled = true
-glow_intensity = 0.75
-glow_bloom = 0.22
+glow_intensity = 0.45
+glow_bloom = 0.10
 
 [sub_resource type="ParticleProcessMaterial" id="ParticleProcessMaterial_ambient"]
 emission_shape = 3
@@ -97,13 +97,14 @@ environment = SubResource("Environment_boss")
 [node name="DirectionalLight3D" type="DirectionalLight3D" parent="." unique_id=128620871]
 transform = Transform3D(0.8678192, 0.34944552, -0.3532388, 0, 0.71091354, 0.7032794, 0.4968801, -0.6103193, 0.61694443, 0, 0, 0)
 light_color = Color(0.96, 0.97, 1, 1)
-light_energy = 2.15
+light_energy = 1.55
+shadow_blur = 1.4
 shadow_enabled = true
 
 [node name="FillLight3D" type="DirectionalLight3D" parent="." unique_id=604561727]
 transform = Transform3D(-0.702713, -0.3285436, 0.6310733, 0, 0.8869949, 0.46177918, -0.7114734, 0.32449824, -0.6233029, 0, 0, 0)
 light_color = Color(0.58, 0.78, 1, 1)
-light_energy = 0.85
+light_energy = 0.35
 
 [node name="AmbientParticles" type="GPUParticles3D" parent="." unique_id=1862239551]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 5, 0)
@@ -153,14 +154,14 @@ anchor_left = 0.5
 anchor_top = 0.5
 anchor_right = 0.5
 anchor_bottom = 0.5
-offset_left = -3.0
-offset_top = -3.0
-offset_right = 3.0
-offset_bottom = 3.0
+offset_left = -2.0
+offset_top = -2.0
+offset_right = 2.0
+offset_bottom = 2.0
 grow_horizontal = 2
 grow_vertical = 2
 mouse_filter = 2
-color = Color(0.55, 0.94, 1, 0.85)
+color = Color(0.85, 0.98, 1, 0.95)
 
 [node name="BossBarPanel" type="PanelContainer" parent="HUD" unique_id=942846302]
 anchors_preset = 5
@@ -232,10 +233,10 @@ anchor_left = 0.5
 anchor_top = 0.5
 anchor_right = 0.5
 anchor_bottom = 0.5
-offset_left = -280.0
-offset_top = -120.0
-offset_right = 280.0
-offset_bottom = -40.0
+offset_left = -360.0
+offset_top = -96.0
+offset_right = 360.0
+offset_bottom = -16.0
 grow_horizontal = 2
 grow_vertical = 2
 theme_override_font_sizes/font_size = 26

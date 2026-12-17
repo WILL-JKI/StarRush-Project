@@ -6,7 +6,8 @@ class_name CharacterVariantVisual
 ## Tsuba/Yuna/Bram ainda compartilham o modelo rigado, então a identidade
 ## vem de silhueta adicional legível à distância: crista/ombros/escudo,
 ## cores próprias e arma flutuante com forma distinta por estilo. Sem
-## colisão, sem sombra e sem tocar no outline stencil do modelo base.
+## colisão e sem sombra; acessórios ganham o mesmo outline stencil do
+## modelo base (item 18) para a silhueta não sumir no meio da horda.
 
 var character_id: String = "tsuba"
 var weapon_id: String = "bolt"
@@ -15,6 +16,7 @@ var _weapon_root: Node3D
 var _float_parts: Array[Node3D] = []
 var _base_positions: Dictionary = {}
 var _time: float = 0.0
+var _outline_color := Color(0.45, 0.95, 1.0)
 
 
 static func attach_to(player: Node, character: Dictionary, weapon: Dictionary) -> CharacterVariantVisual:
@@ -32,7 +34,8 @@ static func attach_to(player: Node, character: Dictionary, weapon: Dictionary) -
 func setup(character: Dictionary, weapon: Dictionary) -> void:
 	# O rig da Tsuba tem ~0,98m de altura; as peças são desenhadas em
 	# escala 1,8m e reduzidas aqui para abraçar o modelo sem engolir.
-	scale = Vector3.ONE * 0.50
+	scale = Vector3.ONE * 0.56
+	_outline_color = character.get("outline_color", Color(0.45, 0.95, 1.0))
 	character_id = str(character.get("id", "tsuba"))
 	weapon_id = str(weapon.get("id", "bolt"))
 	for child in get_children():
@@ -174,13 +177,16 @@ func _register_float(part: Node3D, amplitude: float, speed: float, spin: float =
 	}
 
 
-func _material(color: Color, energy: float = 1.65) -> StandardMaterial3D:
+func _material(color: Color, energy: float = 1.15) -> StandardMaterial3D:
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = color
 	mat.emission_enabled = true
 	mat.emission = color
 	mat.emission_energy_multiplier = energy
 	mat.roughness = 0.38
+	mat.stencil_mode = BaseMaterial3D.STENCIL_MODE_OUTLINE
+	mat.stencil_color = _outline_color
+	mat.stencil_outline_thickness = 0.012
 	return mat
 
 

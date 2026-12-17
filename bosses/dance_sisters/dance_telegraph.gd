@@ -9,15 +9,16 @@ var _circle_mat: StandardMaterial3D
 var _ring: MeshInstance3D
 var _ring_mat: StandardMaterial3D
 var _time: float = 0.0
-var _base_alpha: float = 0.42
+var _base_alpha: float = 0.56
 
 
 func _ready() -> void:
 	_line_mat = _make_mat(Color(1.0, 0.35, 0.55, _base_alpha))
 	_circle_mat = _make_mat(Color(1.0, 0.45, 0.35, _base_alpha * 0.82))
-	_ring_mat = _make_mat(Color(1.0, 0.72, 0.35, 0.72))
+	_ring_mat = _make_mat(Color(1.0, 0.72, 0.35, 0.88))
 
 	_line = MeshInstance3D.new()
+	_line.name = "TelegraphLine"
 	var line_mesh := BoxMesh.new()
 	line_mesh.size = Vector3(1.0, 0.045, 1.0)
 	_line.mesh = line_mesh
@@ -26,6 +27,7 @@ func _ready() -> void:
 	add_child(_line)
 
 	_circle = MeshInstance3D.new()
+	_circle.name = "TelegraphCircle"
 	var circle_mesh := CylinderMesh.new()
 	circle_mesh.top_radius = 1.0
 	circle_mesh.bottom_radius = 1.0
@@ -37,6 +39,7 @@ func _ready() -> void:
 	add_child(_circle)
 
 	_ring = MeshInstance3D.new()
+	_ring.name = "TelegraphRing"
 	var ring_mesh := TorusMesh.new()
 	ring_mesh.inner_radius = 0.92
 	ring_mesh.outer_radius = 1.0
@@ -51,10 +54,10 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	_time += delta
-	var pulse := 0.78 + 0.22 * sin(_time * 11.0)
+	var pulse := 0.88 + 0.12 * sin(_time * 11.0)
 	_line_mat.albedo_color.a = _base_alpha * pulse
 	_circle_mat.albedo_color.a = _base_alpha * 0.82 * pulse
-	_ring_mat.albedo_color.a = 0.72 * pulse
+	_ring_mat.albedo_color.a = 0.88 * pulse
 
 
 func show_line(from_pos: Vector3, to_pos: Vector3, width: float, color: Color) -> void:
@@ -80,7 +83,7 @@ func show_circle(center: Vector3, radius: float, color: Color) -> void:
 	_ring.global_position = flat_center + Vector3.UP * 0.015
 	_ring.scale = Vector3(radius, 1.0, radius)
 	_set_color(_circle_mat, color, _base_alpha * 0.82)
-	_set_color(_ring_mat, color.lightened(0.25), 0.72)
+	_set_color(_ring_mat, color.lightened(0.25), 0.88)
 
 
 func show_ring(center: Vector3, radius: float, color: Color) -> void:
@@ -88,7 +91,7 @@ func show_ring(center: Vector3, radius: float, color: Color) -> void:
 	_ring.visible = true
 	_ring.global_position = Vector3(center.x, 0.09, center.z)
 	_ring.scale = Vector3(radius, 1.0, radius)
-	_set_color(_ring_mat, color, 0.78)
+	_set_color(_ring_mat, color, 0.88)
 
 
 func hide_all() -> void:
@@ -112,7 +115,7 @@ func _make_mat(color: Color) -> StandardMaterial3D:
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	mat.emission_enabled = true
 	mat.emission = Color(color.r, color.g, color.b)
-	mat.emission_energy_multiplier = 1.35
+	mat.emission_energy_multiplier = 1.6
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	mat.no_depth_test = false
 	return mat

@@ -79,12 +79,12 @@ func _build_visual() -> void:
 	var needle := MeshInstance3D.new()
 	var needle_mesh := CylinderMesh.new()
 	needle_mesh.top_radius = 0.001
-	needle_mesh.bottom_radius = 0.10
+	needle_mesh.bottom_radius = 0.14
 	needle_mesh.height = 1.85
 	needle_mesh.radial_segments = 10
 	needle.mesh = needle_mesh
 	needle.material_override = mat
-	needle.rotation.x = PI * 0.5
+	needle.rotation.x = -PI * 0.5 # ponta fina (+Y) para -Z, direção do voo
 	needle.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(needle)
 
