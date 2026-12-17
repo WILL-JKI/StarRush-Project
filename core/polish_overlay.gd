@@ -1095,10 +1095,11 @@ func _add_check(parent: VBoxContainer, key: String, label_text: String) -> void:
 	var row := _setting_row(parent, label_text)
 	var check := CheckBox.new()
 	check.name = "Setting_" + key
-	check.text = "Ligado"
+	check.text = "Desligado"
 	row.add_child(check)
 	_settings_controls[key] = {"control": check}
 	check.toggled.connect(func(on: bool):
+		check.text = "Ligado" if on else "Desligado"
 		if _syncing_settings:
 			return
 		var settings := _settings()
@@ -1147,7 +1148,9 @@ func _refresh_settings_controls() -> void:
 			(control as HSlider).value = float(settings.call("get_float", key))
 			_update_slider_label(key, (control as HSlider).value)
 		elif control is CheckBox:
-			(control as CheckBox).set_pressed_no_signal(bool(settings.call("get_bool", key)))
+			var check := control as CheckBox
+			check.set_pressed_no_signal(bool(settings.call("get_bool", key)))
+			check.text = "Ligado" if check.button_pressed else "Desligado"
 		elif control is OptionButton:
 			(control as OptionButton).select(int(settings.call("get_int", key)))
 	_syncing_settings = false

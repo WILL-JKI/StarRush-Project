@@ -294,6 +294,29 @@ static func synergy_hint_for(upgrade_id: String, stacks: Dictionary) -> String:
 	return ""
 
 
+## Peso de oferta (QA item 15): raridade pura tornava habilidade ×5 +
+## parceiro ×3 (evolução) praticamente inalcançável em 12-13 escolhas
+## (0 ofertas em 60 builds aleatórias simuladas). Habilidades pesam ×2,
+## habilidade já possuída ×8 no total (foco de build) e o parceiro de
+## evolução de uma habilidade com 2+ stacks pesa ×2.
+static func offer_weight(upgrade: Dictionary, stacks: Dictionary) -> float:
+	var weight := float(RARITY_WEIGHTS.get(str(upgrade.get("rarity", "comum")), 50.0))
+	var upgrade_id := str(upgrade.get("id", ""))
+	if str(upgrade.get("category", "")) == "habilidade":
+		weight *= 2.0
+		if int(stacks.get(upgrade_id, 0)) > 0:
+			weight *= 4.0
+	for candidate in UPGRADES:
+		if str(candidate.get("category", "")) != "evolução":
+			continue
+		var prerequisites: Dictionary = candidate.get("prerequisites", {})
+		var ability_id := str(candidate.get("evolution_of", ""))
+		if prerequisites.has(upgrade_id) and upgrade_id != ability_id \
+				and int(stacks.get(ability_id, 0)) >= 2:
+			weight *= 2.0
+			break
+	return weight
+
 ## Sorteia até `count` cartas distintas, ponderadas por raridade e
 ## respeitando max_stacks/pré-requisitos/desbloqueios. Se o pool acabar,
 ## completa com fallbacks repetíveis (cura/moedas).
@@ -328,11 +351,11 @@ static func draw_offers(
 	while offers.size() < count and not pool.is_empty():
 		var total := 0.0
 		for upgrade in pool:
-			total += float(RARITY_WEIGHTS.get(str(upgrade.get("rarity", "comum")), 50.0))
+			total += offer_weight(upgrade, stacks)
 		var roll := random.randf() * total
 		var chosen_index := pool.size() - 1
 		for i in range(pool.size()):
-			roll -= float(RARITY_WEIGHTS.get(str(pool[i].get("rarity", "comum")), 50.0))
+			roll -= offer_weight(pool[i], stacks)
 			if roll <= 0.0:
 				chosen_index = i
 				break
