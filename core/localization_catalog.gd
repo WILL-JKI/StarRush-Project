@@ -29,6 +29,13 @@ const KEYED_TEXT := {
 	"common.coins.other": {"pt": "{count} moedas", "en": "{count} coins"},
 	"common.level": {"pt": "Nível {level}", "en": "Level {level}"},
 	"common.welcome": {"pt": "Bem-vindo, {name}!", "en": "Welcome, {name}!"},
+	"settings.camera_mode": {"pt": "Câmera preferida", "en": "Preferred camera"},
+	"settings.camera_mode.third_person": {"pt": "Terceira pessoa", "en": "Third person"},
+	"settings.camera_mode.first_person": {"pt": "Primeira pessoa", "en": "First person"},
+	"settings.first_person_fov": {"pt": "FOV da primeira pessoa", "en": "First-person FOV"},
+	"settings.first_person_head_bob": {"pt": "Balanço de cabeça (1ª pessoa)", "en": "Head bob (first person)"},
+	"settings.directional_indicators": {"pt": "Indicadores direcionais (1ª pessoa)", "en": "Directional indicators (first person)"},
+	"controls.toggle_camera": {"pt": "Alternar câmera (1ª/3ª pessoa)", "en": "Toggle camera (first/third person)"},
 }
 
 ## Preenchido abaixo (mapa PT -> EN das superfícies existentes).
@@ -998,4 +1005,27 @@ const SOURCE_EN := {
 	"Encontros": "Encounters",
 	"Vitórias": "Wins",
 	"Derrotas": "Losses",
+
+	# Etapa 21: câmera em primeira pessoa opcional.
+	"Alternar câmera (1ª/3ª pessoa)": "Toggle camera (first/third person)",
+	"Câmera preferida": "Preferred camera",
+	"Terceira pessoa": "Third person",
+	"Primeira pessoa": "First person",
+	"FOV da primeira pessoa": "First-person FOV",
+	"Balanço de cabeça (1ª pessoa)": "Head bob (first person)",
+	"Indicadores direcionais (1ª pessoa)": "Directional indicators (first person)",
+	"Analógico E mover | %s dash | %s pular\n%s atirar | %s/%s zoom/FOV | %s câmera\n%s reiniciar": "Left stick move | %s dash | %s jump\n%s shoot | %s/%s zoom/FOV | %s camera\n%s restart",
+	"%s mover | %s dash/correr | %s pular\n%s atirar | Scroll zoom/FOV | %s câmera\n%s reiniciar": "%s move | %s dash/run | %s jump\n%s shoot | Scroll zoom/FOV | %s camera\n%s restart",
+	"WASD mover | Shift dash/correr | Espaço pular\nClique atirar | Scroll zoom/FOV | V câmera | R reiniciar": "WASD move | Shift dash/run | Space jump\nClick shoot | Scroll zoom/FOV | V camera | R restart",
+	"WASD: Mover | Shift: Dash/Correr | Espaço: Pular/2x/WallJump\nE: Usar Porta/Portal | V: 1ª/3ª Pessoa | F1: Modo Dev | ESC: Pausa": "WASD: Move | Shift: Dash/Run | Space: Jump/2x/WallJump\nE: Use Door/Portal | V: First/Third Person | F1: Dev Mode | ESC: Pause",
+	"V: 1ª/3ª Pessoa | F1: Modo Dev | E: Voltar ao Hub": "V: First/Third Person | F1: Dev Mode | E: Return to Hub",
+	"① Mova-se com %s e gire a câmera com %s. %s alterna 1ª/3ª pessoa.\nAproxime-se da PORTA: TERRENOS e pressione %s.": "① Move with %s and rotate the camera with %s. %s toggles first/third person.\nApproach the DOOR: TERRAINS and press %s.",
+	"Scroll — zoom/FOV (1ª pessoa)": "Scroll — zoom/FOV (first person)",
+	"V — alternar 1ª/3ª pessoa": "V — toggle first/third person",
+	"%s — zoom/FOV (1ª pessoa)": "%s — zoom/FOV (first person)",
+	"%s — alternar 1ª/3ª pessoa": "%s — toggle first/third person",
+	"zoom/FOV (1ª pessoa)": "zoom/FOV (first person)",
+	"alternar 1ª/3ª pessoa": "toggle first/third person",
+	"1ª/3ª pessoa": "first/third person",
+	"Em primeira pessoa, seta vermelha indica a origem do dano e seta laranja avisa ameaça próxima fora da visão; FOV, balanço de cabeça e indicadores ficam em Configurações > Câmera.": "In first person, a red arrow shows where damage came from and an orange arrow warns about nearby threats outside your view; FOV, head bob, and indicators are in Settings > Camera.",
 }

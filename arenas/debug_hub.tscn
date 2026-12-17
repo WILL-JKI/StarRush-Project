@@ -141,7 +141,7 @@ text = "HUB DE DEBUG  //  STAR RUSH"
 layout_mode = 2
 theme_override_font_sizes/font_size = 12
 text = "WASD: Mover | Shift: Dash/Correr | Espaço: Pular/2x/WallJump
-E: Usar Porta/Portal | F1: Modo Dev (Voo/Atributos) | ESC: Mouse"
+E: Usar Porta/Portal | V: 1ª/3ª Pessoa | F1: Modo Dev | ESC: Pausa"
 
 [node name="PromptLabel" type="Label" parent="HUD"]
 visible = false

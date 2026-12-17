@@ -10,6 +10,7 @@ Todas as mudanças relevantes do StarRush são registradas aqui. O projeto ainda
 - Workflows de validação headless e exportação manual no GitHub Actions.
 - Metadados de aplicação, versão visível no hub, ícone próprio e documentação de build/release.
 - Localização português/inglês com modo automático pelo idioma do sistema, troca imediata nas configurações e fallback para português; painel DevMode permanece em português.
+- Câmera em primeira pessoa opcional (V/Share ou preferência nas configurações), com transição suave, viewmodel procedural por arma/personagem, FOV e balanço de cabeça configuráveis e indicadores direcionais de dano/ameaça; terceira pessoa continua o padrão.
 
 ## [0.2.0-alpha] - 2026-12-17
 

@@ -64,7 +64,7 @@ text = "PLANÍCIE NATURAL  //  TESTE VISUAL"
 [node name="Controls" type="Label" parent="HUD/InfoPanel/VBox"]
 layout_mode = 2
 theme_override_font_sizes/font_size = 12
-text = "F1: Modo Dev (Voo ajuda a explorar o terreno) | E: Voltar ao Hub"
+text = "V: 1ª/3ª Pessoa | F1: Modo Dev | E: Voltar ao Hub"
 
 [node name="PromptLabel" type="Label" parent="HUD"]
 visible = false

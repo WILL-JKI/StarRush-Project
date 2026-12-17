@@ -9,7 +9,7 @@ extends Node
 
 signal settings_changed(key: String)
 
-const SETTINGS_VERSION := 3
+const SETTINGS_VERSION := 4
 const DEFAULT_SETTINGS_PATH := "user://starrush_settings.json"
 const RESOLUTIONS := [
 	Vector2i(1280, 720),
@@ -39,6 +39,11 @@ func default_values() -> Dictionary:
 		# Câmera/controles.
 		"mouse_sensitivity": 1.0, # multiplicador sobre a sensibilidade base
 		"invert_y": false,
+		# Primeira pessoa opcional (etapa 21). Terceira pessoa continua padrão.
+		"camera_mode_preference": "third_person",
+		"first_person_fov": 75.0,
+		"first_person_head_bob": 0.35, # 0 desliga (acessibilidade)
+		"directional_indicators": true,
 		# Gamepad (item 14).
 		"gamepad_deadzone": 0.18,
 		"gamepad_sensitivity": 1.0,
@@ -177,8 +182,13 @@ func _sanitize(key: String, value: Variant) -> Variant:
 			return clampf(float(value), 0.05, 0.40)
 		"gamepad_curve":
 			return clampf(float(value), 1.0, 2.5)
-		"aim_assist", "vibration_intensity":
+		"aim_assist", "vibration_intensity", "first_person_head_bob":
 			return clampf(float(value), 0.0, 1.0)
+		"camera_mode_preference":
+			var camera_mode := str(value).to_lower()
+			return camera_mode if camera_mode in ["third_person", "first_person"] else "third_person"
+		"first_person_fov":
+			return clampf(float(value), 60.0, 100.0)
 		"input_bindings":
 			return _sanitize_bindings(value)
 		"language_mode":
@@ -193,7 +203,7 @@ func _sanitize(key: String, value: Variant) -> Variant:
 		"tutorial_step":
 			return clampi(int(value), 0, 99)
 		"mute_all", "invert_y", "gamepad_invert_y", "vibration_enabled", \
-		"hitstop_enabled", "damage_numbers", \
+		"hitstop_enabled", "damage_numbers", "directional_indicators", \
 		"high_contrast_telegraphs", "fullscreen", "vsync", "tutorial_seen":
 			return bool(value)
 		_:
@@ -313,6 +323,8 @@ const ACTION_DEFS: Array = [
 		"keyboard": {"type": "mouse", "code": MOUSE_BUTTON_WHEEL_UP}, "gamepad": {"type": "joy_button", "code": JOY_BUTTON_RIGHT_SHOULDER}},
 	{"id": "zoom_out", "label": "Zoom −", "group": "gameplay",
 		"keyboard": {"type": "mouse", "code": MOUSE_BUTTON_WHEEL_DOWN}, "gamepad": {"type": "joy_button", "code": JOY_BUTTON_LEFT_SHOULDER}},
+	{"id": "toggle_camera", "label": "Alternar câmera (1ª/3ª pessoa)", "group": "gameplay",
+		"keyboard": {"type": "key", "code": KEY_V}, "gamepad": {"type": "joy_button", "code": JOY_BUTTON_MISC1}},
 	{"id": "reroll_cards", "label": "Reroll de cartas", "group": "system",
 		"keyboard": {"type": "key", "code": KEY_Q}, "gamepad": {"type": "joy_button", "code": JOY_BUTTON_LEFT_SHOULDER}},
 	{"id": "ban_card", "label": "Banir carta", "group": "system",
@@ -395,6 +407,7 @@ func binding_label(binding: Dictionary) -> String:
 				JOY_BUTTON_Y: return "Y"
 				JOY_BUTTON_BACK: return "Back"
 				JOY_BUTTON_GUIDE: return "Guide"
+				JOY_BUTTON_MISC1: return "Share"
 				JOY_BUTTON_START: return "Start"
 				JOY_BUTTON_LEFT_STICK: return "L3"
 				JOY_BUTTON_RIGHT_STICK: return "R3"

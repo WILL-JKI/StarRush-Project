@@ -1802,13 +1802,14 @@ func _refresh_control_prompts() -> void:
 	var gamepad := im != null and bool(im.call("is_gamepad_active"))
 	if _controls_label != null:
 		_controls_label.text = (
-			"Analógico E mover | %s dash | %s pular\n%s atirar | %s/%s zoom\n%s reiniciar" % [
+			"Analógico E mover | %s dash | %s pular\n%s atirar | %s/%s zoom/FOV | %s câmera\n%s reiniciar" % [
 				_prompt("dash"), _prompt("jump"), _prompt("primary_attack"),
-				_prompt("zoom_out"), _prompt("zoom_in"), _prompt("restart_encounter")]
+				_prompt("zoom_out"), _prompt("zoom_in"), _prompt("toggle_camera"),
+				_prompt("restart_encounter")]
 			if gamepad else
-			"%s mover | %s dash/correr | %s pular\n%s atirar | Scroll zoom\n%s reiniciar" % [
+			"%s mover | %s dash/correr | %s pular\n%s atirar | Scroll zoom/FOV | %s câmera\n%s reiniciar" % [
 				"WASD", _prompt("dash"), _prompt("jump"),
-				_prompt("primary_attack"), _prompt("restart_encounter")]
+				_prompt("primary_attack"), _prompt("toggle_camera"), _prompt("restart_encounter")]
 		)
 	if _restart_btn != null:
 		_restart_btn.text = "Repetir run %s" % _prompt("restart_encounter")
