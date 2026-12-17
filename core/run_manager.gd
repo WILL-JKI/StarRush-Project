@@ -5,7 +5,7 @@ class_name RunManager
 ## XP/nível e abates. A arena escuta os sinais e cuida de HUD/boss; a escolha
 ## de upgrades consome pending_level_ups e a transição formal (item 6) usa
 ## boss_warning/boss_time_reached, invocação antecipada e o cálculo de
-## recompensa/escala daqui. Persistência da recompensa é o item 7 (loja).
+## recompensa/escala daqui. A recompensa é creditada uma vez pelo save (meta_progression, item 7); expert_mode vem da loja.
 ##
 ## Totalmente genérico por terreno: duração, pool, densidade e multiplicadores
 ## vêm do catálogo de terrenos; nenhum boss é conhecido aqui.
@@ -35,6 +35,15 @@ const EARLY_BOSS_HP_BONUS := 0.12
 const LEVEL_SCALE_PER_LEVEL := 0.03
 const LEVEL_SCALE_MIN := 0.85
 const LEVEL_SCALE_MAX := 1.25
+## Modo Expert (loja, item 7): horda mais densa/forte, boss +25% HP e
+## recompensa +50%. Ativado no hub; a arena lê do save e liga aqui.
+const EXPERT_DENSITY_MULTIPLIER := 1.35
+const EXPERT_ENEMY_HP_MULTIPLIER := 1.20
+const EXPERT_ENEMY_DAMAGE_MULTIPLIER := 1.15
+const EXPERT_ENEMY_SPEED_MULTIPLIER := 1.05
+const EXPERT_MAX_ENEMIES_BONUS := 20
+const EXPERT_BOSS_HP_SCALE := 1.25
+const EXPERT_REWARD_BONUS_FRACTION := 0.5
 
 var phase: int = Phase.PREPARATION
 var terrain: Dictionary = {}
@@ -64,6 +73,7 @@ var _started: bool = false
 var _last_warning_second: int = -1
 ## Como o boss foi chamado: "timer", "early" (legítimo) ou "dev" (debug).
 var summon_mode: String = ""
+var expert_mode: bool = false
 var preparation_elapsed_at_boss: float = 0.0
 var preparation_remaining_at_boss: float = 0.0
 
@@ -144,20 +154,26 @@ func active_gem_count() -> int:
 
 
 func max_enemies() -> int:
-	return int(terrain.get("max_enemies", 90))
+	var cap := int(terrain.get("max_enemies", 90))
+	if expert_mode:
+		cap += EXPERT_MAX_ENEMIES_BONUS
+	return cap
 
 
 ## Curva de dificuldade exposta para HUD/debug/testes.
 func difficulty_snapshot() -> Dictionary:
 	var p := progress()
 	var density := float(terrain.get("enemy_density", 1.0))
+	if expert_mode:
+		density *= EXPERT_DENSITY_MULTIPLIER
 	return {
 		"progress": p,
+		"expert_mode": expert_mode,
 		"spawn_interval": lerpf(1.15, 0.30, pow(p, 0.85)) / maxf(0.35, density),
 		"spawn_batch": 1 + int(floor(p * 3.0)),
-		"hp_multiplier": float(terrain.get("enemy_hp_multiplier", 1.0)) * (1.0 + 1.9 * pow(p, 1.15)),
-		"damage_multiplier": float(terrain.get("enemy_damage_multiplier", 1.0)) * (1.0 + 0.75 * p),
-		"speed_multiplier": float(terrain.get("enemy_speed_multiplier", 1.0)) * (1.0 + 0.28 * p),
+		"hp_multiplier": float(terrain.get("enemy_hp_multiplier", 1.0)) * (1.0 + 1.9 * pow(p, 1.15)) * (EXPERT_ENEMY_HP_MULTIPLIER if expert_mode else 1.0),
+		"damage_multiplier": float(terrain.get("enemy_damage_multiplier", 1.0)) * (1.0 + 0.75 * p) * (EXPERT_ENEMY_DAMAGE_MULTIPLIER if expert_mode else 1.0),
+		"speed_multiplier": float(terrain.get("enemy_speed_multiplier", 1.0)) * (1.0 + 0.28 * p) * (EXPERT_ENEMY_SPEED_MULTIPLIER if expert_mode else 1.0),
 		"max_enemies": max_enemies(),
 		"alive": alive_enemy_count(),
 	}
@@ -287,34 +303,46 @@ func boss_level_scale() -> Dictionary:
 		early_scale = 1.0 + EARLY_BOSS_HP_BONUS * clampf(
 			preparation_remaining_at_boss / duration_seconds, 0.0, 1.0
 		)
+	var expert_scale := EXPERT_BOSS_HP_SCALE if expert_mode else 1.0
 	return {
 		"expected_level": expected,
 		"level": level,
 		"level_scale": level_scale,
 		"early_scale": early_scale,
-		"combined_scale": level_scale * early_scale,
+		"expert_scale": expert_scale,
+		"combined_scale": level_scale * early_scale * expert_scale,
 	}
 
 
-## Recompensa em moedas (placeholder até a loja do item 7 persistir).
+## Recompensa em moedas permanentes (creditada uma vez pelo save).
 ## Vitória: base do terreno + bônus de invocação antecipada.
 ## Derrota: parcial de 15% a 50% da base conforme o avanço (tempo de
-## preparação ou HP removido do boss). run_coins do fallback soma por fora.
+## preparação ou HP removido do boss). Modo Expert soma +50% sobre o
+## subtotal. run_coins do fallback de level up soma por fora, na arena.
 func calculate_reward(victory: bool, boss_hp_fraction: float = 1.0) -> Dictionary:
 	var base_reward := int(terrain.get("base_reward_coins", 100))
+	var base_coins := 0
+	var bonus := 0
 	if victory:
-		var bonus := 0
+		base_coins = base_reward
 		if summon_mode == "early" and duration_seconds > 0.0:
 			bonus = int(round(
 				float(base_reward) * EARLY_BONUS_FRACTION
 				* clampf(preparation_remaining_at_boss / duration_seconds, 0.0, 1.0)
 			))
-		return {"base_coins": base_reward, "bonus_coins": bonus, "total_coins": base_reward + bonus}
-	var advance := progress()
-	if phase == Phase.BOSS or phase == Phase.TRANSITION or summon_mode != "":
-		advance = 0.5 + 0.5 * clampf(1.0 - boss_hp_fraction, 0.0, 1.0)
-	var partial := int(round(float(base_reward) * lerpf(0.15, 0.50, clampf(advance, 0.0, 1.0))))
-	return {"base_coins": partial, "bonus_coins": 0, "total_coins": partial}
+	else:
+		var advance := progress()
+		if phase == Phase.BOSS or phase == Phase.TRANSITION or summon_mode != "":
+			advance = 0.5 + 0.5 * clampf(1.0 - boss_hp_fraction, 0.0, 1.0)
+		base_coins = int(round(float(base_reward) * lerpf(0.15, 0.50, clampf(advance, 0.0, 1.0))))
+	var subtotal := base_coins + bonus
+	var expert_bonus := int(round(float(subtotal) * EXPERT_REWARD_BONUS_FRACTION)) if expert_mode else 0
+	return {
+		"base_coins": base_coins,
+		"bonus_coins": bonus,
+		"expert_bonus_coins": expert_bonus,
+		"total_coins": subtotal + expert_bonus,
+	}
 
 
 func dev_set_time_remaining(seconds: float) -> void:
