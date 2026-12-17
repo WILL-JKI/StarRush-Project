@@ -37,6 +37,21 @@ var level_up_ui: LevelUpUI
 var _build_label: Label
 var _mouse_mode_before_level_up: int = Input.MOUSE_MODE_CAPTURED
 var _level_up_open: bool = false
+# Transição/invocação/resultado (item 6).
+const TRANSITION_BREATHER_SECONDS := 2.2
+const EARLY_SUMMON_CONFIRM_SECONDS := 4.0
+var _end_title_label: Label
+var _end_summary_label: Label
+var _next_terrain_btn: Button
+var _summon_prompt_label: Label
+var _early_arm_timer: float = 0.0
+var _transition_timer: float = 0.0
+var _spawn_ring: MeshInstance3D
+var _boss_area_states: Dictionary = {}
+var _boss_scale_breakdown: Dictionary = {}
+var _spawned_boss_id: String = ""
+var _last_run_result: Dictionary = {}
+var _result_recorded: bool = false
 
 
 func _ready() -> void:
@@ -49,6 +64,7 @@ func _ready() -> void:
 	_build_grass_patches()
 	_player_spawn = player.global_position
 	_build_run_hud()
+	_build_summon_prompt()
 	_build_end_panel()
 	_layout_top_hud()
 	_start_run()
@@ -148,6 +164,7 @@ func _start_run() -> void:
 		add_child(run_manager)
 		run_manager.stats_changed.connect(_update_run_hud)
 		run_manager.boss_time_reached.connect(_on_boss_time_reached)
+		run_manager.boss_warning.connect(_on_boss_warning)
 		run_manager.level_up.connect(_on_run_level_up)
 	if boss != null and is_instance_valid(boss):
 		boss.queue_free()
@@ -155,6 +172,17 @@ func _start_run() -> void:
 	_boss_config = {}
 	_run_ended = false
 	_end_panel.visible = false
+	_early_arm_timer = 0.0
+	_transition_timer = 0.0
+	_boss_area_states.clear()
+	_boss_scale_breakdown = {}
+	_spawned_boss_id = ""
+	_last_run_result = {}
+	_result_recorded = false
+	if _summon_prompt_label != null:
+		_summon_prompt_label.visible = false
+	if _spawn_ring != null:
+		_spawn_ring.visible = false
 	player.set_physics_process(true)
 	run_manager.setup(_terrain_config, player, _solid_footprints)
 	run_build.setup(player, run_manager)
@@ -174,14 +202,112 @@ func _start_run() -> void:
 	_update_run_hud()
 
 
+func _on_boss_warning(seconds_left: int) -> void:
+	if _run_ended:
+		return
+	_show_banner(
+		"O BOSS SURGE EM %ds\n%s" % [seconds_left, str(_terrain_config.get("boss_label", ""))],
+		Color(1.0, 0.62, 0.3),
+		0.92
+	)
+
+
+## Transição formal: limpa projéteis, spawna o boss com telegraph e respiro
+## (boss congelado e sem hurtbox ativa) antes de a luta começar. Gemas de XP
+## continuam coletáveis e level up pendente abre antes de o boss atacar.
 func _on_boss_time_reached() -> void:
+	_early_arm_timer = 0.0
+	if _summon_prompt_label != null:
+		_summon_prompt_label.visible = false
+	_clear_projectiles()
 	_spawn_selected_boss()
 	_connect_boss_signals()
 	$HUD/BossBarPanel.visible = boss != null
 	_sync_boss_hud()
 	var boss_name := str(_boss_config.get("display_name", _terrain_config.get("boss_label", "BOSS")))
-	_show_banner("O BOSS SURGIU!\n%s" % boss_name, Color(1.0, 0.45, 0.35), 2.8)
+	var mode := run_manager.summon_mode if run_manager != null else "timer"
+	var headline := "O BOSS SURGIU!"
+	if mode == "early":
+		headline = "BOSS INVOCADO ANTECIPADAMENTE!"
+	_show_banner("%s\n%s" % [headline, boss_name], Color(1.0, 0.45, 0.35), TRANSITION_BREATHER_SECONDS)
+	if boss != null:
+		_freeze_boss_for_transition()
+		_show_spawn_ring(boss.global_position)
+		_transition_timer = TRANSITION_BREATHER_SECONDS
+	else:
+		_transition_timer = 0.0
+		if run_manager != null:
+			run_manager.confirm_boss_active()
 	_update_run_hud()
+	# Level up pendente não se perde: a escolha pausa a árvore e o respiro.
+	_try_open_level_up()
+
+
+func _clear_projectiles() -> void:
+	for projectile in get_tree().get_nodes_in_group("boss_projectile"):
+		if is_instance_valid(projectile):
+			projectile.queue_free()
+	for child in get_children():
+		if child is PlayerBolt:
+			child.queue_free()
+
+
+func _freeze_boss_for_transition() -> void:
+	_boss_area_states.clear()
+	for node in boss.find_children("*", "Area3D", true, false):
+		var area := node as Area3D
+		_boss_area_states[area.get_instance_id()] = area.monitorable
+		area.set_deferred("monitorable", false)
+	boss.process_mode = Node.PROCESS_MODE_DISABLED
+
+
+func _activate_boss_after_transition() -> void:
+	_transition_timer = 0.0
+	if _spawn_ring != null:
+		_spawn_ring.visible = false
+	if boss != null and is_instance_valid(boss) and not _run_ended:
+		boss.process_mode = Node.PROCESS_MODE_INHERIT
+		for node in boss.find_children("*", "Area3D", true, false):
+			var area := node as Area3D
+			# Restaura o estado original (ex.: Serena começa sem hurtbox).
+			area.set_deferred("monitorable", bool(_boss_area_states.get(area.get_instance_id(), true)))
+		_show_banner("LUTEM!", Color(1.0, 0.8, 0.4), 1.0)
+	if run_manager != null:
+		run_manager.confirm_boss_active()
+	_update_run_hud()
+
+
+func _show_spawn_ring(pos: Vector3) -> void:
+	if _spawn_ring == null:
+		_spawn_ring = MeshInstance3D.new()
+		_spawn_ring.name = "BossSpawnRing"
+		var torus := TorusMesh.new()
+		torus.inner_radius = 3.4
+		torus.outer_radius = 3.9
+		torus.rings = 48
+		torus.ring_segments = 8
+		_spawn_ring.mesh = torus
+		var mat := StandardMaterial3D.new()
+		mat.albedo_color = Color(1.0, 0.4, 0.3, 0.85)
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mat.emission_enabled = true
+		mat.emission = Color(1.0, 0.3, 0.2)
+		mat.emission_energy_multiplier = 2.4
+		_spawn_ring.material_override = mat
+		_spawn_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(_spawn_ring)
+	_spawn_ring.global_position = Vector3(pos.x, 0.22, pos.z)
+	_spawn_ring.scale = Vector3.ONE
+	_spawn_ring.visible = true
+
+
+func get_boss_scale_breakdown() -> Dictionary:
+	return _boss_scale_breakdown.duplicate(true)
+
+
+func get_last_run_result() -> Dictionary:
+	return _last_run_result.duplicate(true)
 
 
 func _on_run_level_up(_new_level: int, _pending: int) -> void:
@@ -268,7 +394,7 @@ func _build_run_hud() -> void:
 	_run_panel.offset_left = -190.0
 	_run_panel.offset_top = 18.0
 	_run_panel.offset_right = 190.0
-	_run_panel.offset_bottom = 118.0
+	_run_panel.offset_bottom = 136.0
 	_run_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_run_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	$HUD.add_child(_run_panel)
@@ -327,17 +453,38 @@ func _layout_top_hud() -> void:
 	boss_panel.offset_right = 260.0
 	if _run_panel == null:
 		return
-	var boss_phase := run_manager != null and run_manager.phase == RunManager.Phase.BOSS
+	var boss_phase := run_manager != null and (run_manager.phase == RunManager.Phase.BOSS or run_manager.phase == RunManager.Phase.TRANSITION)
 	if boss_phase:
 		boss_panel.offset_top = 18.0
 		boss_panel.offset_bottom = 112.0
 		_run_panel.offset_top = 120.0
-		_run_panel.offset_bottom = 206.0
+		_run_panel.offset_bottom = 224.0
 	else:
 		_run_panel.offset_top = 18.0
-		_run_panel.offset_bottom = 118.0
+		_run_panel.offset_bottom = 136.0
 		boss_panel.offset_top = 126.0
 		boss_panel.offset_bottom = 220.0
+
+
+func _build_summon_prompt() -> void:
+	_summon_prompt_label = Label.new()
+	_summon_prompt_label.name = "EarlySummonPrompt"
+	_summon_prompt_label.anchor_left = 0.5
+	_summon_prompt_label.anchor_top = 1.0
+	_summon_prompt_label.anchor_right = 0.5
+	_summon_prompt_label.anchor_bottom = 1.0
+	_summon_prompt_label.offset_left = -330.0
+	_summon_prompt_label.offset_top = -92.0
+	_summon_prompt_label.offset_right = 330.0
+	_summon_prompt_label.offset_bottom = -34.0
+	_summon_prompt_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_summon_prompt_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_summon_prompt_label.add_theme_font_size_override("font_size", 16)
+	_summon_prompt_label.add_theme_color_override("font_color", Color(1.0, 0.85, 0.45))
+	_summon_prompt_label.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.9))
+	_summon_prompt_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_summon_prompt_label.visible = false
+	$HUD.add_child(_summon_prompt_label)
 
 
 func _build_end_panel() -> void:
@@ -347,25 +494,53 @@ func _build_end_panel() -> void:
 	_end_panel.anchor_top = 0.5
 	_end_panel.anchor_right = 0.5
 	_end_panel.anchor_bottom = 0.5
-	_end_panel.offset_left = -190.0
-	_end_panel.offset_top = 30.0
-	_end_panel.offset_right = 190.0
-	_end_panel.offset_bottom = 150.0
+	_end_panel.offset_left = -270.0
+	_end_panel.offset_top = 36.0
+	_end_panel.offset_right = 270.0
+	_end_panel.offset_bottom = 330.0
 	_end_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_end_panel.grow_vertical = Control.GROW_DIRECTION_BOTH
 	$HUD.add_child(_end_panel)
 	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 10)
+	vbox.add_theme_constant_override("separation", 8)
 	_end_panel.add_child(vbox)
+	_end_title_label = Label.new()
+	_end_title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_end_title_label.add_theme_font_size_override("font_size", 22)
+	vbox.add_child(_end_title_label)
+	_end_summary_label = Label.new()
+	_end_summary_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_end_summary_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_end_summary_label.add_theme_font_size_override("font_size", 14)
+	vbox.add_child(_end_summary_label)
 	var restart_btn := Button.new()
-	restart_btn.text = "Reiniciar run [R]"
+	restart_btn.text = "Repetir run [R]"
 	restart_btn.pressed.connect(_restart_encounter)
 	vbox.add_child(restart_btn)
+	_next_terrain_btn = Button.new()
+	_next_terrain_btn.text = "Próximo terreno [N]"
+	_next_terrain_btn.pressed.connect(_go_to_next_terrain)
+	_next_terrain_btn.visible = false
+	vbox.add_child(_next_terrain_btn)
 	var hub_btn := Button.new()
 	hub_btn.text = "Voltar ao hub [E]"
 	hub_btn.pressed.connect(_return_to_hub)
 	vbox.add_child(hub_btn)
 	_end_panel.visible = false
+
+
+func _go_to_next_terrain() -> void:
+	var next_id := str(_last_run_result.get("unlocked_terrain_id", ""))
+	if next_id.is_empty():
+		# Mesmo sem desbloqueio novo, permite avançar se já estava liberado.
+		next_id = TerrainCatalog.get_next_terrain_id(str(_terrain_config.get("id", "")))
+	var dev := get_node_or_null("/root/DevMode")
+	if dev == null or next_id.is_empty():
+		return
+	if not bool(dev.call("select_terrain", next_id)):
+		return
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	get_tree().reload_current_scene()
 
 
 func _return_to_hub() -> void:
@@ -385,10 +560,27 @@ func _update_run_hud() -> void:
 		_run_timer_label.modulate = Color(1.0, 0.45, 0.35) if run_manager.time_remaining <= 30.0 else Color.WHITE
 	else:
 		_run_title_label.text = "%s — %s" % [terrain_name, boss_label]
-		_run_timer_label.text = "BOSS" if run_manager.phase == RunManager.Phase.BOSS else _format_time(0.0)
-	_run_stats_label.text = "Nível %d • Abates %d • Monstros %d" % [
+		_run_timer_label.text = "BOSS" if run_manager.phase in [RunManager.Phase.BOSS, RunManager.Phase.TRANSITION] else _format_time(0.0)
+	var stats_text := "Nível %d • Abates %d • Monstros %d" % [
 		run_manager.level, run_manager.kills, run_manager.alive_enemy_count()
 	]
+	if run_manager.phase == RunManager.Phase.PREPARATION:
+		var preview := run_manager.early_summon_preview()
+		if bool(preview.get("available", false)):
+			stats_text += "\n[B] Invocar boss agora: +%d moedas (boss +%.0f%% HP)" % [
+				int(preview.get("bonus_coins", 0)),
+				float(preview.get("boss_hp_bonus_fraction", 0.0)) * 100.0,
+			]
+		else:
+			stats_text += "\nInvocação antecipada [B] libera em %ds" % int(ceil(float(preview.get("seconds_until_available", 0.0))))
+	elif not _boss_scale_breakdown.is_empty():
+		stats_text += "\nHP do boss ×%.2f (terreno/manual ×%.2f • nível ×%.2f%s)" % [
+			float(_boss_scale_breakdown.get("total_multiplier", 1.0)),
+			float(_boss_scale_breakdown.get("base_multiplier", 1.0)),
+			float(_boss_scale_breakdown.get("level_scale", 1.0)),
+			" • antecipada ×%.2f" % float(_boss_scale_breakdown.get("early_scale", 1.0)) if float(_boss_scale_breakdown.get("early_scale", 1.0)) > 1.001 else "",
+		]
+	_run_stats_label.text = stats_text
 	_level_label.text = "Nível %d  •  XP %d/%d%s" % [
 		run_manager.level,
 		run_manager.xp,
@@ -410,6 +602,7 @@ func _spawn_selected_boss() -> void:
 		selected_boss_id = str(dev.get("selected_boss_id"))
 		hp_multiplier = float(dev.get("boss_hp_multiplier"))
 
+	_spawned_boss_id = selected_boss_id
 	_boss_config = BossCatalog.get_boss(selected_boss_id)
 	var scene_path := str(_boss_config.get("scene_path", ""))
 	var boss_scene := load(scene_path) as PackedScene
@@ -425,11 +618,23 @@ func _spawn_selected_boss() -> void:
 	boss.position = _boss_config.get("spawn_position", Vector3.ZERO)
 	add_child(boss)
 
-	if hp_multiplier > 0.0 and not is_equal_approx(hp_multiplier, 1.0):
+	# Escala total = terreno/manual (DevMode) × nível da build × invocação.
+	var scale := run_manager.boss_level_scale() if run_manager != null else {}
+	var total_multiplier := hp_multiplier * float(scale.get("combined_scale", 1.0))
+	_boss_scale_breakdown = {
+		"base_multiplier": hp_multiplier,
+		"level": int(scale.get("level", 1)),
+		"expected_level": int(scale.get("expected_level", 1)),
+		"level_scale": float(scale.get("level_scale", 1.0)),
+		"early_scale": float(scale.get("early_scale", 1.0)),
+		"total_multiplier": total_multiplier,
+		"summon_mode": run_manager.summon_mode if run_manager != null else "",
+	}
+	if total_multiplier > 0.0 and not is_equal_approx(total_multiplier, 1.0):
 		if boss.has_method("apply_health_multiplier"):
-			boss.call("apply_health_multiplier", hp_multiplier)
+			boss.call("apply_health_multiplier", total_multiplier)
 		elif "max_hp" in boss and "current_hp" in boss:
-			boss.set("max_hp", float(boss.get("max_hp")) * hp_multiplier)
+			boss.set("max_hp", float(boss.get("max_hp")) * total_multiplier)
 			boss.set("current_hp", boss.get("max_hp"))
 
 
@@ -457,8 +662,20 @@ func _sync_boss_hud() -> void:
 
 
 func _process(delta: float) -> void:
-	if run_manager != null and run_manager.phase == RunManager.Phase.PREPARATION:
+	if run_manager != null and run_manager.phase in [RunManager.Phase.PREPARATION, RunManager.Phase.TRANSITION]:
 		_update_run_hud()
+	if _early_arm_timer > 0.0:
+		_early_arm_timer -= delta
+		if _early_arm_timer <= 0.0 and _summon_prompt_label != null:
+			_summon_prompt_label.visible = false
+	if _transition_timer > 0.0 and not _run_ended:
+		_transition_timer -= delta
+		if _spawn_ring != null and _spawn_ring.visible:
+			var pulse := 1.0 + 0.12 * sin(Time.get_ticks_msec() / 90.0)
+			_spawn_ring.scale = Vector3(pulse, 1.0, pulse)
+			_spawn_ring.rotation.y += delta * 1.6
+		if _transition_timer <= 0.0:
+			_activate_boss_after_transition()
 	if _banner_timer > 0.0:
 		_banner_timer -= delta
 		if _banner_timer <= 0.0:
@@ -468,18 +685,48 @@ func _process(delta: float) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("restart_encounter"):
 		_restart_encounter()
+	elif _run_ended and event.is_action_pressed("next_terrain"):
+		_go_to_next_terrain()
 	elif _run_ended and event.is_action_pressed("interact"):
 		_return_to_hub()
+	elif event.is_action_pressed("summon_boss"):
+		_handle_early_summon_input()
+
+
+## Invocação antecipada com confirmação: primeiro [B] arma e mostra o custo/
+## bônus, segundo [B] em até 4s confirma. Sem acidente de tecla única.
+func _handle_early_summon_input() -> void:
+	if _run_ended or _level_up_open or run_manager == null:
+		return
+	if run_manager.phase != RunManager.Phase.PREPARATION:
+		return
+	var preview := run_manager.early_summon_preview()
+	if not bool(preview.get("available", false)):
+		_show_banner(
+			"Invocação antecipada libera em %ds de preparação" % int(ceil(float(preview.get("seconds_until_available", 0.0)))),
+			Color(1.0, 0.85, 0.45), 1.6
+		)
+		return
+	if _early_arm_timer > 0.0:
+		_early_arm_timer = 0.0
+		if _summon_prompt_label != null:
+			_summon_prompt_label.visible = false
+		run_manager.request_early_summon()
+		return
+	_early_arm_timer = EARLY_SUMMON_CONFIRM_SECONDS
+	if _summon_prompt_label != null:
+		_summon_prompt_label.text = "Invocar %s agora, com %s de preparação restantes?\nBônus +%d moedas • Boss +%.0f%% HP\nPressione [B] de novo para confirmar" % [
+			str(_terrain_config.get("boss_label", "o boss")),
+			_format_time(float(preview.get("time_remaining", 0.0))),
+			int(preview.get("bonus_coins", 0)),
+			float(preview.get("boss_hp_bonus_fraction", 0.0)) * 100.0,
+		]
+		_summon_prompt_label.visible = true
 
 
 func _restart_encounter() -> void:
 	_close_level_up_for_end()
-	for projectile in get_tree().get_nodes_in_group("boss_projectile"):
-		if is_instance_valid(projectile):
-			projectile.queue_free()
-	for child in get_children():
-		if child is PlayerBolt:
-			child.queue_free()
+	_clear_projectiles()
 
 	player.global_position = _player_spawn
 	player.velocity = Vector3.ZERO
@@ -600,10 +847,13 @@ func _on_boss_state_changed(state_name: String) -> void:
 
 func _on_boss_defeated() -> void:
 	_close_level_up_for_end()
+	_transition_timer = 0.0
+	if _spawn_ring != null:
+		_spawn_ring.visible = false
 	if run_manager != null:
 		run_manager.mark_boss_defeated()
 	_run_ended = true
-	_end_panel.visible = true
+	_record_run_result(true)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	_banner_timer = 0.0
 	result_label.text = str(_boss_config.get(
@@ -621,16 +871,114 @@ func _on_player_hp_changed(current_hp: float, max_hp: float) -> void:
 
 func _on_player_defeated() -> void:
 	_close_level_up_for_end()
+	_transition_timer = 0.0
+	if _spawn_ring != null:
+		_spawn_ring.visible = false
 	if run_manager != null:
 		run_manager.mark_player_defeated()
 	_run_ended = true
-	_end_panel.visible = true
+	_record_run_result(false)
 	player.set_physics_process(false)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	_banner_timer = 0.0
-	result_label.text = "TSUBA FOI ABATIDA!\n[R] reiniciar a run • [E] voltar ao hub"
+	result_label.text = "TSUBA FOI ABATIDA!"
 	result_label.modulate = Color(1.0, 0.35, 0.3)
 	result_label.visible = true
+
+
+## Monta o resultado estruturado da run, registra no DevMode (memória) e
+## mostra o resumo. Vitória só conclui/desbloqueia se o boss derrotado for o
+## dono do terreno — troca manual de boss (debug) não desbloqueia nada.
+func _record_run_result(victory: bool) -> void:
+	if _result_recorded or run_manager == null:
+		_end_panel.visible = true
+		return
+	_result_recorded = true
+	_run_panel.visible = false
+	var terrain_id := str(_terrain_config.get("id", ""))
+	var terrain_boss_id := str(_terrain_config.get("boss_id", ""))
+	var legitimate := victory and not _spawned_boss_id.is_empty() and _spawned_boss_id == terrain_boss_id
+	var boss_hp_fraction := 1.0
+	if boss != null and is_instance_valid(boss) and "current_hp" in boss and "max_hp" in boss:
+		var max_hp := float(boss.get("max_hp"))
+		if max_hp > 0.0:
+			boss_hp_fraction = clampf(float(boss.get("current_hp")) / max_hp, 0.0, 1.0)
+	if victory:
+		boss_hp_fraction = 0.0
+	var reward := run_manager.calculate_reward(victory, boss_hp_fraction)
+	var fallback_coins := run_build.run_coins if run_build != null else 0
+	var next_id := TerrainCatalog.get_next_terrain_id(terrain_id)
+	_last_run_result = {
+		"victory": victory,
+		"legitimate": legitimate,
+		"terrain_id": terrain_id,
+		"terrain_name": str(_terrain_config.get("display_name", terrain_id)),
+		"boss_id": _spawned_boss_id,
+		"boss_name": str(_boss_config.get("display_name", _terrain_config.get("boss_label", ""))),
+		"summon_mode": run_manager.summon_mode,
+		"early_summon": run_manager.summon_mode == "early",
+		"preparation_seconds": run_manager.duration_seconds,
+		"preparation_elapsed": run_manager.preparation_elapsed_at_boss if run_manager.summon_mode != "" else run_manager.elapsed,
+		"preparation_remaining": run_manager.preparation_remaining_at_boss if run_manager.summon_mode != "" else run_manager.time_remaining,
+		"level": run_manager.level,
+		"kills": run_manager.kills,
+		"build_summary": run_build.summary_text() if run_build != null else "",
+		"build_stacks": run_build.stacks.duplicate(true) if run_build != null else {},
+		"boss_scale": _boss_scale_breakdown.duplicate(true),
+		"base_coins": int(reward.get("base_coins", 0)),
+		"bonus_coins": int(reward.get("bonus_coins", 0)),
+		"fallback_coins": fallback_coins,
+		"total_coins": int(reward.get("total_coins", 0)) + fallback_coins,
+		"next_terrain_id": next_id,
+		"unlocked_terrain_id": "",
+		"unlocked_terrain_name": "",
+	}
+	var dev := get_node_or_null("/root/DevMode")
+	var newly_unlocked := ""
+	if dev != null and dev.has_method("record_run_result"):
+		newly_unlocked = str(dev.call("record_run_result", _last_run_result))
+	if not newly_unlocked.is_empty():
+		_last_run_result["unlocked_terrain_id"] = newly_unlocked
+		_last_run_result["unlocked_terrain_name"] = str(TerrainCatalog.get_terrain(newly_unlocked).get("display_name", newly_unlocked))
+		if dev != null:
+			dev.set("last_run_result", _last_run_result.duplicate(true))
+	_show_end_summary(victory, legitimate, newly_unlocked)
+
+
+func _show_end_summary(victory: bool, legitimate: bool, newly_unlocked: String) -> void:
+	_end_title_label.text = "VITÓRIA!" if victory else "DERROTA"
+	_end_title_label.modulate = Color(0.45, 0.95, 1.0) if victory else Color(1.0, 0.45, 0.4)
+	var lines: Array[String] = []
+	lines.append("%s — %s" % [str(_last_run_result.get("terrain_name", "")), str(_last_run_result.get("boss_name", ""))])
+	if bool(_last_run_result.get("early_summon", false)):
+		lines.append("Boss invocado antecipadamente (%s restantes)" % _format_time(float(_last_run_result.get("preparation_remaining", 0.0))))
+	lines.append("Nível %d • Abates %d" % [int(_last_run_result.get("level", 1)), int(_last_run_result.get("kills", 0))])
+	lines.append(str(_last_run_result.get("build_summary", "")))
+	var reward_line := "Recompensa: +%d moedas" % int(_last_run_result.get("total_coins", 0))
+	if int(_last_run_result.get("bonus_coins", 0)) > 0:
+		reward_line += " (base %d + bônus %d)" % [int(_last_run_result.get("base_coins", 0)), int(_last_run_result.get("bonus_coins", 0))]
+	elif not victory:
+		reward_line += " (parcial pela run)"
+	lines.append(reward_line)
+	if victory and not legitimate:
+		lines.append("Boss de debug: terreno não concluído.")
+	if not newly_unlocked.is_empty():
+		lines.append("Novo terreno desbloqueado: %s!" % str(_last_run_result.get("unlocked_terrain_name", "")))
+	elif victory and legitimate:
+		var next_id := str(_last_run_result.get("next_terrain_id", ""))
+		if not next_id.is_empty() and not bool(TerrainCatalog.get_terrain(next_id).get("available", true)):
+			lines.append("%s concluída! O próximo terreno ainda está em breve." % str(_last_run_result.get("terrain_name", "")))
+	_end_summary_label.text = "\n".join(lines)
+	# Atalho para o próximo terreno se ele existe, está disponível e liberado.
+	var dev := get_node_or_null("/root/DevMode")
+	var next_id := str(_last_run_result.get("next_terrain_id", ""))
+	var can_advance := false
+	if victory and not next_id.is_empty() and dev != null:
+		can_advance = bool(TerrainCatalog.get_terrain(next_id).get("available", true)) and bool(dev.call("is_terrain_unlocked", next_id))
+	_next_terrain_btn.visible = can_advance
+	if can_advance:
+		_next_terrain_btn.text = "Ir para %s [N]" % str(TerrainCatalog.get_terrain(next_id).get("display_name", next_id))
+	_end_panel.visible = true
 
 
 func _build_perimeter_monoliths() -> void:

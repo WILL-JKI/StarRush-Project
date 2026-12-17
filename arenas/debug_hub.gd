@@ -109,9 +109,16 @@ func _refresh_terrain_selection() -> void:
 			continue
 		var available := bool(terrain.get("available", true))
 		var unlocked := dev != null and bool(dev.call("is_terrain_unlocked", terrain_id))
+		var completed := dev != null and dev.has_method("is_terrain_completed") and bool(dev.call("is_terrain_completed", terrain_id))
 		var status := ""
 		if not available:
 			status = "EM BREVE"
+			if completed:
+				status = "EM BREVE\n(anterior concluído)"
+		elif completed and terrain_id == selected_id:
+			status = "CONCLUÍDO ✓\nSELECIONADO"
+		elif completed:
+			status = "CONCLUÍDO ✓"
 		elif not unlocked:
 			var requires := str(terrain.get("unlock_requires", ""))
 			var requires_name := str(TerrainCatalog.get_terrain(requires).get("display_name", requires))
@@ -133,9 +140,13 @@ func _refresh_terrain_selection() -> void:
 		btn.add_theme_color_override("font_pressed_color", accent.lightened(0.35))
 	var selected := TerrainCatalog.get_terrain(selected_id)
 	if _terrain_status_label != null:
-		_terrain_status_label.text = "%s — %s" % [
+		var completed_count := 0
+		if dev != null:
+			completed_count = (dev.get("completed_terrain_ids") as Array).size()
+		_terrain_status_label.text = "%s — %s\nTerrenos concluídos: %d" % [
 			str(selected.get("display_name", selected_id)),
 			str(selected.get("description", "")),
+			completed_count,
 		]
 	_sync_boss_option_to_dev()
 

@@ -10,10 +10,14 @@ signal terrain_state_changed
 var selected_boss_id: String = BossCatalog.DEFAULT_BOSS_ID
 var boss_hp_multiplier: float = 1.0
 
-## Terreno selecionado e desbloqueios, só em memória por enquanto.
-## O save/moeda/loja (item 6 da lista) vai persistir isso depois.
+## Terreno selecionado, desbloqueios e conclusões, só em memória por
+## enquanto. O save/moeda/loja (item 7 da lista) vai persistir isso depois;
+## complete_terrain()/last_run_result são a API que ele vai consumir.
 var selected_terrain_id: String = TerrainCatalog.DEFAULT_TERRAIN_ID
 var unlocked_terrain_ids: Array[String] = [TerrainCatalog.DEFAULT_TERRAIN_ID]
+var completed_terrain_ids: Array[String] = []
+## Resultado estruturado da última run encerrada (vitória ou derrota).
+var last_run_result: Dictionary = {}
 
 var _panel: PanelContainer
 var _info_label: Label
@@ -107,6 +111,49 @@ func unlock_all_terrains() -> void:
 			unlock_terrain(str(terrain.get("id", "")))
 
 
+func is_terrain_completed(terrain_id: String) -> bool:
+	return completed_terrain_ids.has(terrain_id)
+
+
+## Marca o terreno como concluído e desbloqueia o próximo da cadeia se ele
+## já estiver disponível. Terreno "em breve" continua indisponível mesmo
+## com o anterior concluído (ex.: Floresta 4 após concluir a 3).
+## Retorna o id recém-desbloqueado ou "".
+func complete_terrain(terrain_id: String) -> String:
+	if not TerrainCatalog.has_terrain(terrain_id):
+		return ""
+	if not completed_terrain_ids.has(terrain_id):
+		completed_terrain_ids.append(terrain_id)
+	var next_id := TerrainCatalog.get_next_terrain_id(terrain_id)
+	var newly_unlocked := ""
+	if not next_id.is_empty():
+		var next_terrain := TerrainCatalog.get_terrain(next_id)
+		if bool(next_terrain.get("available", true)) and unlock_terrain(next_id):
+			newly_unlocked = next_id
+	terrain_state_changed.emit()
+	return newly_unlocked
+
+
+## Registra o resultado da run; em vitória legítima conclui o terreno.
+## Retorna o id recém-desbloqueado ou "".
+func record_run_result(result: Dictionary) -> String:
+	last_run_result = result.duplicate(true)
+	var newly_unlocked := ""
+	if bool(result.get("victory", false)) and bool(result.get("legitimate", false)):
+		newly_unlocked = complete_terrain(str(result.get("terrain_id", "")))
+	terrain_state_changed.emit()
+	return newly_unlocked
+
+
+## Reseta o progresso em memória (teste): só a Floresta 1 desbloqueada.
+func reset_progress() -> void:
+	completed_terrain_ids.clear()
+	unlocked_terrain_ids = [TerrainCatalog.DEFAULT_TERRAIN_ID]
+	last_run_result = {}
+	select_terrain(TerrainCatalog.DEFAULT_TERRAIN_ID, true)
+	terrain_state_changed.emit()
+
+
 func get_selected_terrain() -> Dictionary:
 	return TerrainCatalog.get_terrain(selected_terrain_id)
 
@@ -170,11 +217,15 @@ func _refresh_terrain_label() -> void:
 	var unlocked_names: Array[String] = []
 	for terrain_id in unlocked_terrain_ids:
 		unlocked_names.append(str(TerrainCatalog.get_terrain(terrain_id).get("display_name", terrain_id)))
-	_terrain_label.text = "Terreno atual: %s (%s, %s)\nDesbloqueados: %s" % [
+	var completed_names: Array[String] = []
+	for terrain_id in completed_terrain_ids:
+		completed_names.append(str(TerrainCatalog.get_terrain(terrain_id).get("display_name", terrain_id)))
+	_terrain_label.text = "Terreno atual: %s (%s, %s)\nDesbloqueados: %s\nConcluídos: %s" % [
 		str(terrain.get("display_name", selected_terrain_id)),
 		TerrainCatalog.format_duration(int(terrain.get("duration_seconds", 0))),
 		str(terrain.get("boss_label", "")),
 		", ".join(unlocked_names),
+		", ".join(completed_names) if not completed_names.is_empty() else "nenhum",
 	]
 
 
@@ -213,6 +264,27 @@ func _refresh_run_label() -> void:
 	var build_text := ""
 	if build != null and build.has_method("summary_text"):
 		build_text = "\n" + str(build.call("summary_text"))
+	var extra_text := ""
+	if manager.has_method("early_summon_preview") and str(manager.call("phase_name")) == "preparation":
+		var preview: Dictionary = manager.call("early_summon_preview")
+		extra_text += "\nInvocação antecipada: %s (bônus +%d moedas, boss +%.0f%% HP)" % [
+			"disponível [B]" if bool(preview.get("available", false)) else "em %.0fs" % float(preview.get("seconds_until_available", 0.0)),
+			int(preview.get("bonus_coins", 0)),
+			float(preview.get("boss_hp_bonus_fraction", 0.0)) * 100.0,
+		]
+	if manager.has_method("boss_level_scale"):
+		var scale: Dictionary = manager.call("boss_level_scale")
+		extra_text += "\nEscala boss: nível %d/%d esperado = ×%.2f (antecipada ×%.2f)" % [
+			int(scale.get("level", 1)), int(scale.get("expected_level", 1)),
+			float(scale.get("level_scale", 1.0)), float(scale.get("early_scale", 1.0)),
+		]
+	if not last_run_result.is_empty():
+		extra_text += "\nÚltimo resultado: %s em %s, +%d moedas%s" % [
+			"vitória" if bool(last_run_result.get("victory", false)) else "derrota",
+			str(last_run_result.get("terrain_name", "")),
+			int(last_run_result.get("total_coins", 0)),
+			", desbloqueou " + str(last_run_result.get("unlocked_terrain_name", "")) if str(last_run_result.get("unlocked_terrain_id", "")) != "" else "",
+		]
 	_run_label.text = ("Fase: %s | Restante: %.0fs | Nível %d | XP %d/%d | Abates %d | Monstros %d" % [
 		str(manager.call("phase_name")),
 		float(manager.get("time_remaining")),
@@ -221,7 +293,7 @@ func _refresh_run_label() -> void:
 		int(manager.get("xp_to_next")),
 		int(manager.get("kills")),
 		int(manager.call("alive_enemy_count")),
-	]) + build_text
+	]) + build_text + extra_text
 
 
 func _get_boss() -> Node:
@@ -362,6 +434,22 @@ func _build_ui() -> void:
 		_refresh_terrain_label()
 	)
 	vbox.add_child(unlock_all_btn)
+
+	var complete_btn := Button.new()
+	complete_btn.text = "Concluir Terreno Atual (teste)"
+	complete_btn.pressed.connect(func():
+		complete_terrain(selected_terrain_id)
+		_refresh_terrain_label()
+	)
+	vbox.add_child(complete_btn)
+
+	var reset_progress_btn := Button.new()
+	reset_progress_btn.text = "Resetar Progresso (teste)"
+	reset_progress_btn.pressed.connect(func():
+		reset_progress()
+		_refresh_terrain_label()
+	)
+	vbox.add_child(reset_progress_btn)
 	_refresh_terrain_label()
 
 	_run_section = VBoxContainer.new()
@@ -378,7 +466,8 @@ func _build_ui() -> void:
 	for entry in [
 		{"label": "Timer -60s", "action": "minus60"},
 		{"label": "Timer para 10s", "action": "ten"},
-		{"label": "Spawnar Boss Agora", "action": "boss"},
+		{"label": "Spawnar Boss Agora (debug, sem bônus)", "action": "boss"},
+		{"label": "Invocar Boss Antecipado (legítimo, com bônus)", "action": "early_boss"},
 		{"label": "Limpar Monstros", "action": "clear"},
 		{"label": "Spawnar 10 Monstros", "action": "spawn10"},
 		{"label": "Dar +25 XP", "action": "xp"},
@@ -402,6 +491,8 @@ func _build_ui() -> void:
 					manager.call("dev_set_time_remaining", 10.0)
 				"boss":
 					manager.call("summon_boss_now")
+				"early_boss":
+					manager.call("request_early_summon")
 				"clear":
 					manager.call("dev_clear_enemies")
 				"spawn10":

@@ -2,7 +2,7 @@
 
 Protótipo 3D de **Boss Rush** feito em **Godot 4.8**. Você controla a **Tsuba** em arenas de teste e enfrenta bosses a partir de um hub de debug. Os bosses atuais são o **Rei Geleia**, uma geleia coroada simples e fácil de acertar para novos jogadores; o **Destroyer Serpent**, uma serpente metálica procedural com vários ataques e uma fase 2 colossal; e **Aurelia & Serena — Irmãs da Dança**, duelistas procedurais com duas barras de vida: Aurelia corpo a corpo e Serena maga à distância, em coreografia sincronizada na fase 2.
 
-O loop pretendido é estilo Vampire Survivors/Megabonk: escolher um **terreno** (Floresta 1, 2, 3, 4...), se preparar derrotando monstros e juntando upgrades, e então enfrentar o boss dono do terreno. A seleção de terrenos, a fundação da preparação e a escolha de upgrades já existem: ao entrar, o timer do terreno começa, monstros surgem em horda e dropam XP; subir de nível pausa o jogo e oferece 3 cartas; quando o tempo acaba, o boss do terreno surge.
+O loop pretendido é estilo Vampire Survivors/Megabonk: escolher um **terreno** (Floresta 1, 2, 3, 4...), se preparar derrotando monstros e juntando upgrades, e então enfrentar o boss dono do terreno. A seleção de terrenos, a fundação da preparação, a escolha de upgrades e a transição formal para o boss já existem: ao entrar, o timer do terreno começa, monstros surgem em horda e dropam XP; subir de nível pausa o jogo e oferece 3 cartas; nos últimos 10 segundos há aviso de contagem e, quando o tempo acaba (ou ao invocar antes com **B**), o boss do terreno surge com telegraph e um breve respiro antes de a luta começar. Derrotar o boss conclui o terreno e desbloqueia o próximo.
 
 ## Requisitos
 
@@ -35,11 +35,15 @@ Cada terreno tem duração de preparação, boss próprio e tema visual, e os te
 | Floresta 3 | 10 min | Aurelia & Serena | Concluir a Floresta 2 |
 | Floresta 4 | 10 min | Em breve (boss futuro) | Concluir a Floresta 3 |
 
-Selecionar um terreno sincroniza o boss e o multiplicador de HP de dificuldade; o ajuste manual de HP do hub multiplica por cima. A troca manual de boss continua disponível como override de debug. Os desbloqueios ainda ficam só em memória (save e loja fora da run vêm depois); para testar a Floresta 2/3, use **F1** e os botões de desbloquear terrenos.
+Selecionar um terreno sincroniza o boss e o multiplicador de HP de dificuldade; o ajuste manual de HP do hub multiplica por cima. A troca manual de boss continua disponível como override de debug. Os desbloqueios/conclusões ainda ficam só em memória (save e loja fora da run vêm depois, no item 7); para testar a Floresta 2/3 sem jogar a anterior, use **F1** e os botões de desbloquear/concluir terrenos. A Floresta 4 continua "em breve" mesmo após concluir a Floresta 3, até o quarto boss existir.
 
 ## Preparação (run)
 
-Ao entrar na arena, começa a preparação: HUD com terreno, tempo restante, nível, barra de XP e abates. Monstros procedurais de três tipos — perseguidor, rápido e tanque — surgem em anel ao redor da Tsuba com densidade e força crescendo ao longo do timer (cap de 90–120 vivos conforme o terreno). Derrotar monstros dropa gemas de XP com magnetismo; subir de nível pausa a run e abre a escolha de 1 entre 3 cartas de upgrade (clique ou teclas **1/2/3**; vários level ups enfileiram). Quando o timer zera, os monstros somem e o boss do terreno surge com banner. **R** reinicia a run inteira; se a Tsuba cair, dá para reiniciar com **R** ou voltar ao hub com **E**.
+Ao entrar na arena, começa a preparação: HUD com terreno, tempo restante, nível, barra de XP e abates. Monstros procedurais de três tipos — perseguidor, rápido e tanque — surgem em anel ao redor da Tsuba com densidade e força crescendo ao longo do timer (cap de 90–120 vivos conforme o terreno). Derrotar monstros dropa gemas de XP com magnetismo; subir de nível pausa a run e abre a escolha de 1 entre 3 cartas de upgrade (clique ou teclas **1/2/3**; vários level ups enfileiram). Nos últimos 10 segundos, um aviso conta a chegada do boss. Ao zerar, os monstros e projéteis somem, as gemas de XP continuam coletáveis e o boss surge num anel de telegraph com ~2,2s de respiro (congelado e sem hurtbox) antes de atacar; level up pendente abre a escolha antes de a luta começar. **R** reinicia a run inteira.
+
+### Invocação antecipada, escala e recompensa
+
+Depois de 45s de preparação, **B** arma a invocação antecipada mostrando bônus e custo, e **B** de novo confirma (sem acidente de tecla única). Invocar antes rende bônus de moedas proporcional ao tempo restante (até +80% da recompensa base) e deixa o boss até +12% mais forte. O HP do boss também escala moderadamente com o nível da build versus o nível esperado do terreno (±3% por nível, entre ×0,85 e ×1,25), para build forte não trivializar nem build fraca bater numa parede; o HUD mostra a escala aplicada. Vitória paga a recompensa base do terreno (100/180/260 moedas) + bônus; derrota paga parcial de 15% a 50% conforme o avanço. A tela de resultado resume terreno, boss, nível, abates, build e recompensa, com **R** repetir, **N** ir ao próximo terreno desbloqueado e **E** voltar ao hub. Trocar o boss manualmente no hub é debug e não conclui nem desbloqueia terreno. As moedas ainda são placeholder em memória até a loja do item 7.
 
 ### Upgrades da run
 
@@ -55,7 +59,9 @@ As ações ficam no **InputMap** do `project.godot` (`Project Settings > Input M
 | `jump` | `Espaço` | Pular, pulo duplo e wall jump |
 | `dash` | `Shift` | Toque: dash com invulnerabilidade. Segurar: correr |
 | `primary_attack` | Botão esquerdo do mouse | Disparo mirado pela câmera |
-| `interact` | `E` | Usar portais/portas |
+| `interact` | `E` | Usar portais/portas; voltar ao hub no resultado |
+| `summon_boss` | `B` | Armar/confirmar invocação antecipada do boss |
+| `next_terrain` | `N` | Ir ao próximo terreno na tela de vitória |
 | `restart_encounter` | `R` | Reiniciar o combate na Boss Arena |
 | `toggle_dev_mode` | `F1` | Abrir/fechar o Modo Dev |
 | `fly_down` | `Ctrl` ou `C` | Descer no modo voo do Modo Dev |
@@ -70,8 +76,8 @@ O autoload `DevMode` (`core/dev_mode.gd`) abre um painel de debug com:
 - ajuste de velocidade, corrida, pulo, velocidade de voo e dano do disparo;
 - cura do jogador;
 - controles do boss atual (forçar fase 2, resetar e derrotar), encontrados pelo grupo `"boss"`;
-- terreno atual/desbloqueados e botões para desbloquear o próximo ou todos os terrenos (teste);
-- controles da run: timer −60s/10s, spawnar o boss agora, limpar/spawnar monstros e dar XP;
+- terreno atual/desbloqueados/concluídos e botões para desbloquear, concluir o terreno atual ou resetar o progresso (teste);
+- controles da run: timer −60s/10s, spawnar o boss agora (debug, sem bônus), invocar antecipado legítimo (com bônus), limpar/spawnar monstros, dar XP, upgrades e leitura de escala/último resultado;
 - teleporte rápido entre hub, Boss Arena, planície natural e arena inicial.
 
 ## Estrutura do projeto
@@ -98,7 +104,7 @@ res://
 │   └── tsuba/                  # Cena e modelos da Tsuba
 ├── core/
 │   ├── dev_mode.gd             # Autoload do Modo Dev (F1)
-│   └── run_manager.gd          # Timer, spawner, XP/nível e abates da run
+│   └── run_manager.gd          # Timer, spawner, XP/nível, transição, escala e recompensa
 ├── enemies/                    # Monstros procedurais da preparação
 ├── pickups/                    # Gemas de XP com magnetismo
 ├── AGENTS.md                   # Convenções e contratos para agentes de IA

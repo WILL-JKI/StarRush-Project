@@ -2,7 +2,8 @@ extends RefCounted
 ## Catálogo central dos terrenos (fases) do StarRush.
 ##
 ## Cada terreno é uma run completa: fase de preparação derrotando monstros e
-## juntando upgrades (item 3 da lista) até o boss dono do terreno surgir.
+## juntando upgrades até o boss dono do terreno surgir (transição formal,
+## invocação antecipada e desbloqueio sequencial no item 6).
 ## Os terrenos desbloqueiam em sequência e servem como nível de dificuldade:
 ## Floresta 1 tem 5 minutos de preparação; as seguintes, 10 minutos.
 ##
@@ -27,6 +28,8 @@ const TERRAINS: Array[Dictionary] = [
 		"boss_label": "Rei Geleia",
 		"difficulty_label": "Dificuldade I",
 		"boss_hp_multiplier": 1.0,
+		"expected_level": 7,
+		"base_reward_coins": 100,
 		"unlock_requires": "",
 		"available": true,
 		"scene_path": "res://arenas/boss_arena.tscn",
@@ -62,6 +65,8 @@ const TERRAINS: Array[Dictionary] = [
 		"boss_label": "The Destroyer",
 		"difficulty_label": "Dificuldade II",
 		"boss_hp_multiplier": 1.10,
+		"expected_level": 12,
+		"base_reward_coins": 180,
 		"unlock_requires": "floresta_1",
 		"available": true,
 		"scene_path": "res://arenas/boss_arena.tscn",
@@ -97,6 +102,8 @@ const TERRAINS: Array[Dictionary] = [
 		"boss_label": "Aurelia & Serena",
 		"difficulty_label": "Dificuldade III",
 		"boss_hp_multiplier": 1.20,
+		"expected_level": 13,
+		"base_reward_coins": 260,
 		"unlock_requires": "floresta_2",
 		"available": true,
 		"scene_path": "res://arenas/boss_arena.tscn",
@@ -132,6 +139,8 @@ const TERRAINS: Array[Dictionary] = [
 		"boss_label": "Boss futuro — em breve",
 		"difficulty_label": "Dificuldade IV",
 		"boss_hp_multiplier": 1.35,
+		"expected_level": 14,
+		"base_reward_coins": 360,
 		"unlock_requires": "floresta_3",
 		"available": false,
 		"scene_path": "res://arenas/boss_arena.tscn",
@@ -187,3 +196,19 @@ static func format_duration(duration_seconds: int) -> String:
 	if seconds == 0:
 		return "%d min" % minutes
 	return "%d:%02d min" % [minutes, seconds]
+
+
+## Id do terreno seguinte na cadeia (quem aponta unlock_requires para este),
+## ou "" se for o último. O seguinte pode estar "em breve" (available false).
+static func get_next_terrain_id(terrain_id: String) -> String:
+	for terrain in TERRAINS:
+		if str(terrain.get("unlock_requires", "")) == terrain_id:
+			return str(terrain.get("id", ""))
+	return ""
+
+
+static func get_terrain_index(terrain_id: String) -> int:
+	for i in range(TERRAINS.size()):
+		if str(TERRAINS[i].get("id", "")) == terrain_id:
+			return i
+	return -1
