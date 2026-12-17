@@ -39,7 +39,11 @@ res://
 │           └── boss_core.gdshader
 ├── characters/                 # Personagens jogáveis e controlador compartilhado
 │   ├── shared/
-│   │   ├── player_controller.gd
+│   │   ├── player_controller.gd  # Movimento e fachada pública do jogador
+│   │   ├── player_health.gd      # HP, dano, invulnerabilidade e god mode
+│   │   ├── player_camera_rig.gd  # Mouse look, zoom e captura do mouse
+│   │   ├── player_weapon.gd      # Ataque primário e instanciação do projétil
+│   │   ├── player_visual.gd      # Outline, animações e partículas
 │   │   └── player_bolt.gd
 │   └── tsuba/
 │       ├── tsuba.tscn
@@ -54,7 +58,9 @@ res://
 ## Sistemas e Contratos Importantes
 
 ### Jogador (`characters/shared/player_controller.gd`)
-- O nó raiz do jogador entra no grupo `"player"` em `_ready()` e implementa `take_damage(amount, source_pos)` e `reset_health()`.
+- O nó raiz do jogador entra no grupo `"player"` em `_ready()` e implementa `take_damage(amount, source_pos)` e `reset_health()`. Ele coordena movimento (andar/correr/dash/pulos/wall jump/voo) e é a fachada pública compatível para arena, projéteis e `DevMode`.
+- Responsabilidades separadas em nós componentes filhos da cena do jogador: `Health` (`player_health.gd`: HP, dano, knockback, invulnerabilidade, god mode e sinais), `CameraRig` (`player_camera_rig.gd`: mouse look, pitch/yaw, zoom/scroll e captura do mouse/ESC), `Weapon` (`player_weapon.gd`: cooldown/dano, mira por raycast da câmera e `PlayerBolt`) e `PlayerVisual` (`player_visual.gd`: outline, `AnimationPlayer`, locomoção/pulo e partículas).
+- A fachada preserva sinais `hp_changed(current_hp, max_hp)`/`player_defeated` e propriedades dinâmicas delegadas como `current_hp`, `max_hp`, `god_mode`, `attack_damage`, configurações de câmera e outline. Ao ajustar exports de HP/câmera/arma/outline, edite o componente correspondente na cena; o `outline_color` customizado da Tsuba fica no nó `PlayerVisual` de `tsuba.tscn`.
 - **Controles definidos no `InputMap` do `project.godot`** (seção `[input]`; não registrar ações em runtime):
   - Movimento: `WASD` / setas (`move_left`, `move_right`, `move_forward`, `move_back`)
   - Pulo, Pulo Duplo e Wall Jump: `Espaço` (`jump`) — inclui *wall slide*, janela *wall coyote* e `max_air_jumps = 1`
@@ -62,7 +68,7 @@ res://
   - Disparo básico: `Clique Esquerdo` (`primary_attack`) — instancia `PlayerBolt` (`player_bolt.gd`) mirando via raycast da câmera
   - Interação com portais: `E` (`interact`); reiniciar combate: `R` (`restart_encounter`); Modo Dev: `F1` (`toggle_dev_mode`); descer no modo voo: `Ctrl`/`C` (`fly_down`)
   - Câmera: mouse capturado (`ESC` alterna captura) e zoom no scroll
-- **Contorno da personagem**: aplicado dinamicamente em `_apply_stencil_outline()` duplicando os `BaseMaterial3D` da malha com `BaseMaterial3D.STENCIL_MODE_OUTLINE` (mantém o contorno apenas na silhueta externa, sem linhas internas).
+- **Contorno da personagem**: aplicado dinamicamente por `PlayerVisual.apply_stencil_outline()` duplicando os `BaseMaterial3D` da malha com `BaseMaterial3D.STENCIL_MODE_OUTLINE` (mantém o contorno apenas na silhueta externa, sem linhas internas).
 - **Animações de `Tsuba_rig.glb`**: `jump`, `walk`, `run`, `clap`.
 
 ### Catálogo e Contrato de Bosses

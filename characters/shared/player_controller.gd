@@ -3,6 +3,11 @@ extends CharacterBody3D
 signal hp_changed(current_hp: float, max_hp: float)
 signal player_defeated
 
+const PlayerHealth := preload("res://characters/shared/player_health.gd")
+const PlayerCameraRig := preload("res://characters/shared/player_camera_rig.gd")
+const PlayerWeapon := preload("res://characters/shared/player_weapon.gd")
+const PlayerVisual := preload("res://characters/shared/player_visual.gd")
+
 @export var move_speed: float = 6.5
 @export var sprint_speed: float = 11.5
 @export var acceleration: float = 22.0
@@ -11,12 +16,6 @@ signal player_defeated
 @export var double_jump_velocity: float = 7.5
 @export var max_air_jumps: int = 1
 @export var turn_speed: float = 10.0
-@export var camera_sensitivity: float = 0.003
-@export var camera_min_pitch: float = -0.85
-@export var camera_max_pitch: float = 0.35
-@export var camera_zoom_step: float = 1.0
-@export var camera_min_distance: float = 2.5
-@export var camera_max_distance: float = 20.0
 
 @export_group("Wall Jump")
 @export var wall_jump_vertical: float = 8.4
@@ -25,87 +24,183 @@ signal player_defeated
 @export var wall_coyote_time: float = 0.14
 @export var wall_jump_lock_time: float = 0.16
 
-@export_group("Visual")
-@export var outline_enabled: bool = true
-@export var outline_color: Color = Color(0.45, 0.95, 1.0, 1.0)
-@export_range(0.002, 0.08, 0.002) var outline_thickness: float = 0.016
-
-@export_group("Combat & Dash")
-@export var max_hp: float = 100.0
-@export var invulnerability_duration: float = 0.65
+@export_group("Dash")
 @export var dash_speed: float = 20.0
 @export var dash_duration: float = 0.16
 @export var dash_cooldown: float = 0.6
-@export var attack_cooldown: float = 0.2
-@export var attack_damage: float = 35.0
 
 var gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity")
+var fly_mode: bool = false
+var fly_speed: float = 22.0
+
+# Compatibility references for code that inspected the old monolithic
+# controller. New code should prefer the component nodes below.
 @onready var visual: Node3D = $Visual
 @onready var camera_pivot: Node3D = $CameraPivot
 @onready var camera_arm: SpringArm3D = $CameraPivot/SpringArm3D
 @onready var camera: Camera3D = $CameraPivot/SpringArm3D/Camera3D
-@onready var animation_player: AnimationPlayer = _find_animation_player(visual)
 @onready var footstep_particles: GPUParticles3D = $FootstepParticles
 @onready var dash_particles: GPUParticles3D = $DashParticles
-var jump_animation_playing := false
 
-var current_hp: float = 100.0
-var fly_mode: bool = false
-var fly_speed: float = 22.0
-var god_mode: bool = false
-var _invuln_timer: float = 0.0
+@onready var health: PlayerHealth = $Health
+@onready var camera_rig: PlayerCameraRig = $CameraRig
+@onready var weapon: PlayerWeapon = $Weapon
+@onready var player_visual: PlayerVisual = $PlayerVisual
+@onready var animation_player: AnimationPlayer = player_visual.animation_player
+
+var _pending_delegated: Dictionary = {}
 var _dash_timer: float = 0.0
 var _dash_cooldown_timer: float = 0.0
 var _dash_direction: Vector3 = Vector3.FORWARD
-var _attack_timer: float = 0.0
 var _wall_coyote_timer: float = 0.0
 var _wall_jump_lock_timer: float = 0.0
 var _last_wall_normal: Vector3 = Vector3.ZERO
 var _is_sprinting: bool = false
 var _air_jumps_left: int = 1
-var _footstep_timer: float = 0.12
+
+
+# Delegated component properties. These preserve the public/dynamic API used
+# by DevMode, arenas and older scenes while the values live in components.
+var max_hp: float:
+	get:
+		var component := _get_health()
+		return component.max_hp if component != null else float(_pending_delegated.get("max_hp", 100.0))
+	set(value):
+		_set_delegated("Health", "max_hp", value)
+
+var current_hp: float:
+	get:
+		var component := _get_health()
+		return component.current_hp if component != null else float(_pending_delegated.get("current_hp", 100.0))
+	set(value):
+		_set_delegated("Health", "current_hp", value)
+
+var invulnerability_duration: float:
+	get:
+		var component := _get_health()
+		return component.invulnerability_duration if component != null else float(_pending_delegated.get("invulnerability_duration", 0.65))
+	set(value):
+		_set_delegated("Health", "invulnerability_duration", value)
+
+var god_mode: bool:
+	get:
+		var component := _get_health()
+		return component.god_mode if component != null else bool(_pending_delegated.get("god_mode", false))
+	set(value):
+		_set_delegated("Health", "god_mode", value)
+
+var attack_cooldown: float:
+	get:
+		var component := _get_weapon()
+		return component.attack_cooldown if component != null else float(_pending_delegated.get("attack_cooldown", 0.2))
+	set(value):
+		_set_delegated("Weapon", "attack_cooldown", value)
+
+var attack_damage: float:
+	get:
+		var component := _get_weapon()
+		return component.attack_damage if component != null else float(_pending_delegated.get("attack_damage", 35.0))
+	set(value):
+		_set_delegated("Weapon", "attack_damage", value)
+
+var camera_sensitivity: float:
+	get:
+		var component := _get_camera_rig()
+		return component.camera_sensitivity if component != null else float(_pending_delegated.get("camera_sensitivity", 0.003))
+	set(value):
+		_set_delegated("CameraRig", "camera_sensitivity", value)
+
+var camera_min_pitch: float:
+	get:
+		var component := _get_camera_rig()
+		return component.camera_min_pitch if component != null else float(_pending_delegated.get("camera_min_pitch", -0.85))
+	set(value):
+		_set_delegated("CameraRig", "camera_min_pitch", value)
+
+var camera_max_pitch: float:
+	get:
+		var component := _get_camera_rig()
+		return component.camera_max_pitch if component != null else float(_pending_delegated.get("camera_max_pitch", 0.35))
+	set(value):
+		_set_delegated("CameraRig", "camera_max_pitch", value)
+
+var camera_zoom_step: float:
+	get:
+		var component := _get_camera_rig()
+		return component.camera_zoom_step if component != null else float(_pending_delegated.get("camera_zoom_step", 1.0))
+	set(value):
+		_set_delegated("CameraRig", "camera_zoom_step", value)
+
+var camera_min_distance: float:
+	get:
+		var component := _get_camera_rig()
+		return component.camera_min_distance if component != null else float(_pending_delegated.get("camera_min_distance", 2.5))
+	set(value):
+		_set_delegated("CameraRig", "camera_min_distance", value)
+
+var camera_max_distance: float:
+	get:
+		var component := _get_camera_rig()
+		return component.camera_max_distance if component != null else float(_pending_delegated.get("camera_max_distance", 20.0))
+	set(value):
+		_set_delegated("CameraRig", "camera_max_distance", value)
+
+var outline_enabled: bool:
+	get:
+		var component := _get_player_visual()
+		return component.outline_enabled if component != null else bool(_pending_delegated.get("outline_enabled", true))
+	set(value):
+		_set_delegated("PlayerVisual", "outline_enabled", value)
+
+var outline_color: Color:
+	get:
+		var component := _get_player_visual()
+		return component.outline_color if component != null else _pending_delegated.get("outline_color", Color(0.45, 0.95, 1.0, 1.0))
+	set(value):
+		_set_delegated("PlayerVisual", "outline_color", value)
+
+var outline_thickness: float:
+	get:
+		var component := _get_player_visual()
+		return component.outline_thickness if component != null else float(_pending_delegated.get("outline_thickness", 0.016))
+	set(value):
+		_set_delegated("PlayerVisual", "outline_thickness", value)
+
+var jump_animation_playing: bool:
+	get:
+		var component := _get_player_visual()
+		return component.jump_animation_playing if component != null else bool(_pending_delegated.get("jump_animation_playing", false))
+	set(value):
+		_set_delegated("PlayerVisual", "jump_animation_playing", value)
 
 
 func _ready() -> void:
 	add_to_group("player")
-	current_hp = max_hp
+	_apply_pending_delegated()
+	health.hp_changed.connect(_on_health_hp_changed)
+	health.defeated.connect(_on_health_defeated)
 	# As ações de input são definidas no InputMap do project.godot.
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
-	_apply_stencil_outline()
 	hp_changed.emit(current_hp, max_hp)
 
 
 func reset_health() -> void:
-	current_hp = max_hp
-	_invuln_timer = 0.0
-	hp_changed.emit(current_hp, max_hp)
+	health.reset_health()
 
 
 func take_damage(amount: float, source_pos: Vector3 = Vector3.ZERO) -> void:
-	if god_mode or _invuln_timer > 0.0 or _dash_timer > 0.0 or current_hp <= 0.0:
-		return
-	current_hp = maxf(0.0, current_hp - amount)
-	_invuln_timer = invulnerability_duration
-	hp_changed.emit(current_hp, max_hp)
-
-	var away := global_position - source_pos
-	away.y = 0.0
-	if away.length_squared() > 0.01:
-		velocity += away.normalized() * 8.0
-
-	if current_hp <= 0.0:
-		player_defeated.emit()
+	health.take_damage(amount, source_pos, self, _dash_timer > 0.0)
 
 
 func _physics_process(delta: float) -> void:
-	_invuln_timer = maxf(0.0, _invuln_timer - delta)
+	health.tick(delta)
+	weapon.tick(delta)
 	_dash_cooldown_timer = maxf(0.0, _dash_cooldown_timer - delta)
-	_attack_timer = maxf(0.0, _attack_timer - delta)
 	_wall_coyote_timer = maxf(0.0, _wall_coyote_timer - delta)
 	_wall_jump_lock_timer = maxf(0.0, _wall_jump_lock_timer - delta)
 
 	var input_vector := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
-	var direction := Vector3(input_vector.x, 0.0, input_vector.y).rotated(Vector3.UP, camera_pivot.rotation.y)
+	var direction := Vector3(input_vector.x, 0.0, input_vector.y).rotated(Vector3.UP, camera_rig.get_yaw())
 
 	if fly_mode:
 		_process_fly_movement(direction, delta)
@@ -131,9 +226,8 @@ func _physics_process(delta: float) -> void:
 	if Input.is_action_just_pressed("jump"):
 		if on_floor:
 			velocity.y = jump_velocity
-			_emit_footstep_puff()
-			_play_animation("jump")
-			jump_animation_playing = true
+			player_visual.emit_footstep_puff()
+			player_visual.play_jump()
 		elif _wall_coyote_timer > 0.0:
 			_perform_wall_jump()
 		elif _air_jumps_left > 0:
@@ -157,21 +251,16 @@ func _physics_process(delta: float) -> void:
 
 	if direction.length_squared() > 0.01 and _wall_jump_lock_timer <= 0.0:
 		var target_angle := atan2(direction.x, direction.z)
-		visual.rotation.y = rotate_toward(visual.rotation.y, target_angle, turn_speed * delta)
+		player_visual.face_toward(target_angle, turn_speed, delta)
 
-	if Input.is_action_pressed("primary_attack") and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and _attack_timer <= 0.0:
-		_fire_primary_attack()
+	if Input.is_action_pressed("primary_attack") and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		weapon.try_fire(self, camera_rig.camera, visual)
 
 	move_and_slide()
 	if not on_floor and is_on_floor():
-		_emit_footstep_puff()
-	_update_movement_particles(delta, on_floor)
-	if _dash_timer <= 0.0 and dash_particles.emitting:
-		dash_particles.emitting = false
-
-	if jump_animation_playing and is_on_floor():
-		jump_animation_playing = false
-	_update_locomotion_animation()
+		player_visual.emit_footstep_puff()
+	player_visual.update_movement_particles(delta, on_floor, velocity, _dash_timer, sprint_speed)
+	player_visual.update_locomotion(velocity, move_speed, is_on_floor())
 
 
 func _process_fly_movement(direction: Vector3, delta: float) -> void:
@@ -187,10 +276,10 @@ func _process_fly_movement(direction: Vector3, delta: float) -> void:
 
 	if direction.length_squared() > 0.01:
 		var target_angle := atan2(direction.x, direction.z)
-		visual.rotation.y = rotate_toward(visual.rotation.y, target_angle, turn_speed * delta)
+		player_visual.face_toward(target_angle, turn_speed, delta)
 
-	if Input.is_action_pressed("primary_attack") and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and _attack_timer <= 0.0:
-		_fire_primary_attack()
+	if Input.is_action_pressed("primary_attack") and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		weapon.try_fire(self, camera_rig.camera, visual)
 
 	move_and_slide()
 
@@ -200,16 +289,13 @@ func _perform_double_jump(move_dir: Vector3) -> void:
 	_dash_timer = 0.0
 	_wall_jump_lock_timer = 0.0
 	velocity.y = double_jump_velocity
-	_emit_footstep_puff()
+	player_visual.emit_footstep_puff()
 	if move_dir.length_squared() > 0.01:
 		var air_speed := sprint_speed if Input.is_action_pressed("dash") else move_speed
 		velocity.x = move_dir.x * air_speed
 		velocity.z = move_dir.z * air_speed
-		visual.rotation.y = atan2(move_dir.x, move_dir.z)
-	if animation_player != null:
-		animation_player.stop()
-	_play_animation("jump")
-	jump_animation_playing = true
+		player_visual.set_facing(atan2(move_dir.x, move_dir.z))
+	player_visual.play_jump(true)
 
 
 func _perform_wall_jump() -> void:
@@ -217,12 +303,11 @@ func _perform_wall_jump() -> void:
 	_wall_jump_lock_timer = wall_jump_lock_time
 	_dash_timer = 0.0
 	velocity.y = wall_jump_vertical
-	_emit_footstep_puff()
+	player_visual.emit_footstep_puff()
 	velocity.x = _last_wall_normal.x * wall_jump_horizontal
 	velocity.z = _last_wall_normal.z * wall_jump_horizontal
-	visual.rotation.y = atan2(_last_wall_normal.x, _last_wall_normal.z)
-	_play_animation("jump")
-	jump_animation_playing = true
+	player_visual.set_facing(atan2(_last_wall_normal.x, _last_wall_normal.z))
+	player_visual.play_jump()
 
 
 func _start_dash(move_dir: Vector3) -> void:
@@ -231,106 +316,74 @@ func _start_dash(move_dir: Vector3) -> void:
 	if move_dir.length_squared() > 0.01:
 		_dash_direction = move_dir.normalized()
 	else:
-		_dash_direction = Vector3(sin(visual.rotation.y), 0.0, cos(visual.rotation.y)).normalized()
-	var trail_material := dash_particles.process_material as ParticleProcessMaterial
-	if trail_material != null:
-		trail_material.direction = -_dash_direction
-	dash_particles.restart()
-	dash_particles.emitting = true
+		var facing := player_visual.get_facing()
+		_dash_direction = Vector3(sin(facing), 0.0, cos(facing)).normalized()
+	player_visual.start_dash_particles(_dash_direction)
 
 
-func _emit_footstep_puff() -> void:
-	footstep_particles.restart()
-	footstep_particles.emitting = true
+func _on_health_hp_changed(new_current_hp: float, new_max_hp: float) -> void:
+	hp_changed.emit(new_current_hp, new_max_hp)
 
 
-func _update_movement_particles(delta: float, was_on_floor: bool) -> void:
-	var horizontal_speed := Vector2(velocity.x, velocity.z).length()
-	if was_on_floor and horizontal_speed > 1.0 and _dash_timer <= 0.0:
-		_footstep_timer -= delta
-		if _footstep_timer <= 0.0:
-			_emit_footstep_puff()
-			_footstep_timer = 0.3 if horizontal_speed > sprint_speed * 0.8 else 0.46
-	else:
-		_footstep_timer = minf(_footstep_timer, 0.1)
+func _on_health_defeated() -> void:
+	player_defeated.emit()
 
 
-func _fire_primary_attack() -> void:
-	_attack_timer = attack_cooldown
-	var cam_origin := camera.global_position
-	var cam_dir := -camera.global_transform.basis.z
-	var aim_target := cam_origin + cam_dir * 65.0
-
-	var space_state := get_world_3d().direct_space_state
-	var query := PhysicsRayQueryParameters3D.create(cam_origin, aim_target)
-	query.exclude = [get_rid()]
-	query.collide_with_areas = true
-	var hit := space_state.intersect_ray(query)
-	if not hit.is_empty():
-		aim_target = hit.position
-
-	var spawn_pos := global_position + Vector3(0.0, 1.25, 0.0)
-	var bolt := PlayerBolt.new()
-	get_parent().add_child(bolt)
-	bolt.setup(spawn_pos, aim_target, attack_damage)
-
-	var flat_aim := Vector3(aim_target.x - spawn_pos.x, 0.0, aim_target.z - spawn_pos.z)
-	if flat_aim.length_squared() > 0.01 and velocity.length_squared() < 0.25:
-		visual.rotation.y = atan2(flat_aim.x, flat_aim.z)
+func _get_health() -> PlayerHealth:
+	return get_node_or_null("Health") as PlayerHealth
 
 
-func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-		camera_pivot.rotation.y -= event.relative.x * camera_sensitivity
-		camera_pivot.rotation.x = clampf(
-			camera_pivot.rotation.x - event.relative.y * camera_sensitivity,
-			camera_min_pitch,
-			camera_max_pitch
-		)
-	elif event is InputEventMouseButton and event.pressed:
-		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
-			camera_arm.spring_length = maxf(camera_min_distance, camera_arm.spring_length - camera_zoom_step)
-		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-			camera_arm.spring_length = minf(camera_max_distance, camera_arm.spring_length + camera_zoom_step)
-	elif event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
-		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED else Input.MOUSE_MODE_CAPTURED
+func _get_camera_rig() -> PlayerCameraRig:
+	return get_node_or_null("CameraRig") as PlayerCameraRig
 
 
-func _find_animation_player(root: Node) -> AnimationPlayer:
-	for child in root.find_children("*", "AnimationPlayer", true, false):
-		return child as AnimationPlayer
-	return null
+func _get_weapon() -> PlayerWeapon:
+	return get_node_or_null("Weapon") as PlayerWeapon
 
 
-func _play_animation(animation_name: String) -> void:
-	if animation_player != null and animation_player.has_animation(animation_name):
-		animation_player.play(animation_name)
+func _get_player_visual() -> PlayerVisual:
+	return get_node_or_null("PlayerVisual") as PlayerVisual
 
 
-func _update_locomotion_animation() -> void:
-	if jump_animation_playing or animation_player == null:
+func _set_delegated(component_name: String, property_name: String, value: Variant) -> void:
+	_pending_delegated[property_name] = value
+	var component := get_node_or_null(component_name)
+	if component != null:
+		component.set(property_name, value)
+
+
+func _apply_pending_delegated() -> void:
+	if _pending_delegated.is_empty():
 		return
-	var horiz_speed := Vector2(velocity.x, velocity.z).length()
-	if horiz_speed > move_speed + 1.2 and animation_player.has_animation("run"):
-		_play_animation("run")
-	elif horiz_speed > 0.2:
-		_play_animation("walk")
-	elif animation_player.is_playing():
-		animation_player.stop()
-
-
-func _apply_stencil_outline() -> void:
-	if not outline_enabled or visual == null:
-		return
-	for child in visual.find_children("*", "MeshInstance3D", true, false):
-		var mi := child as MeshInstance3D
-		if mi.mesh == null:
-			continue
-		for surf_idx in range(mi.mesh.get_surface_count()):
-			var base_mat := mi.get_active_material(surf_idx)
-			if base_mat is BaseMaterial3D:
-				var outlined := base_mat.duplicate() as BaseMaterial3D
-				outlined.stencil_mode = BaseMaterial3D.STENCIL_MODE_OUTLINE
-				outlined.stencil_color = outline_color
-				outlined.stencil_outline_thickness = outline_thickness
-				mi.set_surface_override_material(surf_idx, outlined)
+	var component_by_property := {
+		"max_hp": "Health",
+		"current_hp": "Health",
+		"invulnerability_duration": "Health",
+		"god_mode": "Health",
+		"attack_cooldown": "Weapon",
+		"attack_damage": "Weapon",
+		"camera_sensitivity": "CameraRig",
+		"camera_min_pitch": "CameraRig",
+		"camera_max_pitch": "CameraRig",
+		"camera_zoom_step": "CameraRig",
+		"camera_min_distance": "CameraRig",
+		"camera_max_distance": "CameraRig",
+		"outline_enabled": "PlayerVisual",
+		"outline_color": "PlayerVisual",
+		"outline_thickness": "PlayerVisual",
+		"jump_animation_playing": "PlayerVisual",
+	}
+	for property_name in _pending_delegated:
+		var component_name: String = component_by_property.get(property_name, "")
+		var component := get_node_or_null(component_name)
+		if component != null:
+			component.set(property_name, _pending_delegated[property_name])
+	if _pending_delegated.has("max_hp") and not _pending_delegated.has("current_hp"):
+		health.current_hp = health.max_hp
+	if (
+		_pending_delegated.has("outline_enabled")
+		or _pending_delegated.has("outline_color")
+		or _pending_delegated.has("outline_thickness")
+	):
+		player_visual.apply_stencil_outline()
+	_pending_delegated.clear()

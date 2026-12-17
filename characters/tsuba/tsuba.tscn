@@ -2,6 +2,10 @@
 
 [ext_resource type="Script" uid="uid://c3tnr801ysffl" path="res://characters/shared/player_controller.gd" id="1_player"]
 [ext_resource type="PackedScene" uid="uid://bo0vgx6ybbsmr" path="res://characters/tsuba/models/Tsuba_rig.glb" id="2_model"]
+[ext_resource type="Script" path="res://characters/shared/player_health.gd" id="3_health"]
+[ext_resource type="Script" path="res://characters/shared/player_camera_rig.gd" id="4_camera_rig"]
+[ext_resource type="Script" path="res://characters/shared/player_weapon.gd" id="5_weapon"]
+[ext_resource type="Script" path="res://characters/shared/player_visual.gd" id="6_visual"]
 
 [sub_resource type="CapsuleShape3D" id="CapsuleShape_player"]
 radius = 0.38
@@ -39,7 +43,6 @@ color = Color(0.22, 0.86, 1, 0.9)
 
 [node name="Player" type="CharacterBody3D" unique_id=755377044]
 script = ExtResource("1_player")
-outline_color = Color(0.006104508, 0.066965304, 0, 1)
 
 [node name="CollisionShape3D" type="CollisionShape3D" parent="." unique_id=196227063]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.9, 0)
@@ -79,3 +82,16 @@ lifetime = 0.42
 visibility_aabb = AABB(-8, -5, -8, 16, 10, 16)
 process_material = SubResource("ParticleProcessMaterial_dash")
 draw_pass_1 = SubResource("SphereMesh_particle")
+
+[node name="Health" type="Node" parent="."]
+script = ExtResource("3_health")
+
+[node name="CameraRig" type="Node" parent="."]
+script = ExtResource("4_camera_rig")
+
+[node name="Weapon" type="Node" parent="."]
+script = ExtResource("5_weapon")
+
+[node name="PlayerVisual" type="Node" parent="."]
+script = ExtResource("6_visual")
+outline_color = Color(0.006104508, 0.066965304, 0, 1)
