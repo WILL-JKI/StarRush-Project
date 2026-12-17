@@ -33,6 +33,8 @@ const POOL_ARCHETYPES := {
 	"forest_sprite": "swift",
 	"forest_wolf": "swift",
 	"rune_acolyte": "tank",
+	"eclipse_moth": "swift",
+	"thread_acolyte": "tank",
 }
 
 static var _shared_meshes: Dictionary = {}

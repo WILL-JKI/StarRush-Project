@@ -508,14 +508,14 @@ func _layout_top_hud() -> void:
 	var boss_phase := run_manager != null and (run_manager.phase == RunManager.Phase.BOSS or run_manager.phase == RunManager.Phase.TRANSITION)
 	if boss_phase:
 		boss_panel.offset_top = 18.0
-		boss_panel.offset_bottom = 112.0
-		_run_panel.offset_top = 120.0
-		_run_panel.offset_bottom = 224.0
+		boss_panel.offset_bottom = 150.0
+		_run_panel.offset_top = 158.0
+		_run_panel.offset_bottom = 262.0
 	else:
 		_run_panel.offset_top = 18.0
 		_run_panel.offset_bottom = 136.0
-		boss_panel.offset_top = 126.0
-		boss_panel.offset_bottom = 220.0
+		boss_panel.offset_top = 144.0
+		boss_panel.offset_bottom = 276.0
 
 
 func _build_summon_prompt() -> void:
@@ -857,7 +857,7 @@ func _refresh_boss_bars() -> void:
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 8)
 		var label := Label.new()
-		label.custom_minimum_size = Vector2(92, 0)
+		label.custom_minimum_size = Vector2(230, 0)
 		label.add_theme_font_size_override("font_size", 13)
 		label.add_theme_color_override("font_color", Color.WHITE)
 		label.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.8))
