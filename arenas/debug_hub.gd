@@ -82,9 +82,9 @@ func _build_terrain_selection() -> void:
 		btn.name = "TerrainCard_" + terrain_id
 		btn.toggle_mode = true
 		btn.button_group = group
-		btn.custom_minimum_size = Vector2(168, 132)
+		btn.custom_minimum_size = Vector2(158, 132)
 		btn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		btn.add_theme_font_size_override("font_size", 14)
+		btn.add_theme_font_size_override("font_size", 13)
 		btn.pressed.connect(_on_terrain_card_pressed.bind(terrain_id))
 		cards.add_child(btn)
 		_terrain_buttons[terrain_id] = btn

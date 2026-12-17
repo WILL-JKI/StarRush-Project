@@ -1,8 +1,8 @@
 # StarRush
 
-Protótipo 3D de **Boss Rush** feito em **Godot 4.8**. Você controla a **Tsuba** em arenas de teste e enfrenta bosses a partir de um hub de debug. Os bosses atuais são o **Destroyer Serpent**, uma serpente metálica procedural com vários ataques e uma fase 2 colossal, e **Aurelia & Serena — Irmãs da Dança**, duelistas procedurais com duas barras de vida: Aurelia corpo a corpo e Serena maga à distância, em coreografia sincronizada na fase 2.
+Protótipo 3D de **Boss Rush** feito em **Godot 4.8**. Você controla a **Tsuba** em arenas de teste e enfrenta bosses a partir de um hub de debug. Os bosses atuais são o **Rei Geleia**, uma geleia coroada simples e fácil de acertar para novos jogadores; o **Destroyer Serpent**, uma serpente metálica procedural com vários ataques e uma fase 2 colossal; e **Aurelia & Serena — Irmãs da Dança**, duelistas procedurais com duas barras de vida: Aurelia corpo a corpo e Serena maga à distância, em coreografia sincronizada na fase 2.
 
-O loop pretendido é estilo Vampire Survivors/Megabonk: escolher um **terreno** (Floresta 1, 2, 3...), se preparar derrotando monstros e juntando upgrades, e então enfrentar o boss dono do terreno. A seleção de terrenos e a fundação da preparação já existem: ao entrar, o timer do terreno começa, monstros surgem em horda e dropam XP; quando o tempo acaba, o boss do terreno surge. A escolha de upgrades ao subir de nível ainda está em construção.
+O loop pretendido é estilo Vampire Survivors/Megabonk: escolher um **terreno** (Floresta 1, 2, 3, 4...), se preparar derrotando monstros e juntando upgrades, e então enfrentar o boss dono do terreno. A seleção de terrenos e a fundação da preparação já existem: ao entrar, o timer do terreno começa, monstros surgem em horda e dropam XP; quando o tempo acaba, o boss do terreno surge. A escolha de upgrades ao subir de nível ainda está em construção.
 
 ## Requisitos
 
@@ -15,7 +15,7 @@ O loop pretendido é estilo Vampire Survivors/Megabonk: escolher um **terreno** 
 1. Abra a pasta do projeto no Godot 4.8 (o arquivo `project.godot` fica na raiz).
 2. Rode o projeto. A cena principal é `res://arenas/debug_hub.tscn`.
 3. No hub, aproxime-se de um portal e pressione **E**.
-   - O portal de **Terrenos** abre a seleção de terreno (Floresta 1/2/3) antes de entrar.
+   - O portal de **Terrenos** abre a seleção de terreno (Floresta 1/2/3/4) antes de entrar.
    - Os outros portais levam para a planície natural (teste visual) e para a arena inicial.
 
 Fluxo principal de teste:
@@ -30,11 +30,12 @@ Cada terreno tem duração de preparação, boss próprio e tema visual, e os te
 
 | Terreno | Preparação | Boss | Desbloqueio |
 | --- | --- | --- | --- |
-| Floresta 1 | 5 min | The Destroyer | Liberada |
-| Floresta 2 | 10 min | Aurelia & Serena | Concluir a Floresta 1 |
-| Floresta 3 | 10 min | Em breve (boss futuro) | Concluir a Floresta 2 |
+| Floresta 1 | 5 min | Rei Geleia | Liberada |
+| Floresta 2 | 10 min | The Destroyer | Concluir a Floresta 1 |
+| Floresta 3 | 10 min | Aurelia & Serena | Concluir a Floresta 2 |
+| Floresta 4 | 10 min | Em breve (boss futuro) | Concluir a Floresta 3 |
 
-Selecionar um terreno sincroniza o boss e o multiplicador de HP de dificuldade; o ajuste manual de HP do hub multiplica por cima. A troca manual de boss continua disponível como override de debug. Os desbloqueios ainda ficam só em memória (save e loja fora da run vêm depois); para testar a Floresta 2, use **F1** e os botões de desbloquear terrenos.
+Selecionar um terreno sincroniza o boss e o multiplicador de HP de dificuldade; o ajuste manual de HP do hub multiplica por cima. A troca manual de boss continua disponível como override de debug. Os desbloqueios ainda ficam só em memória (save e loja fora da run vêm depois); para testar a Floresta 2/3, use **F1** e os botões de desbloquear terrenos.
 
 ## Preparação (run)
 
@@ -85,6 +86,7 @@ res://
 │   └── shaders/
 ├── bosses/
 │   ├── boss_catalog.gd         # Catálogo de bosses disponíveis
+│   ├── slime_king/             # Rei Geleia: controlador, visual gelatinoso, geleinhas e telegraphs
 │   ├── destroyer_serpent/      # Destroyer: fachada + componentes de HP, corpo, movimento e ataques
 │   └── dance_sisters/          # Irmãs da Dança: controlador, atores procedurais, agulhas e telegraphs
 ├── characters/
@@ -117,6 +119,7 @@ Depois disso, basta adicionar a entrada do boss no catálogo. Projéteis de boss
 
 ## Bosses
 
+- **Rei Geleia (Soberano Gelatinoso):** boss de entrada da Floresta 1, inspirado no King Slime. Corpo gelatinoso grande e fácil de acertar (1550 HP), coroa dourada, saltos telegrafados perseguindo o jogador, salto alto com slam e geleinhas invocadas que dá para derrotar. Abaixo de 38% de vida fica um pouco menor e mais rápido, com sequência curta de saltos.
 - **The Destroyer (Serpente Metálica):** corpo segmentado procedural, ataques subterrâneos/aéreos, laser e fase 2 colossal com HP recarregado. Internamente é dividido em componentes de HP/fase, corpo visual, movimento/trajetória e ataques/estados, com a raiz como fachada do contrato de boss.
 - **Aurelia & Serena (Irmãs da Dança):** duas barras de vida e estilos próprios. Aurelia (1500 HP) é corpo a corpo — investidas telegrafadas, valsa de três passos, slam e círculo cortante — enquanto Serena observa sem hurtbox ativa. Quando Aurelia chega a metade da vida, Serena (1300 HP) entra como maga à distância: leque de feitiços, runas que explodem, órbita arcana e reposicionamento com véu, sempre circulando o jogador. Na fase 2 há combinados, como a Prisão de Runas: Serena prende o jogador (aperte Shift/Espaço/WASD 3x para soltar) enquanto Aurelia telegrafa e avança. Cada irmã pode cair separadamente e a outra continua solo. O visual atual é procedural e pode ser substituído por modelos importados depois.
 
