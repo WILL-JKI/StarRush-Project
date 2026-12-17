@@ -33,7 +33,11 @@ res://
 │   ├── boss_catalog.gd         # Catálogo de bosses (id, nome, cena, spawn e textos de HUD)
 │   ├── destroyer_serpent/
 │   │   ├── destroyer_serpent.tscn
-│   │   ├── destroyer_serpent.gd
+│   │   ├── destroyer_serpent.gd    # Controlador/fachada e exports de balanceamento
+│   │   ├── destroyer_health.gd     # HP e fase atual
+│   │   ├── destroyer_body.gd       # Visual procedural, segmentos, hurtboxes, telegraph/laser
+│   │   ├── destroyer_movement.gd   # Cabeça, trajetória e posicionamento dos segmentos
+│   │   ├── destroyer_attacks.gd    # Máquina de estados e padrões de ataque
 │   │   ├── serpent_projectile.gd
 │   │   └── shaders/
 │   │       └── boss_core.gdshader
@@ -95,9 +99,8 @@ res://
 - Projéteis de boss devem entrar no grupo `"boss_projectile"`; a `boss_arena` limpa esse grupo (e os `PlayerBolt`s) no restart com `R`, sem conhecer classes específicas de cada boss.
 
 ### Boss (`bosses/destroyer_serpent/destroyer_serpent.gd`)
-- Construído proceduralmente com formas geométricas (`MeshInstance3D`) e materiais compartilhados + `boss_core.gdshader`. Entra no grupo `"boss"` no `_ready()` e segue o contrato mínimo acima.
-- Cada segmento possui uma `Area3D` no grupo `"boss_hurtbox"` com metadados `boss_ref` e `segment_node` para receber dano de projéteis do jogador e aplicar dano de contato no grupo `"player"`.
-- Movimento em 3D baseado em histórico de trajetória (`_path_points`) com espaçamento dinâmico entre segmentos.
+- A raiz é controlador/fachada: mantém exports de balanceamento, contrato mínimo de boss e métodos opcionais `apply_health_multiplier()`/`force_phase_two()`/`defeat_boss()`. Responsabilidades nos componentes filhos da cena: `Health` (`destroyer_health.gd`: HP/fase), `Body` (`destroyer_body.gd`: visual procedural com formas geométricas e materiais compartilhados + `boss_core.gdshader`, segmentos, hurtboxes, telegraph/laser e flash), `Movement` (`destroyer_movement.gd`: cabeça, histórico de trajetória `path_points` e posicionamento dos segmentos com espaçamento dinâmico) e `Attacks` (`destroyer_attacks.gd`: máquina de estados, padrões, laser, projéteis e transição/derrota).
+- Cada segmento possui uma `Area3D` no grupo `"boss_hurtbox"` com metadados `boss_ref` (a raiz) e `segment_node` para receber dano de projéteis do jogador e aplicar dano de contato no grupo `"player"`.
 - **Estados**: `UNDERGROUND_APPROACH` (com anel de alerta no chão `TelegraphRing`), `AERIAL_ARC`, `COIL_SWEEP` (disparando `SerpentProjectile`), `SKY_LASER` (sobe no céu, mira seguindo o jogador e dispara raio laser contínuo), `ENCIRCLE_TRAP` (cerca o jogador e dispara rajadas em anel), `MULTI_BREACH_SLAM` (sequência de botes rápidos), `METEOR_BARRAGE` (passagem aérea com barragem de projéteis), `PHASE_TRANSITION` e `DEFEATED`.
 - **Fase 2**: ao atingir `<= 10%` do HP máximo na Fase 1, o boss entra em `PHASE_TRANSITION`, recarrega o HP até 100%, dobra de tamanho (`scale` e espaçamento dos segmentos) e intensifica o visual/ritmo de combate.
 - **Sinais**: `health_changed(current_hp, max_hp)`, `state_changed(state_name)`, `phase_changed(phase)`, `defeated`.
@@ -119,7 +122,7 @@ res://
 
 1. **Ao mover assets (`.glb`, texturas, `.gd`)**: mova sempre junto os arquivos `.import` e `.uid` correspondentes, atualize `source_file=` nos `.import` e rode `godot --headless --import` para atualizar `.godot/imported/`.
 2. **Compatibilidade de Renderer**: o projeto usa `renderer/rendering_method="mobile"`. Evite recursos exclusivos de `Forward+` em shaders e materiais.
-3. **Orientação `look_at` em 3D**: ao orientar segmentos que mergulham verticalmente, use sempre guarda de vetor `up` (ver `_safe_look_at` em `destroyer_serpent.gd`) para evitar erros quando a direção se alinha a `Vector3.UP`.
+3. **Orientação `look_at` em 3D**: ao orientar segmentos que mergulham verticalmente, use sempre guarda de vetor `up` (ver `_safe_look_at` em `destroyer_movement.gd`/`destroyer_body.gd`) para evitar erros quando a direção se alinha a `Vector3.UP`.
 4. **Validação rápida via CLI (Windows)**:
    ```powershell
    godot --headless --path . --log-file <caminho_log> --quit-after 3
