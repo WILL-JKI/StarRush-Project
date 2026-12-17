@@ -39,7 +39,7 @@ Selecionar um terreno sincroniza o boss e o multiplicador de HP de dificuldade; 
 
 ## Preparação (run)
 
-Ao entrar na arena, começa a preparação: HUD com terreno, tempo restante, nível, barra de XP e abates. Monstros procedurais de três tipos — perseguidor, rápido e tanque — surgem em anel ao redor da Tsuba com densidade e força crescendo ao longo do timer (cap de 90–120 vivos conforme o terreno). Derrotar monstros dropa gemas de XP com magnetismo; subir de nível pausa a run e abre a escolha de 1 entre 3 cartas de upgrade (clique ou teclas **1/2/3**; vários level ups enfileiram). Nos últimos 10 segundos, um aviso conta a chegada do boss. Ao zerar, os monstros e projéteis somem, as gemas de XP continuam coletáveis e o boss surge num anel de telegraph com ~2,2s de respiro (congelado e sem hurtbox) antes de atacar; level up pendente abre a escolha antes de a luta começar. **R** reinicia a run inteira.
+Ao entrar na arena, começa a preparação: HUD com terreno, tempo restante, nível, barra de XP e abates. Monstros procedurais surgem em anel ao redor da Tsuba com densidade e força crescendo ao longo do timer (cap de 90–120 vivos conforme o terreno). Além de perseguidor, rápido e tanque, os arquétipos novos mudam a decisão de posicionamento: **atirador** mantém distância e dispara com telegraph (cobertura bloqueia), **investidor** telegrafa a linha e avança, **escudeiro** quase não toma dano de frente (flanqueie), **invocador** gera perseguidores e acelera aliados próximos, e **explosivo** acende o pavio e detona em área. Cada um entra num ponto da preparação e tem limite de vivos por tipo. **Elites** raros e maiores, com coroa e modificador legível (Veloz, Blindado, Explosivo ou Regenerador), pagam item + moedas bônus. **Eventos** de preparação — Enxame direcionado, Caçada a um elite e Chuva de Gemas — mostram objetivo no HUD e recompensam item + moedas. **Itens consumíveis** caem de elites/eventos e raramente da horda: coração de cura, ímã de XP, nova em área, escudo temporário, relógio que congela os monstros por 3s e moedas bônus; tudo some na transição para o boss. Derrotar monstros dropa gemas de XP com magnetismo; subir de nível pausa a run e abre a escolha de 1 entre 3 cartas de upgrade (clique ou teclas **1/2/3**; vários level ups enfileiram). Nos últimos 10 segundos, um aviso conta a chegada do boss. Ao zerar, os monstros e projéteis somem, as gemas de XP continuam coletáveis e o boss surge num anel de telegraph com ~2,2s de respiro (congelado e sem hurtbox) antes de atacar; level up pendente abre a escolha antes de a luta começar. **R** reinicia a run inteira.
 
 ### Invocação antecipada, escala e recompensa
 
@@ -92,7 +92,7 @@ O autoload `DevMode` (`core/dev_mode.gd`) abre um painel de debug com:
 - controles do boss atual (forçar fase 2, resetar e derrotar), encontrados pelo grupo `"boss"`;
 - terreno atual/desbloqueados/concluídos e botões para desbloquear/concluir na sessão (teste, sem gravar) ou restaurar o progresso do save;
 - save/loja: saldo, compras, personagem, expert, estatísticas, dar +500 moedas (teste) e resetar o save com confirmação;
-- controles da run: timer −60s/10s, spawnar o boss agora (debug, sem bônus), invocar antecipado legítimo (com bônus), limpar/spawnar monstros, dar XP, upgrades e leitura de escala/último resultado;
+- controles da run: timer −60s/10s, spawnar o boss agora (debug, sem bônus), invocar antecipado legítimo (com bônus), limpar/spawnar monstros (arquétipos/elite/eventos/item), dar XP, upgrades e leitura de escala/último resultado;
 - teleporte rápido entre hub, Boss Arena, planície natural e arena inicial.
 
 ## Estrutura do projeto
@@ -127,8 +127,8 @@ res://
 │   ├── run_build.gd            # Build da run e habilidades automáticas
 │   ├── level_up_ui.gd          # Escolha 1 de 3 no level up
 │   └── run_manager.gd          # Timer, spawner, XP/nível, transição, escala e recompensa
-├── enemies/                    # Monstros procedurais da preparação
-├── pickups/                    # Gemas de XP com magnetismo
+├── enemies/                    # Monstros procedurais da preparação + projétil do atirador
+├── pickups/                    # Gemas de XP com magnetismo e itens consumíveis da run
 ├── AGENTS.md                   # Convenções e contratos para agentes de IA
 └── project.godot
 ```
