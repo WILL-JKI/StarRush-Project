@@ -1,6 +1,22 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene load_steps=6 format=3]
 
 [ext_resource type="Script" path="res://bosses/destroyer_serpent/destroyer_serpent.gd" id="1_boss"]
+[ext_resource type="Script" path="res://bosses/destroyer_serpent/destroyer_health.gd" id="2_health"]
+[ext_resource type="Script" path="res://bosses/destroyer_serpent/destroyer_body.gd" id="3_body"]
+[ext_resource type="Script" path="res://bosses/destroyer_serpent/destroyer_movement.gd" id="4_movement"]
+[ext_resource type="Script" path="res://bosses/destroyer_serpent/destroyer_attacks.gd" id="5_attacks"]
 
 [node name="DestroyerSerpent" type="Node3D"]
 script = ExtResource("1_boss")
+
+[node name="Health" type="Node" parent="."]
+script = ExtResource("2_health")
+
+[node name="Body" type="Node3D" parent="."]
+script = ExtResource("3_body")
+
+[node name="Movement" type="Node" parent="."]
+script = ExtResource("4_movement")
+
+[node name="Attacks" type="Node" parent="."]
+script = ExtResource("5_attacks")

@@ -64,7 +64,7 @@ res://
 │   └── shaders/
 ├── bosses/
 │   ├── boss_catalog.gd         # Catálogo de bosses disponíveis
-│   ├── destroyer_serpent/      # Serpente metálica procedural e projétil
+│   ├── destroyer_serpent/      # Destroyer: fachada + componentes de HP, corpo, movimento e ataques
 │   └── dance_sisters/          # Irmãs da Dança: controlador, atores procedurais, agulhas e telegraphs
 ├── characters/
 │   ├── shared/                 # Movimento/fachada do jogador e componentes de HP, câmera, arma e visual
@@ -93,7 +93,7 @@ Depois disso, basta adicionar a entrada do boss no catálogo. Projéteis de boss
 
 ## Bosses
 
-- **The Destroyer (Serpente Metálica):** corpo segmentado procedural, ataques subterrâneos/aéreos, laser e fase 2 colossal com HP recarregado.
+- **The Destroyer (Serpente Metálica):** corpo segmentado procedural, ataques subterrâneos/aéreos, laser e fase 2 colossal com HP recarregado. Internamente é dividido em componentes de HP/fase, corpo visual, movimento/trajetória e ataques/estados, com a raiz como fachada do contrato de boss.
 - **Aurelia & Serena (Irmãs da Dança):** duas barras de vida e estilos próprios. Aurelia (1500 HP) é corpo a corpo — investidas telegrafadas, valsa de três passos, slam e círculo cortante — enquanto Serena observa sem hurtbox ativa. Quando Aurelia chega a metade da vida, Serena (1300 HP) entra como maga à distância: leque de feitiços, runas que explodem, órbita arcana e reposicionamento com véu, sempre circulando o jogador. Na fase 2 há combinados, como a Prisão de Runas: Serena prende o jogador (aperte Shift/Espaço/WASD 3x para soltar) enquanto Aurelia telegrafa e avança. Cada irmã pode cair separadamente e a outra continua solo. O visual atual é procedural e pode ser substituído por modelos importados depois.
 
 ## Câmera
