@@ -8,6 +8,8 @@ const LevelUpUIScript := preload("res://core/level_up_ui.gd")
 const TerrainIdentityScript := preload("res://arenas/terrain_identity.gd")
 const GameModeCatalogScript := preload("res://core/game_mode_catalog.gd")
 const ShopCatalogScript := preload("res://core/shop_catalog.gd")
+const WeaponCatalogScript := preload("res://core/weapon_catalog.gd")
+const CharacterVariantVisualScript := preload("res://characters/shared/character_variant_visual.gd")
 
 @onready var player: CharacterBody3D = $Player
 @onready var boss_title: Label = $HUD/BossBarPanel/VBox/BossTitle
@@ -62,7 +64,9 @@ var _result_recorded: bool = false
 var _run_id: String = ""
 var _character_config: Dictionary = {}
 var _expert_mode: bool = false
-var _accessory: MeshInstance3D
+var _weapon_config: Dictionary = {}
+var _weapon_credit_reason: String = ""
+var _character_visual: CharacterVariantVisual
 var terrain_identity: TerrainIdentity
 var _last_player_hp: float = -1.0
 ## Estatísticas detalhadas da run (item 13).
@@ -147,6 +151,23 @@ func _resolve_meta() -> void:
 		if not character_id.is_empty() and meta != null \
 				and bool(meta.call("is_character_unlocked", character_id)):
 			_character_config = ShopCatalogScript.get_character(character_id)
+	_weapon_config = {}
+	_weapon_credit_reason = ""
+	if meta != null:
+		_weapon_config = meta.call("get_selected_weapon", str(_character_config.get("id", "tsuba")))
+	if _mode_id != "normal" and not _mode_session.is_empty():
+		var session_weapon_id := str(_mode_session.get("weapon_id", ""))
+		if WeaponCatalogScript.has_weapon(session_weapon_id):
+			_weapon_config = WeaponCatalogScript.get_weapon(session_weapon_id)
+			if meta != null and not bool(meta.call("is_weapon_unlocked", session_weapon_id)):
+				_weapon_credit_reason = "arma do modo bloqueada (debug)"
+	if _weapon_config.is_empty():
+		_weapon_config = WeaponCatalogScript.get_weapon(WeaponCatalogScript.DEFAULT_WEAPON_ID)
+	if dev != null:
+		var test_weapon_id := str(dev.get("test_weapon_id"))
+		if WeaponCatalogScript.has_weapon(test_weapon_id):
+			_weapon_config = WeaponCatalogScript.get_weapon(test_weapon_id)
+			_weapon_credit_reason = "arma trocada pelo Modo Dev"
 	_modifier_ids = (_mode_session.get("modifier_ids", []) as Array).duplicate() \
 		if _mode_session.get("modifier_ids", []) is Array else []
 	_modifier_effects = GameModeCatalogScript.aggregate_effects(_modifier_ids)
@@ -163,12 +184,13 @@ func _fresh_mode_config(mode_id: String) -> Dictionary:
 	return {
 		"terrain_id": TerrainCatalog.DEFAULT_TERRAIN_ID,
 		"character_id": character_id,
+		"weapon_id": str(meta.call("selected_weapon_id", character_id)) if meta != null else WeaponCatalogScript.DEFAULT_WEAPON_ID,
 		"expert_mode": expert,
 	}
 
 
-## Visual do personagem: cor do outline + acessório procedural flutuante
-## (a Yuna usa o mesmo modelo da Tsuba por enquanto, com fragmento de cometa).
+## Visual do personagem: outline + silhueta procedural própria +
+## arma flutuante distinta (item 17). O modelo rigado continua o mesmo.
 func _apply_character_visual() -> void:
 	if _character_config.is_empty():
 		return
@@ -177,28 +199,16 @@ func _apply_character_visual() -> void:
 	var visual := player.get_node_or_null("PlayerVisual")
 	if visual != null and visual.has_method("apply_stencil_outline"):
 		visual.call("apply_stencil_outline")
-	if str(_character_config.get("accessory", "")).is_empty():
-		return
-	_accessory = MeshInstance3D.new()
-	_accessory.name = "CharacterAccessory"
-	if str(_character_config.get("accessory", "")) == "bulwark_shield":
-		var shield := BoxMesh.new()
-		shield.size = Vector3(0.72, 0.92, 0.16)
-		_accessory.mesh = shield
-	else:
-		var prism := PrismMesh.new()
-		prism.size = Vector3(0.28, 0.62, 0.28)
-		_accessory.mesh = prism
-	var mat := StandardMaterial3D.new()
-	var accent: Color = _character_config.get("accessory_color", Color(1.0, 0.45, 0.9))
-	mat.albedo_color = accent
-	mat.emission_enabled = true
-	mat.emission = accent
-	mat.emission_energy_multiplier = 2.4
-	_accessory.material_override = mat
-	_accessory.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_accessory.position = Vector3(0.62, 2.05, 0.0)
-	player.add_child(_accessory)
+	var weapon := _weapon_config
+	if run_build != null and not run_build.weapon_config.is_empty():
+		weapon = run_build.weapon_config
+	_character_visual = CharacterVariantVisualScript.attach_to(player, _character_config, weapon)
+
+
+## DevMode chama ao trocar a arma de teste durante a run.
+func refresh_character_visual() -> void:
+	_apply_character_visual()
+	_update_run_hud()
 
 
 func _resolve_terrain() -> void:
@@ -371,6 +381,8 @@ func _start_run() -> void:
 	elif _mode_id == "daily" and meta_start != null \
 			and not bool(meta_start.call("is_character_unlocked", str(_mode_session.get("character_id", "tsuba")))):
 		_initial_credit_reason = "personagem do diário bloqueado (debug)"
+	elif not _weapon_credit_reason.is_empty():
+		_initial_credit_reason = _weapon_credit_reason
 	elif meta_start != null and meta_start.has_method("is_terrain_unlocked") \
 			and not bool(meta_start.call("is_terrain_unlocked", str(_terrain_config.get("id", "")))):
 		_initial_credit_reason = "terreno desbloqueado só na sessão (debug)"
@@ -416,10 +428,10 @@ func _start_run() -> void:
 	run_build.modifier_effects = _modifier_effects.duplicate(true)
 	if int(_mode_session.get("seed", 0)) > 0:
 		run_build.rng.seed = int(_mode_session.get("seed", 0)) + 424243
-	run_build.setup(player, run_manager, _character_config)
+	run_build.setup(player, run_manager, _character_config, _weapon_config)
 	run_build.reset_build()
 	run_manager.start_run()
-	run_build.setup(player, run_manager, _character_config)
+	run_build.setup(player, run_manager, _character_config, _weapon_config)
 	# Segmento seguinte de Boss Rush/Endless: restaura progresso/build/HP.
 	var continuing: bool = _mode_id in ["boss_rush", "endless"] \
 		and _mode_session.get("progress", {}) is Dictionary \
@@ -459,7 +471,11 @@ func _start_run() -> void:
 	if _mode_id != "normal":
 		banner_title = "%s • %s\n%s" % [
 			GameModeCatalogScript.mode_name(_mode_id), _mode_segment_label(), banner_title]
-	var banner_detail := str(_terrain_config.get("hazard_description", ""))
+	var banner_detail := "%s + %s\n%s" % [
+		str(_character_config.get("name", "Tsuba")),
+		str(_weapon_config.get("name", "Bolt Equilibrado")),
+		str(_terrain_config.get("hazard_description", "")),
+	]
 	if not _modifier_ids.is_empty():
 		banner_detail += "\n" + " • ".join(GameModeCatalogScript.modifier_names(_modifier_ids))
 	_show_banner(
@@ -544,9 +560,10 @@ func _clear_projectiles() -> void:
 	for projectile in get_tree().get_nodes_in_group("boss_projectile"):
 		if is_instance_valid(projectile):
 			projectile.queue_free()
-	for child in get_children():
-		if child is PlayerBolt:
-			child.queue_free()
+	# Projéteis do jogador são pooled: desativa, não destrói.
+	for projectile in get_tree().get_nodes_in_group("player_projectile"):
+		if is_instance_valid(projectile) and projectile.has_method("deactivate"):
+			projectile.call("deactivate")
 
 
 func _freeze_boss_for_transition() -> void:
@@ -940,6 +957,10 @@ func _update_run_hud() -> void:
 	var stats_text := "Nível %d • Abates %d • Monstros %d" % [
 		run_manager.level, run_manager.kills, run_manager.alive_enemy_count()
 	]
+	stats_text += "\n%s + %s" % [
+		str(_character_config.get("name", "Tsuba")),
+		str((run_build.weapon_config if run_build != null else _weapon_config).get("name", "Bolt Equilibrado")),
+	]
 	if _mode_id == "boss_rush":
 		stats_text += "\nBosses %d/4 • moedas acumuladas %d • cura 35%% ao avançar" % [
 			int(_mode_session.get("bosses_defeated", 0)), int(_mode_session.get("accumulated_coins", 0))]
@@ -1077,9 +1098,6 @@ func _sync_boss_hud() -> void:
 
 
 func _process(delta: float) -> void:
-	if _accessory != null and is_instance_valid(_accessory):
-		_accessory.rotation.y += delta * 2.4
-		_accessory.position.y = 2.05 + sin(Time.get_ticks_msec() / 280.0) * 0.09
 	if run_manager != null and run_manager.phase in [RunManager.Phase.PREPARATION, RunManager.Phase.TRANSITION, RunManager.Phase.BOSS]:
 		_update_run_hud()
 	if _early_arm_timer > 0.0:
@@ -1354,6 +1372,7 @@ func _advance_mode_segment() -> void:
 		"hp_ratio": clampf(hp_ratio + heal_fraction, 0.05, 1.0),
 		"shield_hp": float(health.get("shield_hp")) if health != null else 0.0,
 		"credit_reason": _current_credit_reason(),
+		"weapon_id": run_build.weapon_id() if run_build != null else str(_weapon_config.get("id", "bolt")),
 		"started_fresh": false,
 	}
 	if _mode_id == "boss_rush":
@@ -1553,6 +1572,8 @@ func _record_run_result(victory: bool) -> void:
 		"terrain_victories_by_id": terrain_victories,
 		"character_id": str(_character_config.get("id", "tsuba")),
 		"character_name": str(_character_config.get("name", "Tsuba")),
+		"weapon_id": run_build.weapon_id() if run_build != null else str(_weapon_config.get("id", "bolt")),
+		"weapon_name": str((run_build.weapon_config if run_build != null else _weapon_config).get("name", "Bolt Equilibrado")),
 		"expert_mode": _expert_mode,
 		"summon_mode": run_manager.summon_mode,
 		"early_summon": run_manager.summon_mode == "early" or int(_mode_session.get("early_summons_before_segment", 0)) > 0,
@@ -1633,6 +1654,7 @@ func _show_end_summary(victory: bool, legitimate: bool, newly_unlocked: String) 
 	_end_title_label.modulate = Color(0.45, 0.95, 1.0) if victory else Color(1.0, 0.45, 0.4)
 	var lines: Array[String] = []
 	lines.append("%s — %s" % [str(_last_run_result.get("terrain_name", "")), str(_last_run_result.get("boss_name", ""))])
+	lines.append("%s + %s" % [str(_last_run_result.get("character_name", "")), str(_last_run_result.get("weapon_name", ""))])
 	if _mode_id == "boss_rush":
 		lines.append("Bosses derrotados: %d/4 • tempo total %s" % [int(_last_run_result.get("bosses_defeated", 0)), _format_time(float(_last_run_result.get("duration_seconds", 0.0)))])
 	elif _mode_id == "endless":

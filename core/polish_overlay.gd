@@ -456,8 +456,8 @@ func damage_number(world_pos: Vector3, amount: float, color: Color = Color.WHITE
 			free_entry = entry
 	if active_count >= cap:
 		return
-	if free_entry.is_empty():
-		if _damage_entries.size() >= DAMAGE_NUMBER_POOL:
+	if free_entry.is_empty() or not is_instance_valid(free_entry.get("label", null)):
+		if free_entry.is_empty() and _damage_entries.size() >= DAMAGE_NUMBER_POOL:
 			return
 		var label := Label3D.new()
 		label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
@@ -467,9 +467,12 @@ func damage_number(world_pos: Vector3, amount: float, color: Color = Color.WHITE
 		label.outline_size = 8
 		label.outline_modulate = Color(0.02, 0.03, 0.06, 0.9)
 		_effects_root.add_child(label)
-		free_entry = {"label": label, "active": false, "age": 0.0, "total": 0.0,
-			"pos": Vector3.ZERO, "color": Color.WHITE, "big": false}
-		_damage_entries.append(free_entry)
+		if free_entry.is_empty():
+			free_entry = {"label": label, "active": false, "age": 0.0, "total": 0.0,
+				"pos": Vector3.ZERO, "color": Color.WHITE, "big": false}
+			_damage_entries.append(free_entry)
+		else:
+			free_entry["label"] = label
 	free_entry["active"] = true
 	free_entry["age"] = 0.0
 	free_entry["total"] = amount
@@ -488,6 +491,9 @@ func damage_number_count() -> int:
 
 
 func _update_damage_label(entry: Dictionary) -> void:
+	if not is_instance_valid(entry.get("label", null)):
+		entry["active"] = false
+		return
 	var label := entry["label"] as Label3D
 	label.text = "%.0f" % float(entry["total"])
 	label.modulate = entry["color"]
@@ -504,8 +510,10 @@ func burst(world_pos: Vector3, color: Color, amount_scale: float = 1.0) -> void:
 	if _effects_root == null or _bursts.is_empty():
 		return
 	var quality := clampi(int(settings.call("get_int", "particle_quality")), 0, 2)
-	var particles := _bursts[_burst_index % _bursts.size()]
+	var particles = _bursts[_burst_index % _bursts.size()]
 	_burst_index += 1
+	if not is_instance_valid(particles):
+		return
 	particles.amount = maxi(4, int([10, 18, 28][quality] * amount_scale))
 	var material := particles.process_material as ParticleProcessMaterial
 	if material != null:
@@ -656,10 +664,10 @@ func _update_damage_numbers(delta: float) -> void:
 		if not entry.get("active", false):
 			continue
 		entry["age"] = float(entry["age"]) + delta
-		var label := entry["label"] as Label3D
-		if not is_instance_valid(label):
+		if not is_instance_valid(entry.get("label", null)):
 			entry["active"] = false
 			continue
+		var label := entry["label"] as Label3D
 		var pos := entry["pos"] as Vector3
 		pos.y += delta * 1.35
 		entry["pos"] = pos

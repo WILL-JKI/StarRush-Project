@@ -6,6 +6,8 @@ const ShopUIScript := preload("res://core/shop_ui.gd")
 const CodexUIScript := preload("res://core/codex_ui.gd")
 const GameModeCatalogScript := preload("res://core/game_mode_catalog.gd")
 const ShopCatalogScript := preload("res://core/shop_catalog.gd")
+const WeaponCatalogScript := preload("res://core/weapon_catalog.gd")
+const CharacterVariantVisualScript := preload("res://characters/shared/character_variant_visual.gd")
 
 @onready var player: CharacterBody3D = $Player
 @onready var prompt_label: Label = $HUD/PromptLabel
@@ -26,6 +28,7 @@ var _mode_buttons: Dictionary = {}
 var _mode_status_label: Label
 var _enter_btn: Button
 var _boss_option_label: Label
+var _character_visual: CharacterVariantVisual
 
 
 func _ready() -> void:
@@ -77,6 +80,27 @@ func _ready() -> void:
 	if meta != null and meta.has_signal("meta_changed"):
 		meta.meta_changed.connect(_refresh_terrain_selection)
 	_refresh_terrain_selection()
+	_apply_player_visual()
+
+
+func _apply_player_visual() -> void:
+	var meta := get_node_or_null("/root/MetaProgression")
+	if meta == null or player == null:
+		return
+	var character: Dictionary = meta.call("get_selected_character")
+	var weapon: Dictionary = meta.call("get_selected_weapon")
+	var dev := get_node_or_null("/root/DevMode")
+	if dev != null and WeaponCatalogScript.has_weapon(str(dev.get("test_weapon_id"))):
+		weapon = WeaponCatalogScript.get_weapon(str(dev.get("test_weapon_id")))
+	if _character_visual != null and is_instance_valid(_character_visual) \
+			and _character_visual.character_id == str(character.get("id", "")) \
+			and _character_visual.weapon_id == str(weapon.get("id", "")):
+		return
+	player.set("outline_color", character.get("outline_color", Color(0.45, 0.95, 1.0)))
+	var visual := player.get_node_or_null("PlayerVisual")
+	if visual != null and visual.has_method("apply_stencil_outline"):
+		visual.call("apply_stencil_outline")
+	_character_visual = CharacterVariantVisualScript.attach_to(player, character, weapon)
 
 
 func _build_terrain_selection() -> void:
@@ -277,7 +301,7 @@ func _refresh_mode_selection() -> void:
 		])
 		lines.append("Recompensa: " + str(mode.get("reward_text", "")))
 	else:
-		lines.append("Desafio Diário%s — seed da data fixa terreno/personagem/modificadores/cartas. Recompensa normal + 150 na 1ª vitória do dia; repetir é treino." % (
+		lines.append("Desafio Diário%s — seed da data fixa terreno/personagem/arma/modificadores/cartas. Recompensa normal + 150 na 1ª vitória do dia; repetir é treino." % (
 			"" if unlocked else " 🔒 " + str(mode.get("requirement_text", ""))))
 	var records: Dictionary = meta.get("mode_records") if meta.get("mode_records") is Dictionary else {}
 	match selected:
@@ -291,13 +315,14 @@ func _refresh_mode_selection() -> void:
 			var config: Dictionary = meta.call("daily_config_for")
 			var terrain := TerrainCatalog.get_terrain(str(config.get("terrain_id", "")))
 			var character := ShopCatalogScript.get_character(str(config.get("character_id", "tsuba")))
+			var daily_weapon := WeaponCatalogScript.get_weapon(str(config.get("weapon_id", "bolt")))
 			var card_names: Array[String] = []
 			for card_id in config.get("starting_card_ids", []):
 				card_names.append(str(card_id))
-			lines.append("Hoje (%s, seed %d): %s • %s • cartas iniciais: %s" % [
+			lines.append("Hoje (%s, seed %d): %s • %s + %s • cartas: %s" % [
 				str(config.get("date", "")), int(config.get("seed", 0)),
 				str(terrain.get("display_name", "")), str(character.get("name", "")),
-				", ".join(card_names)])
+				str(daily_weapon.get("name", "")), ", ".join(card_names)])
 			lines.append(GameModeCatalogScript.modifiers_summary(config.get("modifier_ids", [])))
 			lines.append("Bônus diário: %s" % ("disponível (+150 na 1ª vitória)" if bool(meta.call("daily_bonus_available")) else "já resgatado hoje — repetir é treino"))
 		"endless":
@@ -321,13 +346,16 @@ func _refresh_meta_row() -> void:
 	if meta == null or _meta_status_label == null:
 		return
 	var character: Dictionary = meta.call("get_selected_character")
+	var weapon: Dictionary = meta.call("get_selected_weapon")
+	_apply_player_visual()
 	var dev := get_node_or_null("/root/DevMode")
 	var terrain_id := str(dev.get("selected_terrain_id")) if dev != null else ""
 	var swap_id := str(meta.call("get_boss_swap", terrain_id))
 	var selected_title := str(meta.get("selected_title"))
-	_meta_status_label.text = "Saldo: %d moedas  •  Personagem: %s%s  •  Conquistas: %d%s" % [
+	_meta_status_label.text = "Saldo: %d moedas  •  %s + %s%s  •  Conquistas: %d%s" % [
 		int(meta.get("coins")),
 		str(character.get("name", "")),
+		str(weapon.get("name", "")),
 		" [%s]" % selected_title if not selected_title.is_empty() else "",
 		int(meta.call("unlocked_achievement_count")),
 		"  •  Troca de Boss ativa: %s" % str(BossCatalog.get_boss(swap_id).get("display_name", swap_id)) if not swap_id.is_empty() else "",
@@ -536,6 +564,7 @@ func _on_enter_boss_arena_pressed() -> void:
 				config = {
 					"terrain_id": TerrainCatalog.DEFAULT_TERRAIN_ID,
 					"character_id": str(meta.get("selected_character_id")) if meta != null else "tsuba",
+					"weapon_id": str(meta.call("selected_weapon_id")) if meta != null else "bolt",
 				}
 			config["expert_mode"] = expert
 			dev.call("begin_mode_session", mode_id, config)

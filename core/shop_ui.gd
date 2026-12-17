@@ -1,7 +1,7 @@
 extends PanelContainer
 class_name ShopUI
 
-## Loja fora da run (item 7): prateleiras Personagens/Habilidades/Opções,
+## Loja fora da run (itens 7 e 17): Personagens/Armas/Habilidades/Opções,
 ## saldo permanente, compra com confirmação em dois cliques e feedback de
 ## saldo insuficiente/requisito. Personagem comprado pode ser equipado aqui;
 ## habilidade comprada entra no pool do level up; expert liga/desliga aqui
@@ -14,6 +14,7 @@ signal closed
 
 const ShopCatalogScript := preload("res://core/shop_catalog.gd")
 const TerrainCatalog := preload("res://arenas/terrain_catalog.gd")
+const WeaponCatalogScript := preload("res://core/weapon_catalog.gd")
 
 var _header_label: Label
 var _feedback_label: Label
@@ -95,7 +96,7 @@ func _build() -> void:
 		btn.text = str(category.get("name", category_id))
 		btn.toggle_mode = true
 		btn.button_group = group
-		btn.custom_minimum_size = Vector2(170, 36)
+		btn.custom_minimum_size = Vector2(158, 36)
 		btn.pressed.connect(_on_tab_pressed.bind(category_id))
 		tabs.add_child(btn)
 		_tab_buttons[category_id] = btn
@@ -138,10 +139,12 @@ func _refresh() -> void:
 		_header_label.text = "MetaProgression indisponível."
 		return
 	var character: Dictionary = meta.call("get_selected_character")
+	var weapon: Dictionary = meta.call("get_selected_weapon")
 	var stats: Dictionary = meta.get("stats")
-	_header_label.text = "Saldo: %d moedas  •  Personagem: %s  •  Expert: %s  •  Runs %d (V %d / D %d)" % [
+	_header_label.text = "Saldo: %d moedas  •  %s + %s  •  Expert: %s  •  Runs %d (V %d / D %d)" % [
 		int(meta.get("coins")),
 		str(character.get("name", "")),
+		str(weapon.get("name", "")),
 		"ON" if bool(meta.get("expert_enabled")) else "off",
 		int(stats.get("runs", 0)), int(stats.get("victories", 0)), int(stats.get("defeats", 0)),
 	]
@@ -155,9 +158,11 @@ func _refresh() -> void:
 		child.queue_free()
 	if _current_category == "personagens":
 		_add_character_rows(meta)
+	elif _current_category == "armas":
+		_add_weapon_rows(meta)
 	for item in ShopCatalogScript.items_in_category(_current_category):
-		if _current_category == "personagens":
-			continue # compra mesclada na linha do personagem (sem duplicar)
+		if _current_category in ["personagens", "armas"]:
+			continue # compra mesclada na linha própria (sem duplicar)
 		_add_item_row(meta, item)
 	if visible:
 		_focus_first.call_deferred()
@@ -168,9 +173,14 @@ func _add_character_rows(meta: Node) -> void:
 		var character_id := str(character.get("id", ""))
 		var unlocked := bool(meta.call("is_character_unlocked", character_id))
 		var selected := str(meta.get("selected_character_id")) == character_id
+		var equipped_weapon: Dictionary = meta.call("get_selected_weapon", character_id)
+		var recommended := WeaponCatalogScript.get_weapon(str(character.get("recommended_weapon_id", "bolt")))
 		var row := _make_row(
 			"%s%s" % [str(character.get("name", character_id)), "  ★ SELECIONADO" if selected else ""],
-			"%s\n%s" % [str(character.get("description", "")), str(character.get("passive", ""))]
+			"%s\n%s\nArma equipada: %s • recomendada: %s" % [
+				str(character.get("description", "")), str(character.get("passive", "")),
+				str(equipped_weapon.get("name", "")), str(recommended.get("name", "")),
+			]
 		)
 		var btn := Button.new()
 		btn.name = "EquipCharacter_" + character_id
@@ -197,6 +207,64 @@ func _add_character_rows(meta: Node) -> void:
 			var requirement_met := requires.is_empty() or bool(meta.call("is_terrain_completed", requires))
 			if item.is_empty() or not requirement_met:
 				btn.text = "Requisito: concluir %s" % str(TerrainCatalog.get_terrain(requires).get("display_name", requires)) if not requires.is_empty() else "Bloqueado"
+				btn.disabled = true
+			elif _confirm_item_id == str(item.get("id", "")):
+				btn.text = "Confirmar: %d moedas" % price
+				btn.pressed.connect(_on_buy_pressed.bind(str(item.get("id", ""))))
+			else:
+				btn.text = "Comprar: %d moedas" % price
+				btn.pressed.connect(_on_buy_pressed.bind(str(item.get("id", ""))))
+		(row.get_meta("hbox") as HBoxContainer).add_child(btn)
+		_items_box.add_child(row)
+
+
+
+func _add_weapon_rows(meta: Node) -> void:
+	var character: Dictionary = meta.call("get_selected_character")
+	var character_id := str(character.get("id", "tsuba"))
+	for weapon in WeaponCatalogScript.get_all():
+		var weapon_id := str(weapon.get("id", ""))
+		var unlocked := bool(meta.call("is_weapon_unlocked", weapon_id))
+		var selected := str(meta.call("selected_weapon_id", character_id)) == weapon_id
+		var recommended := str(character.get("recommended_weapon_id", "")) == weapon_id
+		var desc := "%s\n%s\n%s%s" % [
+			str(weapon.get("description", "")),
+			WeaponCatalogScript.summary_text(weapon),
+			str(weapon.get("tip", "")),
+			"\n★ Recomendada para %s." % str(character.get("name", "")) if recommended else "",
+		]
+		var row := _make_row(
+			"%s %s — %s%s" % [
+				str(weapon.get("icon", "◆")), str(weapon.get("name", weapon_id)),
+				str(weapon.get("style", "")), "  ★ EQUIPADA" if selected else "",
+			],
+			desc
+		)
+		var btn := Button.new()
+		btn.name = "EquipWeapon_" + weapon_id
+		btn.custom_minimum_size = Vector2(190, 44)
+		if selected:
+			btn.text = "Equipada em %s" % str(character.get("name", ""))
+			btn.disabled = true
+		elif unlocked:
+			btn.text = "Equipar em %s" % str(character.get("name", ""))
+			btn.pressed.connect(func():
+				var audio := get_node_or_null("/root/AudioManager")
+				if audio != null:
+					audio.call("play_sfx", "choice")
+				meta.call("select_weapon", weapon_id, character_id)
+				_feedback_label.text = "%s equipada em %s (seleção salva por personagem)." % [
+					str(weapon.get("name", weapon_id)), str(character.get("name", "")),
+				]
+				_refresh()
+			)
+		else:
+			var item := ShopCatalogScript.get_item("weapon_" + weapon_id)
+			var price := int(item.get("price", weapon.get("price", 0)))
+			var requires := str(item.get("requires_completed_terrain", ""))
+			var requirement_met := requires.is_empty() or bool(meta.call("is_terrain_completed", requires))
+			if item.is_empty() or not requirement_met:
+				btn.text = "Requisito: concluir %s" % str(TerrainCatalog.get_terrain(requires).get("display_name", requires)) if not requires.is_empty() else "Bloqueada"
 				btn.disabled = true
 			elif _confirm_item_id == str(item.get("id", "")):
 				btn.text = "Confirmar: %d moedas" % price
@@ -296,8 +364,9 @@ func _on_buy_pressed(item_id: String) -> void:
 		if audio != null:
 			audio.call("play_sfx", "purchase")
 		var item := ShopCatalogScript.get_item(item_id)
-		_feedback_label.text = "%s comprado! Saldo: %d moedas." % [
+		_feedback_label.text = "%s comprado! Saldo: %d moedas.%s" % [
 			str(item.get("name", item_id)), int(meta.get("coins")),
+			" Equipada no personagem atual." if not str(item.get("weapon_id", "")).is_empty() else "",
 		]
 	else:
 		var audio := get_node_or_null("/root/AudioManager")
