@@ -9,24 +9,55 @@ const PlayerCameraRig := preload("res://characters/shared/player_camera_rig.gd")
 const PlayerWeapon := preload("res://characters/shared/player_weapon.gd")
 const PlayerVisual := preload("res://characters/shared/player_visual.gd")
 
+@export_group("Movement Feel")
 @export var move_speed: float = 6.5
 @export var sprint_speed: float = 11.5
-@export var acceleration: float = 22.0
-@export var air_acceleration: float = 12.0
-@export var jump_velocity: float = 7.5
-@export var double_jump_velocity: float = 7.5
+## Aceleração no chão até a velocidade de andar. Separada da frenagem para
+## responder rápido sem transformar a parada em patinação.
+@export var acceleration: float = 46.0
+## Transição andar -> correr depois de já estar em velocidade de andar.
+@export var sprint_acceleration: float = 34.0
+## Reversão de direção no chão: firme, mas com inércia curta e legível.
+@export var reverse_acceleration: float = 44.0
+## Frenagem base; o termo quadrático morde mais em alta velocidade.
+@export var ground_brake: float = 40.0
+@export var ground_brake_speed_factor: float = 0.62
+@export var air_acceleration: float = 30.0
+@export var air_reverse_acceleration: float = 34.0
+## Sem input no ar o momentum é preservado por mais tempo que no chão.
+@export var air_brake: float = 7.0
+@export var turn_speed: float = 11.0
+
+@export_group("Jump Feel")
+## Velocidades compensadas pela gravidade maior: altura útil parecida com a
+## antiga, mas subida e queda bem menos flutuantes.
+@export var jump_velocity: float = 9.6
+@export var double_jump_velocity: float = 9.0
 @export var max_air_jumps: int = 1
-@export var turn_speed: float = 10.0
+@export var rising_gravity_multiplier: float = 1.65
+@export var falling_gravity_multiplier: float = 2.30
+@export var apex_gravity_multiplier: float = 1.25
+@export var apex_velocity_threshold: float = 1.6
+@export var max_fall_speed: float = 24.0
+@export var coyote_time: float = 0.11
+@export var jump_buffer_time: float = 0.12
+## Soltar o botão cedo corta a subida (pulo curto), uma vez por ascensão.
+@export var jump_cut_multiplier: float = 0.45
+@export var jump_cut_min_velocity: float = 3.2
 
 @export_group("Wall Jump")
-@export var wall_jump_vertical: float = 8.4
+@export var wall_jump_vertical: float = 9.9
 @export var wall_jump_horizontal: float = 10.5
 @export var wall_slide_max_fall: float = 3.5
 @export var wall_coyote_time: float = 0.14
 @export var wall_jump_lock_time: float = 0.16
 
 @export_group("Dash")
+## Média da curva continua perto dos antigos 20 m/s e a distância total é
+## preservada; a saída mais baixa evita o tranco de parar/deslizar depois.
 @export var dash_speed: float = 20.0
+@export var dash_start_speed: float = 23.5
+@export var dash_end_speed: float = 14.5
 @export var dash_duration: float = 0.16
 @export var dash_cooldown: float = 0.6
 
@@ -61,6 +92,11 @@ var _wall_jump_lock_timer: float = 0.0
 var _last_wall_normal: Vector3 = Vector3.ZERO
 var _is_sprinting: bool = false
 var _air_jumps_left: int = 1
+var _coyote_timer: float = 0.0
+var _jump_buffer_timer: float = 0.0
+var _jump_cut_applied: bool = false
+var _was_on_floor: bool = true
+var _air_time: float = 0.0
 var _root_timer: float = 0.0
 var _root_escape_progress: int = 0
 var _root_escape_required: int = 3
@@ -305,8 +341,9 @@ func _physics_process(delta: float) -> void:
 		if escape_pressed:
 			register_root_escape_input()
 		if _root_timer > 0.0:
+			_jump_buffer_timer = 0.0
 			if not is_on_floor():
-				velocity.y -= gravity * delta
+				velocity.y = maxf(velocity.y - gravity * falling_gravity_multiplier * delta, -max_fall_speed)
 			else:
 				velocity.y = minf(velocity.y, 0.0)
 			velocity.x = 0.0
@@ -315,16 +352,26 @@ func _physics_process(delta: float) -> void:
 			_is_sprinting = false
 			if gameplay_allowed and Input.is_action_pressed("primary_attack") and _attack_input_active():
 				weapon.try_fire(self, camera_rig.camera, visual, camera_rig.is_first_person())
+			var root_was_on_floor := is_on_floor()
+			var root_fall_speed := velocity.y
 			move_and_slide()
+			_handle_landing(root_was_on_floor, root_fall_speed)
 			player_visual.update_movement_particles(delta, is_on_floor(), velocity, 0.0, sprint_speed)
-			player_visual.update_locomotion(velocity, move_speed, is_on_floor())
+			player_visual.update_locomotion(velocity, move_speed, is_on_floor(), delta)
 			_update_root_feedback()
 			return
 		clear_root()
 
 	var on_floor := is_on_floor()
+	_coyote_timer = maxf(0.0, _coyote_timer - delta)
+	_jump_buffer_timer = maxf(0.0, _jump_buffer_timer - delta)
 	if on_floor:
 		_air_jumps_left = max_air_jumps
+		_coyote_timer = coyote_time
+		_jump_cut_applied = false
+		_air_time = 0.0
+	else:
+		_air_time += delta
 
 	var on_wall := is_on_wall() and not on_floor
 	if on_wall:
@@ -334,20 +381,52 @@ func _physics_process(delta: float) -> void:
 			_last_wall_normal = wn.normalized()
 			_wall_coyote_timer = wall_coyote_time
 
+	var jump_pressed := gameplay_allowed and Input.is_action_just_pressed("jump")
+	if jump_pressed:
+		_jump_buffer_timer = jump_buffer_time
+	var jumped_this_frame := false
+	if _jump_buffer_timer > 0.0:
+		if on_floor:
+			_perform_ground_jump()
+			jumped_this_frame = true
+		elif _wall_coyote_timer > 0.0:
+			# Parede vence o coyote de chão: sair de uma plataforma encostado
+			# numa parede continua sendo wall jump, não pulo comum.
+			_perform_wall_jump()
+			jumped_this_frame = true
+		elif _coyote_timer > 0.0:
+			_perform_ground_jump()
+			jumped_this_frame = true
+		elif jump_pressed and _air_jumps_left > 0:
+			# Pulo duplo continua imediato; o buffer cobre o pouso quando
+			# ele já foi gasto ou o jogador apertou um instante cedo demais.
+			_perform_double_jump(direction)
+			jumped_this_frame = true
+		if jumped_this_frame:
+			_jump_buffer_timer = 0.0
+			_coyote_timer = 0.0
+			on_floor = false
+
+	# Pulo variável: soltar cedo encurta a subida sem afetar double/wall
+	# jump depois que a velocidade já caiu abaixo do limiar.
+	if (
+		not on_floor
+		and not _jump_cut_applied
+		and velocity.y > jump_cut_min_velocity
+		and not (gameplay_allowed and Input.is_action_pressed("jump"))
+	):
+		velocity.y *= jump_cut_multiplier
+		_jump_cut_applied = true
+
 	if not on_floor:
-		velocity.y -= gravity * delta
+		velocity.y = maxf(
+			velocity.y - gravity * _current_gravity_multiplier(gameplay_allowed) * delta,
+			-max_fall_speed
+		)
 		if on_wall and velocity.y < -wall_slide_max_fall:
 			velocity.y = -wall_slide_max_fall
-
-	if gameplay_allowed and Input.is_action_just_pressed("jump"):
-		if on_floor:
-			velocity.y = jump_velocity
-			player_visual.emit_footstep_puff()
-			player_visual.play_jump()
-		elif _wall_coyote_timer > 0.0:
-			_perform_wall_jump()
-		elif _air_jumps_left > 0:
-			_perform_double_jump(direction)
+	elif velocity.y < 0.0:
+		velocity.y = 0.0
 
 	if gameplay_allowed and Input.is_action_just_pressed("dash") and _dash_cooldown_timer <= 0.0:
 		_start_dash(direction)
@@ -355,15 +434,16 @@ func _physics_process(delta: float) -> void:
 	_is_sprinting = gameplay_allowed and Input.is_action_pressed("dash") and direction.length_squared() > 0.01 and _dash_timer <= 0.0
 
 	if _dash_timer > 0.0:
+		var dash_progress := 1.0 - clampf(_dash_timer / maxf(dash_duration, 0.001), 0.0, 1.0)
+		var eased := dash_progress * dash_progress * (3.0 - 2.0 * dash_progress)
+		var current_dash_speed := lerpf(dash_start_speed, dash_end_speed, eased)
+		# dash_speed continua sendo a média de referência para tuning/DevMode.
+		current_dash_speed *= dash_speed / 20.0
 		_dash_timer = maxf(0.0, _dash_timer - delta)
-		velocity.x = _dash_direction.x * dash_speed
-		velocity.z = _dash_direction.z * dash_speed
+		velocity.x = _dash_direction.x * current_dash_speed
+		velocity.z = _dash_direction.z * current_dash_speed
 	elif _wall_jump_lock_timer <= 0.0:
-		var top_speed := (sprint_speed if _is_sprinting else move_speed) * clampf(environment_speed_multiplier, 0.35, 1.6)
-		var accel := acceleration if on_floor else air_acceleration
-		var target_velocity := direction * top_speed
-		velocity.x = move_toward(velocity.x, target_velocity.x, accel * delta)
-		velocity.z = move_toward(velocity.z, target_velocity.z, accel * delta)
+		_apply_horizontal_movement(direction, on_floor, delta)
 
 	if direction.length_squared() > 0.01 and _wall_jump_lock_timer <= 0.0:
 		var target_angle := atan2(direction.x, direction.z)
@@ -375,11 +455,86 @@ func _physics_process(delta: float) -> void:
 	if gameplay_allowed and Input.is_action_pressed("primary_attack") and _attack_input_active():
 		weapon.try_fire(self, camera_rig.camera, visual, camera_rig.is_first_person())
 
+	var fall_speed_before_move := velocity.y
 	move_and_slide()
-	if not on_floor and is_on_floor():
-		player_visual.emit_footstep_puff()
-	player_visual.update_movement_particles(delta, on_floor, velocity, _dash_timer, sprint_speed)
-	player_visual.update_locomotion(velocity, move_speed, is_on_floor())
+	_handle_landing(on_floor, fall_speed_before_move)
+	_was_on_floor = is_on_floor()
+	player_visual.update_movement_particles(delta, is_on_floor(), velocity, _dash_timer, sprint_speed)
+	player_visual.update_locomotion(velocity, move_speed, is_on_floor(), delta)
+
+
+func _current_gravity_multiplier(gameplay_allowed: bool) -> float:
+	if velocity.y > apex_velocity_threshold:
+		return rising_gravity_multiplier
+	if velocity.y < -apex_velocity_threshold:
+		return falling_gravity_multiplier
+	# Apex breve e controlado; segurar o botão não vira flutuação longa.
+	return apex_gravity_multiplier if gameplay_allowed and Input.is_action_pressed("jump") else falling_gravity_multiplier
+
+
+func _apply_horizontal_movement(direction: Vector3, on_floor: bool, delta: float) -> void:
+	var env := clampf(environment_speed_multiplier, 0.35, 1.6)
+	var top_speed := (sprint_speed if _is_sprinting else move_speed) * env
+	var target := Vector2(direction.x, direction.z) * top_speed
+	var current := Vector2(velocity.x, velocity.z)
+	var current_speed := current.length()
+	var desired_speed := target.length()
+	var rate: float
+	if direction.length_squared() <= 0.01:
+		if on_floor:
+			rate = ground_brake + current_speed * current_speed * ground_brake_speed_factor
+			# Poça/sombra têm mais aderência ao parar; luz do eclipse, menos.
+			rate *= clampf(1.0 / maxf(env, 0.45), 0.9, 1.45)
+		else:
+			rate = air_brake
+	elif current_speed > desired_speed + 0.5 and current.normalized().dot(target.normalized()) > 0.35:
+		# Saída do dash, knockback ou reduzir o analógico: morde o excesso
+		# sem apagar o momentum de uma vez.
+		rate = (52.0 if on_floor else 24.0) + current_speed * 0.8
+	elif current_speed > 1.0 and current.dot(target) < 0.0:
+		rate = reverse_acceleration if on_floor else air_reverse_acceleration
+	elif on_floor and _is_sprinting and current_speed >= move_speed * env * 0.92:
+		rate = sprint_acceleration
+	else:
+		rate = acceleration if on_floor else air_acceleration
+		if env < 1.0:
+			rate *= lerpf(0.82, 1.0, env)
+	# move_toward no vetor inteiro: diagonal e curvas não ganham aceleração
+	# extra por componente, uma das fontes da sensação de deslize.
+	var next := current.move_toward(target, rate * delta)
+	velocity.x = next.x
+	velocity.z = next.y
+
+
+func _perform_ground_jump() -> void:
+	velocity.y = jump_velocity
+	_jump_cut_applied = false
+	player_visual.on_takeoff()
+	player_visual.emit_footstep_puff(0.8)
+	player_visual.play_jump()
+	_play_movement_sfx("jump", 1.0)
+
+
+func _handle_landing(was_on_floor: bool, fall_speed: float) -> void:
+	if was_on_floor or not is_on_floor() or fall_speed > -2.0:
+		return
+	var impact := absf(fall_speed)
+	_air_jumps_left = max_air_jumps
+	_jump_cut_applied = false
+	player_visual.on_land(impact)
+	player_visual.emit_footstep_puff(clampf(0.65 + impact / 14.0, 0.7, 1.7))
+	_play_movement_sfx("land", clampf(1.08 - impact / 55.0, 0.78, 1.05))
+	if impact > 11.0:
+		var polish := get_node_or_null("/root/PolishOverlay")
+		if polish != null and polish.has_method("shake"):
+			# Bem abaixo do shake de dano; respeita o slider de acessibilidade.
+			polish.call("shake", clampf((impact - 11.0) / 90.0, 0.03, 0.12))
+
+
+func _play_movement_sfx(sfx_id: String, pitch: float) -> void:
+	var audio := get_node_or_null("/root/AudioManager")
+	if audio != null:
+		audio.call("play_sfx", sfx_id, pitch)
 
 
 func _process_fly_movement(direction: Vector3, delta: float) -> void:
@@ -393,7 +548,7 @@ func _process_fly_movement(direction: Vector3, delta: float) -> void:
 
 	var speed := fly_speed * (1.8 if Input.is_action_pressed("dash") else 1.0)
 	var target_vel := direction * speed + Vector3(0.0, vertical * speed, 0.0)
-	velocity = velocity.move_toward(target_vel, acceleration * 2.5 * delta)
+	velocity = velocity.move_toward(target_vel, 64.0 * delta)
 
 	if direction.length_squared() > 0.01:
 		var target_angle := atan2(direction.x, direction.z)
@@ -419,7 +574,10 @@ func _perform_double_jump(move_dir: Vector3) -> void:
 	_dash_timer = 0.0
 	_wall_jump_lock_timer = 0.0
 	velocity.y = double_jump_velocity
-	player_visual.emit_footstep_puff()
+	_jump_cut_applied = false
+	player_visual.on_takeoff(0.75)
+	player_visual.emit_footstep_puff(0.75)
+	_play_movement_sfx("jump", 1.12)
 	if move_dir.length_squared() > 0.01:
 		var air_speed := (sprint_speed if Input.is_action_pressed("dash") else move_speed) * clampf(environment_speed_multiplier, 0.35, 1.6)
 		velocity.x = move_dir.x * air_speed
@@ -433,7 +591,10 @@ func _perform_wall_jump() -> void:
 	_wall_jump_lock_timer = wall_jump_lock_time
 	_dash_timer = 0.0
 	velocity.y = wall_jump_vertical
-	player_visual.emit_footstep_puff()
+	_jump_cut_applied = false
+	player_visual.on_takeoff(0.85)
+	player_visual.emit_footstep_puff(0.8)
+	_play_movement_sfx("jump", 0.96)
 	velocity.x = _last_wall_normal.x * wall_jump_horizontal
 	velocity.z = _last_wall_normal.z * wall_jump_horizontal
 	player_visual.set_facing(atan2(_last_wall_normal.x, _last_wall_normal.z))
