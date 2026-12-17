@@ -33,9 +33,9 @@ Cada terreno tem duração de preparação, boss próprio e tema visual, e os te
 | Floresta 1 | 5 min | Rei Geleia | Liberada |
 | Floresta 2 | 10 min | The Destroyer | Concluir a Floresta 1 |
 | Floresta 3 | 10 min | Aurelia & Serena | Concluir a Floresta 2 |
-| Floresta 4 | 10 min | Em breve (boss futuro) | Concluir a Floresta 3 |
+| Floresta 4 | 10 min | Vesper, a Tecelã do Eclipse | Concluir a Floresta 3 |
 
-Selecionar um terreno sincroniza o boss e o multiplicador de HP de dificuldade; o ajuste manual de HP do hub multiplica por cima (ajuste ≠ 1.0x é debug: a run não credita moedas nem conclui). A troca manual de boss é override de debug, exceto com a **Troca de Boss** comprada em terreno já concluído, quando vira escolha legítima e persistida. Desbloqueios, conclusões, moedas e compras persistem no save (`user://starrush_save.json`); para testar a Floresta 2/3 sem jogar a anterior, use **F1** e os botões de desbloquear/concluir terrenos (só na sessão, sem gravar). A Floresta 4 continua "em breve" mesmo após concluir a Floresta 3, até o quarto boss existir.
+Selecionar um terreno sincroniza o boss e o multiplicador de HP de dificuldade; o ajuste manual de HP do hub multiplica por cima (ajuste ≠ 1.0x é debug: a run não credita moedas nem conclui). A troca manual de boss é override de debug, exceto com a **Troca de Boss** comprada em terreno já concluído, quando vira escolha legítima e persistida. Desbloqueios, conclusões, moedas e compras persistem no save (`user://starrush_save.json`); para testar a Floresta 2/3/4 sem jogar a anterior, use **F1** e os botões de desbloquear/concluir terrenos (só na sessão, sem gravar). Concluir a Floresta 4 registra a conclusão no save; não há Floresta 5 por enquanto.
 
 ## Preparação (run)
 
@@ -43,7 +43,7 @@ Ao entrar na arena, começa a preparação: HUD com terreno, tempo restante, ní
 
 ### Invocação antecipada, escala e recompensa
 
-Depois de 45s de preparação, **B** arma a invocação antecipada mostrando bônus e custo, e **B** de novo confirma (sem acidente de tecla única). Invocar antes rende bônus de moedas proporcional ao tempo restante (até +80% da recompensa base) e deixa o boss até +12% mais forte. O HP do boss também escala moderadamente com o nível da build versus o nível esperado do terreno (±3% por nível, entre ×0,85 e ×1,25), para build forte não trivializar nem build fraca bater numa parede; o HUD mostra a escala aplicada. Vitória paga a recompensa base do terreno (100/180/260 moedas) + bônus; derrota paga parcial de 15% a 50% conforme o avanço. A tela de resultado resume terreno, boss, nível, abates, build e recompensa, com **R** repetir, **N** ir ao próximo terreno desbloqueado e **E** voltar ao hub. Trocar o boss manualmente no hub é debug e não conclui nem desbloqueia terreno (salvo Troca de Boss comprada em terreno concluído, com recompensa normal). As moedas são permanentes: creditadas uma única vez por run no save, inclusive na derrota parcial; run de debug (spawn pelo F1, HP manual, god mode/voo, boss manual) não credita.
+Depois de 45s de preparação, **B** arma a invocação antecipada mostrando bônus e custo, e **B** de novo confirma (sem acidente de tecla única). Invocar antes rende bônus de moedas proporcional ao tempo restante (até +80% da recompensa base) e deixa o boss até +12% mais forte. O HP do boss também escala moderadamente com o nível da build versus o nível esperado do terreno (±3% por nível, entre ×0,85 e ×1,25), para build forte não trivializar nem build fraca bater numa parede; o HUD mostra a escala aplicada. Vitória paga a recompensa base do terreno (100/180/260/360 moedas) + bônus; derrota paga parcial de 15% a 50% conforme o avanço. A tela de resultado resume terreno, boss, nível, abates, build e recompensa, com **R** repetir, **N** ir ao próximo terreno desbloqueado e **E** voltar ao hub. Trocar o boss manualmente no hub é debug e não conclui nem desbloqueia terreno (salvo Troca de Boss comprada em terreno concluído, com recompensa normal). As moedas são permanentes: creditadas uma única vez por run no save, inclusive na derrota parcial; run de debug (spawn pelo F1, HP manual, god mode/voo, boss manual) não credita.
 
 ### Upgrades da run
 
@@ -113,7 +113,8 @@ res://
 │   ├── boss_catalog.gd         # Catálogo de bosses disponíveis
 │   ├── slime_king/             # Rei Geleia: controlador, visual gelatinoso, geleinhas e telegraphs
 │   ├── destroyer_serpent/      # Destroyer: fachada + componentes de HP, corpo, movimento e ataques
-│   └── dance_sisters/          # Irmãs da Dança: controlador, atores procedurais, agulhas e telegraphs
+│   ├── dance_sisters/          # Irmãs da Dança: controlador, atores procedurais, agulhas e telegraphs
+│   └── vesper_weaver/          # Vesper: controlador, visual, âncoras, casulos/mariposas, agulhas e telegraphs
 ├── characters/
 │   ├── shared/                 # Movimento/fachada do jogador e componentes de HP, câmera, arma e visual
 │   └── tsuba/                  # Cena e modelos da Tsuba
@@ -153,6 +154,8 @@ Depois disso, basta adicionar a entrada do boss no catálogo. Projéteis de boss
 - **Rei Geleia (Soberano Gelatinoso):** boss de entrada da Floresta 1, inspirado no King Slime. Corpo gelatinoso grande e fácil de acertar (1550 HP), coroa dourada, saltos telegrafados perseguindo o jogador, salto alto com slam e geleinhas invocadas que dá para derrotar. Abaixo de 38% de vida fica um pouco menor e mais rápido, com sequência curta de saltos.
 - **The Destroyer (Serpente Metálica):** corpo segmentado procedural, ataques subterrâneos/aéreos, laser e fase 2 colossal com HP recarregado. Internamente é dividido em componentes de HP/fase, corpo visual, movimento/trajetória e ataques/estados, com a raiz como fachada do contrato de boss.
 - **Aurelia & Serena (Irmãs da Dança):** duas barras de vida e estilos próprios. Aurelia (1500 HP) é corpo a corpo — investidas telegrafadas, valsa de três passos, slam e círculo cortante — enquanto Serena observa sem hurtbox ativa. Quando Aurelia chega a metade da vida, Serena (1300 HP) entra como maga à distância: leque de feitiços, runas que explodem, órbita arcana e reposicionamento com véu, sempre circulando o jogador. Na fase 2 há combinados, como a Prisão de Runas: Serena prende o jogador (aperte Shift/Espaço/WASD 3x para soltar) enquanto Aurelia telegrafa e avança. Cada irmã pode cair separadamente e a outra continua solo. O visual atual é procedural e pode ser substituído por modelos importados depois.
+
+- **Vesper (Tecelã do Eclipse):** quarto boss, dona da Floresta 4, focada em controle de arena e posicionamento. Mariposa-aranha celestial flutuante (3300 HP base) ligada por fios a 4 âncoras destrutíveis: quebrar âncoras expõe o núcleo e aumenta o dano recebido (até ×2.00 com as quatro, além de atordoar), sem deixar o boss invulnerável. Ela dispara leques de agulhas de luz, gira fios cortantes telegrafados, tece anéis quebrados com espaços seguros, planta casulos que viram mariposas perseguidoras e mergulha sobre o jogador. Abaixo de 45% de vida, o Eclipse escurece a arena e círculos de luz segura passam a importar: o pulso periódico pune quem ficar fora da luz.
 
 ## Câmera
 

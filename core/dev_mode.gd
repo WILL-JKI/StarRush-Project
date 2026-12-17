@@ -162,7 +162,7 @@ func is_terrain_completed(terrain_id: String) -> bool:
 
 ## Marca o terreno como concluído e desbloqueia o próximo da cadeia se ele
 ## já estiver disponível. Terreno "em breve" continua indisponível mesmo
-## com o anterior concluído (ex.: Floresta 4 após concluir a 3).
+## com o anterior concluído; concluir a Floresta 3 libera a Floresta 4.
 ## Retorna o id recém-desbloqueado ou "".
 func complete_terrain(terrain_id: String) -> String:
 	if not TerrainCatalog.has_terrain(terrain_id):

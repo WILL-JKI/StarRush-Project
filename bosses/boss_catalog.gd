@@ -42,6 +42,17 @@ const BOSSES: Array[Dictionary] = [
 		"defeated_banner": "IRMÃS DA DANÇA DERROTADAS!\nPressione [R] para enfrentar novamente",
 		"initial_state_label": "Reverência Inicial",
 	},
+	{
+		"id": "vesper_weaver",
+		"display_name": "Vesper (Tecelã do Eclipse)",
+		"scene_path": "res://bosses/vesper_weaver/vesper_weaver.tscn",
+		"spawn_position": Vector3(0.0, 0.0, -24.0),
+		"hud_title": "VESPER  //  TECELÃ DO ECLIPSE",
+		"phase2_hud_title": "VESPER  //  ECLIPSE TOTAL",
+		"phase2_banner": "FASE 2!\nO ECLIPSE COMEÇA — FIQUE NA LUZ!",
+		"defeated_banner": "VESPER DERROTADA!\nPressione [R] para enfrentar novamente",
+		"initial_state_label": "Tecendo a Teia",
+	},
 ]
 
 
