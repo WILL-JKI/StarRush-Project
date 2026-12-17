@@ -60,6 +60,14 @@ var _expert_mode: bool = false
 var _accessory: MeshInstance3D
 var terrain_identity: TerrainIdentity
 var _last_player_hp: float = -1.0
+## Estatísticas detalhadas da run (item 13).
+var _run_started_msec: int = 0
+var _boss_started_msec: int = 0
+var _boss_encountered: bool = false
+var _damage_taken: float = 0.0
+var _boss_damage_dealt: float = 0.0
+var _last_boss_hp: float = -1.0
+var _boss_fight_damage_events: int = 0
 
 
 func _ready() -> void:
@@ -248,6 +256,14 @@ func _start_run() -> void:
 	_last_run_result = {}
 	_result_recorded = false
 	_run_id = "%d_%d" % [int(Time.get_unix_time_from_system() * 1000.0), randi()]
+	_run_started_msec = Time.get_ticks_msec()
+	_boss_started_msec = 0
+	_boss_encountered = false
+	_damage_taken = 0.0
+	_boss_damage_dealt = 0.0
+	_last_boss_hp = -1.0
+	_boss_fight_damage_events = 0
+	_last_player_hp = player.current_hp
 	if _summon_prompt_label != null:
 		_summon_prompt_label.visible = false
 	if _spawn_ring != null:
@@ -320,6 +336,8 @@ func _on_boss_time_reached() -> void:
 		_summon_prompt_label.visible = false
 	_clear_projectiles()
 	_spawn_selected_boss()
+	_boss_encountered = boss != null
+	_last_boss_hp = float(boss.get("current_hp")) if boss != null and "current_hp" in boss else -1.0
 	_connect_boss_signals()
 	$HUD/BossBarPanel.visible = boss != null
 	_sync_boss_hud()
@@ -343,6 +361,7 @@ func _on_boss_time_reached() -> void:
 		_transition_timer = TRANSITION_BREATHER_SECONDS
 	else:
 		_transition_timer = 0.0
+		_boss_started_msec = Time.get_ticks_msec()
 		if run_manager != null:
 			run_manager.confirm_boss_active()
 	_update_run_hud()
@@ -382,6 +401,7 @@ func _activate_boss_after_transition() -> void:
 		var audio := get_node_or_null("/root/AudioManager")
 		if audio != null:
 			audio.call("play_sfx", "boss_attack", 0.85)
+	_boss_started_msec = Time.get_ticks_msec()
 	if run_manager != null:
 		run_manager.confirm_boss_active()
 	_update_run_hud()
@@ -956,6 +976,9 @@ func _on_boss_phase_changed(phase: int) -> void:
 
 
 func _on_boss_health_changed(current_hp: float, max_hp: float) -> void:
+	if _last_boss_hp >= 0.0 and current_hp < _last_boss_hp:
+		_boss_damage_dealt += _last_boss_hp - current_hp
+	_last_boss_hp = current_hp
 	boss_hp_bar.max_value = max_hp
 	boss_hp_bar.value = current_hp
 	_refresh_boss_bars()
@@ -1079,8 +1102,12 @@ func _on_boss_defeated() -> void:
 
 
 func _on_player_hp_changed(current_hp: float, max_hp: float) -> void:
-	if _last_player_hp >= 0.0 and current_hp < _last_player_hp - 0.001 and run_manager != null:
-		run_manager.note_player_damaged()
+	if _last_player_hp >= 0.0 and current_hp < _last_player_hp - 0.001:
+		_damage_taken += _last_player_hp - current_hp
+		if run_manager != null and run_manager.phase == RunManager.Phase.BOSS:
+			_boss_fight_damage_events += 1
+		if run_manager != null:
+			run_manager.note_player_damaged()
 	_last_player_hp = current_hp
 	player_hp_bar.max_value = max_hp
 	player_hp_bar.value = current_hp
@@ -1156,6 +1183,20 @@ func _record_run_result(victory: bool) -> void:
 	var reward := run_manager.calculate_reward(victory, boss_hp_fraction)
 	var fallback_coins := run_build.run_coins if run_build != null else 0
 	var next_id := TerrainCatalog.get_next_terrain_id(terrain_id)
+	var now_msec := Time.get_ticks_msec()
+	var duration_seconds := maxf(0.0, float(now_msec - _run_started_msec) / 1000.0) \
+		if _run_started_msec > 0 else 0.0
+	var boss_seconds := maxf(0.0, float(now_msec - _boss_started_msec) / 1000.0) \
+		if _boss_started_msec > 0 else 0.0
+	var detailed := run_manager.detailed_stats()
+	var synergy_ids: Array = []
+	var evolution_ids: Array = []
+	if run_build != null:
+		for synergy in run_build.active_synergies():
+			synergy_ids.append(str(synergy.get("id", "")))
+		for upgrade_id in run_build.stacks:
+			if int(run_build.stacks[upgrade_id]) > 0 and str(upgrade_id).begins_with("evolution_"):
+				evolution_ids.append(str(upgrade_id))
 	_last_run_result = {
 		"run_id": _run_id,
 		"victory": victory,
@@ -1182,6 +1223,24 @@ func _record_run_result(victory: bool) -> void:
 		"elites_defeated": run_manager.elites_defeated,
 		"events_completed": run_manager.events_completed,
 		"gems_collected": run_manager.gems_collected,
+		"date_iso": Time.get_datetime_string_from_system(),
+		"duration_seconds": duration_seconds,
+		"boss_seconds": boss_seconds,
+		"boss_encountered": _boss_encountered,
+		"boss_damage_events": _boss_fight_damage_events,
+		"no_boss_damage": victory and _boss_encountered and _boss_fight_damage_events == 0,
+		"xp_collected": run_manager.total_xp_collected,
+		"kills_by_archetype": detailed.get("kills_by_archetype", {}),
+		"encounters_by_archetype": detailed.get("encounters_by_archetype", {}),
+		"elite_kills_by_modifier": detailed.get("elite_kills_by_modifier", {}),
+		"elite_encounters_by_modifier": detailed.get("elite_encounters_by_modifier", {}),
+		"items_by_id": detailed.get("items_by_id", {}),
+		"events_started_by_type": detailed.get("events_started_by_type", {}),
+		"events_completed_by_type": detailed.get("events_completed_by_type", {}),
+		"synergy_ids": synergy_ids,
+		"evolution_ids": evolution_ids,
+		"damage_dealt": float(detailed.get("damage_dealt_to_enemies", 0.0)) + _boss_damage_dealt,
+		"damage_taken": _damage_taken,
 		"hazard_id": str(_terrain_config.get("hazard_id", "")),
 		"hazard_name": str(_terrain_config.get("hazard_name", "")),
 		"hazard_seconds": run_manager.hazard_seconds,
@@ -1207,6 +1266,8 @@ func _record_run_result(victory: bool) -> void:
 		newly_unlocked = str(outcome.get("newly_unlocked_terrain_id", ""))
 		_last_run_result["credited_coins"] = int(outcome.get("credited_coins", 0))
 		_last_run_result["already_credited"] = bool(outcome.get("already_credited", false))
+		_last_run_result["achievement_unlocks"] = outcome.get("achievement_unlocks", [])
+		_last_run_result["achievement_reward_coins"] = int(outcome.get("achievement_reward_coins", 0))
 	if not newly_unlocked.is_empty():
 		_last_run_result["unlocked_terrain_id"] = newly_unlocked
 		_last_run_result["unlocked_terrain_name"] = str(TerrainCatalog.get_terrain(newly_unlocked).get("display_name", newly_unlocked))
@@ -1248,6 +1309,13 @@ func _show_end_summary(victory: bool, legitimate: bool, newly_unlocked: String) 
 			objective_lines.append("%s %s" % ["✓" if bool(objective.get("completed", false)) else "○", str(objective.get("label", "Objetivo"))])
 	if not objective_lines.is_empty():
 		lines.append("Objetivos secundários: %s" % " • ".join(objective_lines))
+	for unlock in _last_run_result.get("achievement_unlocks", []):
+		if unlock is Dictionary:
+			lines.append("★ Conquista: %s (+%d moedas%s)" % [
+				str(unlock.get("name", "")),
+				int(unlock.get("reward_coins", 0)),
+				" • título: " + str(unlock.get("title", "")) if not str(unlock.get("title", "")).is_empty() else "",
+			])
 	var meta := get_node_or_null("/root/MetaProgression")
 	if meta != null:
 		lines.append("Saldo na loja: %d moedas" % int(meta.get("coins")))

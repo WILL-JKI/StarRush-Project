@@ -3,6 +3,7 @@ extends Node3D
 const BossCatalog := preload("res://bosses/boss_catalog.gd")
 const TerrainCatalog := preload("res://arenas/terrain_catalog.gd")
 const ShopUIScript := preload("res://core/shop_ui.gd")
+const CodexUIScript := preload("res://core/codex_ui.gd")
 
 @onready var player: CharacterBody3D = $Player
 @onready var prompt_label: Label = $HUD/PromptLabel
@@ -16,6 +17,7 @@ var _dummy_total_damage: float = 0.0
 var _terrain_buttons: Dictionary = {}
 var _terrain_status_label: Label
 var _shop_ui: ShopUI
+var _codex_ui: CodexUI
 var _meta_status_label: Label
 var _expert_check: CheckBox
 
@@ -60,6 +62,8 @@ func _ready() -> void:
 	_build_meta_row()
 	_shop_ui = ShopUIScript.new() as ShopUI
 	$HUD.add_child(_shop_ui)
+	_codex_ui = CodexUIScript.new() as CodexUI
+	$HUD.add_child(_codex_ui)
 	boss_select.item_selected.connect(_on_boss_option_selected)
 	if dev != null and dev.has_signal("terrain_state_changed"):
 		dev.terrain_state_changed.connect(_refresh_terrain_selection)
@@ -70,6 +74,8 @@ func _ready() -> void:
 
 
 func _build_terrain_selection() -> void:
+	boss_config_panel.offset_top = -335.0
+	boss_config_panel.offset_bottom = 335.0
 	var vbox := boss_config_panel.get_node("VBox") as VBoxContainer
 	var header := vbox.get_node("Header") as Label
 	header.text = "SELECIONAR TERRENO"
@@ -140,7 +146,7 @@ func _build_meta_row() -> void:
 
 	var shop_btn := Button.new()
 	shop_btn.name = "OpenShop"
-	shop_btn.text = "Abrir Loja (personagens/habilidades/opções)"
+	shop_btn.text = "Abrir Loja"
 	shop_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	shop_btn.pressed.connect(func():
 		if _shop_ui != null:
@@ -168,6 +174,21 @@ func _build_meta_row() -> void:
 	)
 	row.add_child(help_btn)
 
+	var codex_row := HBoxContainer.new()
+	codex_row.name = "CodexRow"
+	codex_row.add_theme_constant_override("separation", 12)
+	vbox.add_child(codex_row)
+	vbox.move_child(codex_row, 6)
+	var codex_btn := Button.new()
+	codex_btn.name = "OpenCodex"
+	codex_btn.text = "★ Códice / Conquistas / Estatísticas"
+	codex_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	codex_btn.pressed.connect(func():
+		if _codex_ui != null:
+			_codex_ui.open("achievements")
+	)
+	codex_row.add_child(codex_btn)
+
 
 func _refresh_meta_row() -> void:
 	var meta := get_node_or_null("/root/MetaProgression")
@@ -177,9 +198,12 @@ func _refresh_meta_row() -> void:
 	var dev := get_node_or_null("/root/DevMode")
 	var terrain_id := str(dev.get("selected_terrain_id")) if dev != null else ""
 	var swap_id := str(meta.call("get_boss_swap", terrain_id))
-	_meta_status_label.text = "Saldo: %d moedas  •  Personagem: %s%s" % [
+	var selected_title := str(meta.get("selected_title"))
+	_meta_status_label.text = "Saldo: %d moedas  •  Personagem: %s%s  •  Conquistas: %d%s" % [
 		int(meta.get("coins")),
 		str(character.get("name", "")),
+		" [%s]" % selected_title if not selected_title.is_empty() else "",
+		int(meta.call("unlocked_achievement_count")),
 		"  •  Troca de Boss ativa: %s" % str(BossCatalog.get_boss(swap_id).get("display_name", swap_id)) if not swap_id.is_empty() else "",
 	]
 	if _expert_check != null:
@@ -314,6 +338,11 @@ func _on_boss_option_selected(index: int) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if _codex_ui != null and _codex_ui.visible:
+		if event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
+			_codex_ui.close()
+			get_viewport().set_input_as_handled()
+		return
 	if _shop_ui != null and _shop_ui.visible:
 		if event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
 			_shop_ui.close_shop()

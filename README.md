@@ -69,7 +69,18 @@ No painel de terrenos do hub, **Abrir Loja** mostra saldo, personagem e estatís
 | Espinhos do Dash (habilidade) | 220 | Entra no pool: dash deixa trilha que fere e desacelera monstros (exige concluir a Floresta 1) |
 | Mesa de Estratégia (opção) | 320 | Por run: 2 rerolls de cartas **[Q]** e 1 banimento **[Shift+1/2/3]** no level up (exige concluir a Floresta 1) |
 
-A loja vende desbloqueios horizontais, não status permanente. O **Modo Expert** liga/desliga no hub ou na loja e aparece no HUD e no resultado. A **Troca de Boss** nunca conclui nem desbloqueia terreno pela primeira vez. Tudo persiste em `user://starrush_save.json` (JSON versionado, com backup `.bak` e recuperação de arquivo corrompido); o **F1** tem dar moedas de teste e resetar o save com confirmação.
+A loja vende desbloqueios horizontais, não status permanente. O **Modo Expert** liga/desliga no hub ou na loja e aparece no HUD e no resultado. A **Troca de Boss** nunca conclui nem desbloqueia terreno pela primeira vez. Tudo persiste em `user://starrush_save.json` (JSON versionado, com backup `.bak`, migração de saves antigos e recuperação de arquivo corrompido); o **F1** tem dar moedas de teste e resetar o save com confirmação.
+
+## Conquistas, códice e estatísticas
+
+No painel de terrenos do hub, **★ Códice / Conquistas / Estatísticas** abre um painel com abas (mouse, foco de teclado ou teclas **1–8**; **Esc** fecha):
+
+- **Conquistas**: 30 objetivos de longo prazo — primeira vitória, cada boss, todos os terrenos, Modo Expert, invocação antecipada, elites, eventos, objetivos secundários, evolução, sinergias, compras, elenco completo, nível alto, boss sem tomar dano e mais. Cada uma mostra progresso, paga moedas uma única vez ao desbloquear (com toast na tela) e algumas concedem um **título cosmético** equipável.
+- **Estatísticas**: runs/vitórias/derrotas por terreno, boss e personagem; abates por arquétipo e elites por modificador; gemas, itens, eventos e objetivos; invocações antecipadas e vitórias Expert; moedas ganhas/gastas; tempo jogado/preparação/boss; maior nível; dano causado/recebido; sinergias e evoluções usadas.
+- **Histórico**: as últimas 20 runs legítimas com data, terreno, personagem, resultado, nível, abates, moedas e build.
+- **Códice** (Bosses / Inimigos / Habilidades / Terrenos / Personagens): descrição, dicas, stats base e contadores de encontros/abates/vitórias. Entradas começam como **???** e revelam ao encontrar, derrotar, comprar ou concluir.
+
+Runs de debug (spawn pelo F1, ajuste manual de HP, god mode/voo, boss manual sem Troca comprada) não contam para moedas, estatísticas, conquistas nem códice.
 
 ## Controles
 
@@ -110,7 +121,7 @@ O autoload `DevMode` (`core/dev_mode.gd`) abre um painel de debug com:
 - cura do jogador;
 - controles do boss atual (forçar fase 2, resetar e derrotar), encontrados pelo grupo `"boss"`;
 - terreno atual/desbloqueados/concluídos e botões para desbloquear/concluir na sessão (teste, sem gravar) ou restaurar o progresso do save;
-- save/loja: saldo, compras, personagem, expert, estatísticas, dar +500 moedas (teste) e resetar o save com confirmação;
+- save/loja/conquistas: saldo, compras, personagem, expert, estatísticas, dar +500 moedas (teste), conceder a próxima conquista sem moedas, somar +100 abates de teste e resetar o save com confirmação (limpa conquistas/histórico também);
 - controles da run: timer −60s/10s, spawnar o boss agora (debug, sem bônus), invocar antecipado legítimo (com bônus), limpar/spawnar monstros (arquétipos/elite/eventos/item), dar XP, upgrades, sinergias/evoluções/estratégia de teste, ativar o hazard do terreno, completar o próximo objetivo (run vira debug), trocar para o próximo terreno e leitura de escala/último resultado;
 - teleporte rápido entre hub, Boss Arena, planície natural e arena inicial.
 
@@ -146,6 +157,9 @@ res://
 │   ├── meta_progression.gd     # Autoload do save/moeda/loja fora da run
 │   ├── shop_catalog.gd         # Catálogo da loja e dos personagens
 │   ├── shop_ui.gd              # Painel da loja no hub
+│   ├── achievement_catalog.gd  # Catálogo de conquistas
+│   ├── codex_catalog.gd        # Descrições/dicas do códice
+│   ├── codex_ui.gd             # Conquistas/estatísticas/histórico/códice no hub
 │   ├── upgrade_catalog.gd      # Cartas de level up
 │   ├── run_build.gd            # Build da run e habilidades automáticas
 │   ├── level_up_ui.gd          # Escolha 1 de 3 no level up

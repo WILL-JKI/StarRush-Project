@@ -44,6 +44,12 @@ var _last_hitstop_ms: int = -10000
 var _scan_timer: float = 0.0
 var _contrast_originals: Dictionary = {}
 var _particle_base_amounts: Dictionary = {}
+## Toasts de conquistas (item 13), fila acima de gameplay/menus.
+var _achievement_toast: PanelContainer
+var _achievement_label: Label
+var _achievement_queue: Array = []
+var _achievement_until_ms: int = 0
+var _achievement_signal_connected: bool = false
 
 
 func _ready() -> void:
@@ -58,6 +64,7 @@ func _ready() -> void:
 			_scan_timer = 0.0
 		)
 	_refresh_tutorial()
+	_connect_achievement_signal.call_deferred()
 
 
 func _settings() -> Node:
@@ -124,6 +131,9 @@ func _blocking_panel_open() -> bool:
 			return true
 		var shop := scene.find_child("ShopPanel", true, false)
 		if shop != null and (shop as CanvasItem).visible:
+			return true
+		var codex := scene.find_child("CodexPanel", true, false)
+		if codex != null and (codex as CanvasItem).visible:
 			return true
 		var config := scene.find_child("BossConfigPanel", true, false)
 		if config != null and (config as CanvasItem).visible:
@@ -307,7 +317,7 @@ func _set_tutorial_step(step: int) -> void:
 func _refresh_tutorial() -> void:
 	if _tutorial_panel == null:
 		return
-	var visible := _tutorial_visible() and _mode == ""
+	var visible := _tutorial_visible() and _mode == "" and not _codex_or_shop_open()
 	_tutorial_panel.visible = visible
 	if not visible:
 		return
@@ -341,7 +351,22 @@ func _track_tutorial_input(event: InputEvent) -> void:
 		_tutorial_flags["interact"] = true
 
 
+func _codex_or_shop_open() -> bool:
+	var scene := get_tree().current_scene
+	if scene == null:
+		return false
+	for panel_name in ["CodexPanel", "ShopPanel"]:
+		var panel := scene.find_child(panel_name, true, false)
+		if panel != null and (panel as CanvasItem).visible:
+			return true
+	return false
+
+
 func _update_tutorial_context() -> void:
+	if _tutorial_panel != null:
+		var should_show := _tutorial_visible() and _mode == "" and not _codex_or_shop_open()
+		if _tutorial_panel.visible != should_show:
+			_refresh_tutorial()
 	if not _tutorial_visible() or _mode != "":
 		return
 	var step := tutorial_step()
@@ -557,6 +582,7 @@ func _process(delta: float) -> void:
 	_update_shake(delta)
 	_update_damage_numbers(delta)
 	_update_tutorial_context()
+	_update_achievement_toast()
 	_track_scene()
 	_scan_timer -= delta
 	if _scan_timer <= 0.0:
@@ -747,6 +773,96 @@ func _build_ui() -> void:
 	_flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_flash.color = Color(1, 0.2, 0.15, 0)
 	add_child(_flash)
+	_build_achievement_toast()
+
+
+func _build_achievement_toast() -> void:
+	_achievement_toast = PanelContainer.new()
+	_achievement_toast.name = "AchievementToast"
+	_achievement_toast.anchor_left = 0.5
+	_achievement_toast.anchor_right = 0.5
+	_achievement_toast.offset_left = -330.0
+	_achievement_toast.offset_top = 18.0
+	_achievement_toast.offset_right = 330.0
+	_achievement_toast.offset_bottom = 104.0
+	_achievement_toast.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.08, 0.07, 0.03, 0.97)
+	style.border_color = Color(1.0, 0.78, 0.28)
+	style.set_border_width_all(2)
+	style.set_corner_radius_all(12)
+	style.set_content_margin_all(12)
+	_achievement_toast.add_theme_stylebox_override("panel", style)
+	_achievement_label = Label.new()
+	_achievement_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_achievement_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_achievement_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_achievement_label.add_theme_font_size_override("font_size", 17)
+	_achievement_label.add_theme_color_override("font_color", Color(1.0, 0.90, 0.55))
+	_achievement_toast.add_child(_achievement_label)
+	_achievement_toast.visible = false
+	add_child(_achievement_toast)
+
+
+func _connect_achievement_signal() -> void:
+	var meta := get_node_or_null("/root/MetaProgression")
+	if meta == null:
+		return
+	if not _achievement_signal_connected and meta.has_signal("achievements_unlocked"):
+		meta.achievements_unlocked.connect(_on_achievements_unlocked)
+		_achievement_signal_connected = true
+	# Desbloqueios da migração podem ter acontecido antes deste autoload
+	# conectar (PolishOverlay carrega antes do MetaProgression).
+	if meta.has_method("consume_achievement_toasts"):
+		for unlock in meta.call("consume_achievement_toasts"):
+			_queue_achievement_toast(unlock)
+
+
+func _on_achievements_unlocked(unlocks: Array) -> void:
+	var meta := get_node_or_null("/root/MetaProgression")
+	if meta != null and meta.has_method("consume_achievement_toasts"):
+		meta.call("consume_achievement_toasts")
+	for unlock in unlocks:
+		_queue_achievement_toast(unlock)
+
+
+func _queue_achievement_toast(unlock: Variant) -> void:
+	if unlock is Dictionary:
+		_achievement_queue.append(unlock)
+
+
+func show_achievement_toast(unlock: Dictionary) -> void:
+	_queue_achievement_toast(unlock)
+	_update_achievement_toast()
+
+
+func achievement_toast_visible() -> bool:
+	return _achievement_toast != null and _achievement_toast.visible
+
+
+func _update_achievement_toast() -> void:
+	if _achievement_toast == null:
+		return
+	if not _achievement_signal_connected:
+		_connect_achievement_signal()
+	var now := Time.get_ticks_msec()
+	if _achievement_toast.visible and now < _achievement_until_ms:
+		return
+	if _achievement_queue.is_empty():
+		_achievement_toast.visible = false
+		return
+	var unlock: Dictionary = _achievement_queue.pop_front()
+	var title := str(unlock.get("title", ""))
+	_achievement_label.text = "★ CONQUISTA DESBLOQUEADA ★\n%s  •  +%d moedas%s" % [
+		str(unlock.get("name", "Conquista")),
+		int(unlock.get("reward_coins", 0)),
+		"  •  Título: " + title if not title.is_empty() else "",
+	]
+	_achievement_toast.visible = true
+	_achievement_until_ms = now + 3600
+	var audio := _audio()
+	if audio != null:
+		audio.call("play_sfx", "level_up", 1.12)
 
 
 func _menu_button(text: String, button_name: String) -> Button:
