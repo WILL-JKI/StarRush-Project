@@ -1,6 +1,7 @@
 extends Node3D
 
 const BossCatalog := preload("res://bosses/boss_catalog.gd")
+const TerrainCatalog := preload("res://arenas/terrain_catalog.gd")
 
 @onready var player: CharacterBody3D = $Player
 @onready var boss_title: Label = $HUD/BossBarPanel/VBox/BossTitle
@@ -12,6 +13,8 @@ const BossCatalog := preload("res://bosses/boss_catalog.gd")
 
 var boss: Node3D
 var _boss_config: Dictionary = {}
+var _terrain_config: Dictionary = {}
+var _terrain_label: Label
 var _player_spawn: Vector3 = Vector3(0.0, 0.05, 22.0)
 var _banner_timer: float = 0.0
 var _solid_footprints: Array[Rect2] = []
@@ -20,6 +23,9 @@ var _boss_bar_rows: Array[Dictionary] = []
 
 
 func _ready() -> void:
+	_resolve_terrain()
+	_apply_terrain_theme()
+	_build_terrain_label()
 	_build_boss_bars_container()
 	_build_perimeter_monoliths()
 	_build_test_obstacles()
@@ -37,6 +43,79 @@ func _ready() -> void:
 	_sync_boss_hud()
 	_on_player_hp_changed(player.current_hp, player.max_hp)
 	result_label.visible = false
+
+
+func get_terrain_config() -> Dictionary:
+	return _terrain_config
+
+
+func _resolve_terrain() -> void:
+	var terrain_id := TerrainCatalog.DEFAULT_TERRAIN_ID
+	var dev := get_node_or_null("/root/DevMode")
+	if dev != null:
+		terrain_id = str(dev.get("selected_terrain_id"))
+	_terrain_config = TerrainCatalog.get_terrain(terrain_id)
+	if not bool(_terrain_config.get("available", true)):
+		# Terreno "em breve" nunca entra em run; volta para o padrão.
+		_terrain_config = TerrainCatalog.get_terrain(TerrainCatalog.DEFAULT_TERRAIN_ID)
+
+
+func _build_terrain_label() -> void:
+	_terrain_label = Label.new()
+	_terrain_label.name = "TerrainLabel"
+	_terrain_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_terrain_label.add_theme_font_size_override("font_size", 14)
+	var accent: Color = _terrain_config.get("theme", {}).get("accent", Color.WHITE)
+	_terrain_label.add_theme_color_override("font_color", accent.lightened(0.3))
+	_terrain_label.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.8))
+	_terrain_label.text = "%s — preparação de %s (run em breve) • %s" % [
+		str(_terrain_config.get("display_name", "")),
+		TerrainCatalog.format_duration(int(_terrain_config.get("duration_seconds", 0))),
+		str(_terrain_config.get("difficulty_label", "")),
+	]
+	boss_vbox.add_child(_terrain_label)
+	boss_vbox.move_child(_terrain_label, 0)
+
+
+func _apply_terrain_theme() -> void:
+	var theme: Dictionary = _terrain_config.get("theme", {})
+	if theme.is_empty():
+		return
+	# Chão: parâmetros do shader (instance_alpha do fade anti-oclusão intacto).
+	var floor_mesh := get_node_or_null("Floor/MeshInstance3D") as MeshInstance3D
+	if floor_mesh != null:
+		var floor_mat := floor_mesh.get_surface_override_material(0) as ShaderMaterial
+		if floor_mat != null:
+			floor_mat = floor_mat.duplicate() as ShaderMaterial
+			floor_mat.set_shader_parameter("base_color", theme.get("floor_base", Color(0.115, 0.155, 0.225)))
+			floor_mat.set_shader_parameter("grid_color", theme.get("floor_grid", Color(0.22, 0.36, 0.55)))
+			floor_mat.set_shader_parameter("major_grid_color", theme.get("floor_major", Color(0.35, 0.68, 0.95)))
+			floor_mat.set_shader_parameter("moss_color", theme.get("moss", Color(0.09, 0.23, 0.15)))
+			floor_mat.set_shader_parameter("border_color", theme.get("accent", Color(0.95, 0.28, 0.22)))
+			floor_mesh.set_surface_override_material(0, floor_mat)
+	# Céu, ambiente e neblina.
+	var world_env := get_node_or_null("WorldEnvironment") as WorldEnvironment
+	if world_env != null and world_env.environment != null:
+		var env := world_env.environment.duplicate() as Environment
+		if env.sky != null and env.sky.sky_material is ShaderMaterial:
+			var sky_mat := (env.sky.sky_material as ShaderMaterial).duplicate() as ShaderMaterial
+			sky_mat.set_shader_parameter("zenith_color", theme.get("sky_zenith", Color(0.09, 0.16, 0.30)))
+			sky_mat.set_shader_parameter("mid_sky_color", theme.get("sky_mid", Color(0.18, 0.31, 0.52)))
+			sky_mat.set_shader_parameter("horizon_color", theme.get("sky_horizon", Color(0.36, 0.54, 0.78)))
+			sky_mat.set_shader_parameter("ground_color", theme.get("sky_ground", Color(0.07, 0.10, 0.16)))
+			env.sky = env.sky.duplicate() as Sky
+			env.sky.sky_material = sky_mat
+		env.ambient_light_color = theme.get("ambient", env.ambient_light_color)
+		env.fog_enabled = true
+		env.fog_mode = Environment.FOG_MODE_DEPTH
+		env.fog_light_color = theme.get("fog", Color(0.3, 0.4, 0.55))
+		env.fog_depth_begin = 55.0
+		env.fog_depth_end = 150.0
+		world_env.environment = env
+	# Luz principal segue a cor do terreno.
+	var sun := get_node_or_null("DirectionalLight3D") as DirectionalLight3D
+	if sun != null:
+		sun.light_color = theme.get("light", sun.light_color)
 
 
 func _spawn_selected_boss() -> void:

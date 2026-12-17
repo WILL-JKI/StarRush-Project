@@ -1,6 +1,7 @@
 extends Node3D
 
 const BossCatalog := preload("res://bosses/boss_catalog.gd")
+const TerrainCatalog := preload("res://arenas/terrain_catalog.gd")
 
 @onready var player: CharacterBody3D = $Player
 @onready var prompt_label: Label = $HUD/PromptLabel
@@ -11,6 +12,8 @@ const BossCatalog := preload("res://bosses/boss_catalog.gd")
 var _active_portal: Dictionary = {}
 var _dummy_label: Label3D
 var _dummy_total_damage: float = 0.0
+var _terrain_buttons: Dictionary = {}
+var _terrain_status_label: Label
 
 
 func _ready() -> void:
@@ -46,6 +49,144 @@ func _ready() -> void:
 		hp_mult_option.set_item_metadata(idx, entry["mult"])
 	hp_mult_option.select(1)
 
+	_build_terrain_selection()
+	boss_select.item_selected.connect(_on_boss_option_selected)
+	if dev != null and dev.has_signal("terrain_state_changed"):
+		dev.terrain_state_changed.connect(_refresh_terrain_selection)
+	_refresh_terrain_selection()
+
+
+func _build_terrain_selection() -> void:
+	var vbox := boss_config_panel.get_node("VBox") as VBoxContainer
+	var header := vbox.get_node("Header") as Label
+	header.text = "SELECIONAR TERRENO"
+	var boss_label := vbox.get_node("BossLabel") as Label
+	boss_label.text = "Boss (segue o terreno; troca manual = debug):"
+
+	var terrain_label := Label.new()
+	terrain_label.text = "Terreno da run (preparação + boss):"
+	vbox.add_child(terrain_label)
+	vbox.move_child(terrain_label, 1)
+
+	var cards := HBoxContainer.new()
+	cards.name = "TerrainCards"
+	cards.add_theme_constant_override("separation", 8)
+	cards.alignment = BoxContainer.ALIGNMENT_CENTER
+	vbox.add_child(cards)
+	vbox.move_child(cards, 2)
+
+	var group := ButtonGroup.new()
+	for terrain in TerrainCatalog.get_all():
+		var terrain_id := str(terrain.get("id", ""))
+		var btn := Button.new()
+		btn.name = "TerrainCard_" + terrain_id
+		btn.toggle_mode = true
+		btn.button_group = group
+		btn.custom_minimum_size = Vector2(168, 132)
+		btn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		btn.add_theme_font_size_override("font_size", 14)
+		btn.pressed.connect(_on_terrain_card_pressed.bind(terrain_id))
+		cards.add_child(btn)
+		_terrain_buttons[terrain_id] = btn
+
+	_terrain_status_label = Label.new()
+	_terrain_status_label.name = "TerrainStatus"
+	_terrain_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_terrain_status_label.add_theme_font_size_override("font_size", 13)
+	vbox.add_child(_terrain_status_label)
+	vbox.move_child(_terrain_status_label, 3)
+
+
+func _refresh_terrain_selection() -> void:
+	var dev := get_node_or_null("/root/DevMode")
+	var selected_id := TerrainCatalog.DEFAULT_TERRAIN_ID
+	if dev != null:
+		selected_id = str(dev.get("selected_terrain_id"))
+	for terrain in TerrainCatalog.get_all():
+		var terrain_id := str(terrain.get("id", ""))
+		var btn := _terrain_buttons.get(terrain_id) as Button
+		if btn == null:
+			continue
+		var available := bool(terrain.get("available", true))
+		var unlocked := dev != null and bool(dev.call("is_terrain_unlocked", terrain_id))
+		var status := ""
+		if not available:
+			status = "EM BREVE"
+		elif not unlocked:
+			var requires := str(terrain.get("unlock_requires", ""))
+			var requires_name := str(TerrainCatalog.get_terrain(requires).get("display_name", requires))
+			status = "BLOQUEADO\nConclua %s" % requires_name
+		elif terrain_id == selected_id:
+			status = "SELECIONADO"
+		else:
+			status = "Desbloqueado"
+		btn.text = "%s\nPreparação: %s\nBoss: %s\n%s\n%s" % [
+			str(terrain.get("display_name", terrain_id)),
+			TerrainCatalog.format_duration(int(terrain.get("duration_seconds", 0))),
+			str(terrain.get("boss_label", "")),
+			str(terrain.get("difficulty_label", "")),
+			status,
+		]
+		btn.set_pressed_no_signal(terrain_id == selected_id)
+		var accent: Color = terrain.get("theme", {}).get("accent", Color.WHITE)
+		btn.modulate = Color.WHITE if (available and unlocked) else Color(0.55, 0.55, 0.6)
+		btn.add_theme_color_override("font_pressed_color", accent.lightened(0.35))
+	var selected := TerrainCatalog.get_terrain(selected_id)
+	if _terrain_status_label != null:
+		_terrain_status_label.text = "%s — %s" % [
+			str(selected.get("display_name", selected_id)),
+			str(selected.get("description", "")),
+		]
+	_sync_boss_option_to_dev()
+
+
+func _sync_boss_option_to_dev() -> void:
+	var dev := get_node_or_null("/root/DevMode")
+	if dev == null:
+		return
+	var boss_id := str(dev.get("selected_boss_id"))
+	for i in range(boss_select.item_count):
+		if str(boss_select.get_item_metadata(i)) == boss_id:
+			boss_select.select(i)
+			return
+
+
+func _on_terrain_card_pressed(terrain_id: String) -> void:
+	var dev := get_node_or_null("/root/DevMode")
+	var terrain := TerrainCatalog.get_terrain(terrain_id)
+	if dev == null:
+		return
+	if bool(dev.call("select_terrain", terrain_id)):
+		hp_mult_option.select(1)
+		_refresh_terrain_selection()
+		return
+	# Seleção recusada: explica e restaura o cartão do terreno atual.
+	_refresh_terrain_selection()
+	if not bool(terrain.get("available", true)):
+		_terrain_status_label.text = "%s ainda está em breve: o boss deste terreno não existe ainda." % str(terrain.get("display_name", terrain_id))
+	else:
+		var requires := str(terrain.get("unlock_requires", ""))
+		var requires_name := str(TerrainCatalog.get_terrain(requires).get("display_name", requires))
+		_terrain_status_label.text = "%s está bloqueado. Derrote o boss de %s para desbloquear (ou use o Modo Dev F1 para testar)." % [
+			str(terrain.get("display_name", terrain_id)), requires_name,
+		]
+
+
+func _on_boss_option_selected(index: int) -> void:
+	# Troca manual de boss é um override de debug: o terreno (tema, duração)
+	# continua o selecionado, mas a arena instancia o boss escolhido aqui.
+	var dev := get_node_or_null("/root/DevMode")
+	if dev == null:
+		return
+	var boss_id := str(boss_select.get_item_metadata(index))
+	dev.set("selected_boss_id", boss_id)
+	var terrain := TerrainCatalog.get_terrain(str(dev.get("selected_terrain_id")))
+	if boss_id != str(terrain.get("boss_id", "")):
+		_terrain_status_label.text = "Boss manual (debug): %s. O terreno continua %s." % [
+			str(BossCatalog.get_boss(boss_id).get("display_name", boss_id)),
+			str(terrain.get("display_name", "")),
+		]
+
 
 func _unhandled_input(event: InputEvent) -> void:
 	if boss_config_panel.visible:
@@ -61,6 +202,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _activate_portal(portal: Dictionary) -> void:
 	if portal.get("opens_boss_config", false):
+		_refresh_terrain_selection()
 		boss_config_panel.visible = true
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	else:
@@ -78,8 +220,10 @@ func _on_enter_boss_arena_pressed() -> void:
 	var hp_mult := float(hp_mult_option.get_selected_metadata())
 	var dev := get_node_or_null("/root/DevMode")
 	if dev != null:
+		var terrain := TerrainCatalog.get_terrain(str(dev.get("selected_terrain_id")))
 		dev.set("selected_boss_id", boss_id)
-		dev.set("boss_hp_multiplier", hp_mult)
+		# Multiplicador final = dificuldade do terreno x ajuste manual do hub.
+		dev.set("boss_hp_multiplier", float(terrain.get("boss_hp_multiplier", 1.0)) * hp_mult)
 	boss_config_panel.visible = false
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	get_tree().change_scene_to_file("res://arenas/boss_arena.tscn")
@@ -99,7 +243,7 @@ func _build_portals() -> void:
 		{
 			"name": "Portal_BossArena",
 			"pos": Vector3(-12.0, 0.0, -24.0),
-			"title": "PORTA: BOSS ARENA\n[Configurar Boss & Entrar]",
+			"title": "PORTA: TERRENOS\n[Selecionar Terreno & Entrar]",
 			"color": Color(0.95, 0.22, 0.28),
 			"scene": "res://arenas/boss_arena.tscn",
 			"opens_boss_config": true,

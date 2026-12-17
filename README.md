@@ -2,6 +2,8 @@
 
 Protótipo 3D de **Boss Rush** feito em **Godot 4.8**. Você controla a **Tsuba** em arenas de teste e enfrenta bosses a partir de um hub de debug. Os bosses atuais são o **Destroyer Serpent**, uma serpente metálica procedural com vários ataques e uma fase 2 colossal, e **Aurelia & Serena — Irmãs da Dança**, duelistas procedurais com duas barras de vida: Aurelia corpo a corpo e Serena maga à distância, em coreografia sincronizada na fase 2.
 
+O loop pretendido é estilo Vampire Survivors/Megabonk: escolher um **terreno** (Floresta 1, 2, 3...), se preparar derrotando monstros e juntando upgrades, e então enfrentar o boss dono do terreno. A seleção de terrenos já existe; a fase de preparação (monstros/XP/upgrades) ainda está em construção, então por enquanto a arena entra direto no boss.
+
 ## Requisitos
 
 - Godot **4.8** (renderer `Mobile`, física `Jolt Physics`).
@@ -13,14 +15,26 @@ Protótipo 3D de **Boss Rush** feito em **Godot 4.8**. Você controla a **Tsuba*
 1. Abra a pasta do projeto no Godot 4.8 (o arquivo `project.godot` fica na raiz).
 2. Rode o projeto. A cena principal é `res://arenas/debug_hub.tscn`.
 3. No hub, aproxime-se de um portal e pressione **E**.
-   - O portal da **Boss Arena** abre a configuração de boss e multiplicador de HP antes de entrar.
+   - O portal de **Terrenos** abre a seleção de terreno (Floresta 1/2/3) antes de entrar.
    - Os outros portais levam para a planície natural (teste visual) e para a arena inicial.
 
 Fluxo principal de teste:
 
 ```text
-debug_hub -> configurar boss/HP -> boss_arena -> enfrentar o boss -> R para reiniciar
+debug_hub -> selecionar terreno -> boss_arena (tema e boss do terreno) -> R para reiniciar
 ```
+
+## Terrenos
+
+Cada terreno tem duração de preparação, boss próprio e tema visual, e os terrenos desbloqueiam em sequência servindo como nível de dificuldade:
+
+| Terreno | Preparação | Boss | Desbloqueio |
+| --- | --- | --- | --- |
+| Floresta 1 | 5 min | The Destroyer | Liberada |
+| Floresta 2 | 10 min | Aurelia & Serena | Concluir a Floresta 1 |
+| Floresta 3 | 10 min | Em breve (boss futuro) | Concluir a Floresta 2 |
+
+Selecionar um terreno sincroniza o boss e o multiplicador de HP de dificuldade; o ajuste manual de HP do hub multiplica por cima. A troca manual de boss continua disponível como override de debug. Os desbloqueios ainda ficam só em memória (save e loja fora da run vêm depois); para testar a Floresta 2, use **F1** e os botões de desbloquear terrenos.
 
 ## Controles
 
@@ -47,6 +61,7 @@ O autoload `DevMode` (`core/dev_mode.gd`) abre um painel de debug com:
 - ajuste de velocidade, corrida, pulo, velocidade de voo e dano do disparo;
 - cura do jogador;
 - controles do boss atual (forçar fase 2, resetar e derrotar), encontrados pelo grupo `"boss"`;
+- terreno atual/desbloqueados e botões para desbloquear o próximo ou todos os terrenos (teste);
 - teleporte rápido entre hub, Boss Arena, planície natural e arena inicial.
 
 ## Estrutura do projeto
@@ -57,8 +72,9 @@ A organização é por entidade/funcionalidade. Evite criar pastas genéricas co
 res://
 ├── addons/                     # Plugins do editor (não mover)
 ├── arenas/                     # Hub de debug, Boss Arena e cenários de teste
-│   ├── debug_hub.tscn/.gd      # Cena principal, portais e seleção de boss
-│   ├── boss_arena.tscn/.gd     # Arena de combate; instancia o boss do catálogo
+│   ├── terrain_catalog.gd      # Catálogo de terrenos (duração, boss, unlock, tema)
+│   ├── debug_hub.tscn/.gd      # Cena principal, portais e seleção de terreno/boss
+│   ├── boss_arena.tscn/.gd     # Arena de combate; aplica tema e instancia o boss do terreno
 │   ├── arena.tscn              # Arena simples inicial
 │   ├── natural_plains.tscn/.gd # Cenário natural de teste visual
 │   └── shaders/
