@@ -30,6 +30,9 @@ const PlayerVisual := preload("res://characters/shared/player_visual.gd")
 @export var dash_duration: float = 0.16
 @export var dash_cooldown: float = 0.6
 
+## Multiplicador temporário do hazard do terreno (item 12). A arena escreve
+## 1.0 fora das zonas; dash continua livre para escapar de telegraphs.
+var environment_speed_multiplier: float = 1.0
 var gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity")
 var fly_mode: bool = false
 var fly_speed: float = 22.0
@@ -340,7 +343,7 @@ func _physics_process(delta: float) -> void:
 		velocity.x = _dash_direction.x * dash_speed
 		velocity.z = _dash_direction.z * dash_speed
 	elif _wall_jump_lock_timer <= 0.0:
-		var top_speed := sprint_speed if _is_sprinting else move_speed
+		var top_speed := (sprint_speed if _is_sprinting else move_speed) * clampf(environment_speed_multiplier, 0.35, 1.6)
 		var accel := acceleration if on_floor else air_acceleration
 		var target_velocity := direction * top_speed
 		velocity.x = move_toward(velocity.x, target_velocity.x, accel * delta)
@@ -388,7 +391,7 @@ func _perform_double_jump(move_dir: Vector3) -> void:
 	velocity.y = double_jump_velocity
 	player_visual.emit_footstep_puff()
 	if move_dir.length_squared() > 0.01:
-		var air_speed := sprint_speed if Input.is_action_pressed("dash") else move_speed
+		var air_speed := (sprint_speed if Input.is_action_pressed("dash") else move_speed) * clampf(environment_speed_multiplier, 0.35, 1.6)
 		velocity.x = move_dir.x * air_speed
 		velocity.z = move_dir.z * air_speed
 		player_visual.set_facing(atan2(move_dir.x, move_dir.z))

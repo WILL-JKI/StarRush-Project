@@ -4,6 +4,9 @@ extends Node
 @export var attack_damage: float = 35.0
 @export var projectile_speed: float = 48.0
 
+## Bônus temporário de zona do terreno (ex.: Círculos do Compasso).
+var environment_damage_multiplier: float = 1.0
+var environment_cooldown_multiplier: float = 1.0
 var _attack_timer: float = 0.0
 
 
@@ -19,7 +22,7 @@ func try_fire(body: CharacterBody3D, camera: Camera3D, visual_root: Node3D) -> b
 	if not can_fire():
 		return false
 
-	_attack_timer = attack_cooldown
+	_attack_timer = attack_cooldown * clampf(environment_cooldown_multiplier, 0.45, 1.6)
 	var cam_origin := camera.global_position
 	var cam_dir := -camera.global_transform.basis.z
 	var aim_target := cam_origin + cam_dir * 65.0
@@ -35,7 +38,7 @@ func try_fire(body: CharacterBody3D, camera: Camera3D, visual_root: Node3D) -> b
 	var spawn_pos := body.global_position + Vector3(0.0, 1.25, 0.0)
 	var bolt := PlayerBolt.new()
 	body.get_parent().add_child(bolt)
-	bolt.setup(spawn_pos, aim_target, attack_damage, projectile_speed)
+	bolt.setup(spawn_pos, aim_target, attack_damage * clampf(environment_damage_multiplier, 0.35, 2.0), projectile_speed)
 
 	var audio := get_node_or_null("/root/AudioManager")
 	if audio != null:

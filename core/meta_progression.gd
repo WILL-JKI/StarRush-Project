@@ -14,7 +14,7 @@ extends Node
 ##   "completed_terrain_ids": [String], "unlocked_terrain_ids": [String],
 ##   "purchases": [item_id], "selected_character_id": String,
 ##   "expert_enabled": bool, "boss_swap": {terrain_id: boss_id},
-##   "stats": {"runs","victories","defeats","kills","coins_earned"},
+##   "stats": {"runs","victories","defeats","kills","coins_earned","objectives_completed"},
 ##   "credited_run_ids": [String]  # idempotência da recompensa (últimos 50)
 ## }
 ##
@@ -42,7 +42,7 @@ var purchases: Array[String] = []
 var selected_character_id: String = ShopCatalogScript.DEFAULT_CHARACTER_ID
 var expert_enabled: bool = false
 var boss_swap: Dictionary = {}
-var stats: Dictionary = {"runs": 0, "victories": 0, "defeats": 0, "kills": 0, "coins_earned": 0}
+var stats: Dictionary = {"runs": 0, "victories": 0, "defeats": 0, "kills": 0, "coins_earned": 0, "objectives_completed": 0}
 var credited_run_ids: Array[String] = []
 ## Verdadeiro se o último load precisou recuperar de backup/corrupção.
 var recovered_from_corruption: bool = false
@@ -70,7 +70,7 @@ func default_data() -> Dictionary:
 		"selected_character_id": ShopCatalogScript.DEFAULT_CHARACTER_ID,
 		"expert_enabled": false,
 		"boss_swap": {},
-		"stats": {"runs": 0, "victories": 0, "defeats": 0, "kills": 0, "coins_earned": 0},
+		"stats": {"runs": 0, "victories": 0, "defeats": 0, "kills": 0, "coins_earned": 0, "objectives_completed": 0},
 		"credited_run_ids": [],
 	}
 
@@ -106,7 +106,7 @@ func _apply_data(data: Dictionary) -> void:
 	expert_enabled = bool(merged.get("expert_enabled", false)) and has_purchase("option_expert_mode")
 	boss_swap = (merged.get("boss_swap", {}) as Dictionary).duplicate(true) if merged.get("boss_swap", {}) is Dictionary else {}
 	var raw_stats: Dictionary = merged.get("stats", {}) if merged.get("stats", {}) is Dictionary else {}
-	stats = {"runs": 0, "victories": 0, "defeats": 0, "kills": 0, "coins_earned": 0}
+	stats = {"runs": 0, "victories": 0, "defeats": 0, "kills": 0, "coins_earned": 0, "objectives_completed": 0}
 	for key in stats:
 		stats[key] = maxi(0, int(raw_stats.get(key, 0)))
 	credited_run_ids = _string_array(merged.get("credited_run_ids", []))
@@ -368,6 +368,7 @@ func record_run_result(result: Dictionary) -> Dictionary:
 		stats["defeats"] = int(stats.get("defeats", 0)) + 1
 	stats["kills"] = int(stats.get("kills", 0)) + maxi(0, int(result.get("kills", 0)))
 	stats["coins_earned"] = int(stats.get("coins_earned", 0)) + total_coins
+	stats["objectives_completed"] = int(stats.get("objectives_completed", 0)) + maxi(0, int(result.get("objectives_completed", 0)))
 	if bool(result.get("victory", false)) and bool(result.get("legitimate", false)):
 		outcome["newly_unlocked_terrain_id"] = persist_terrain_completion(
 			str(result.get("terrain_id", ""))
