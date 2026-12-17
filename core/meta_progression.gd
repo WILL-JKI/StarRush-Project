@@ -244,6 +244,10 @@ func boss_swap_unlocked() -> bool:
 	return has_purchase("option_boss_swap")
 
 
+func strategy_table_unlocked() -> bool:
+	return has_purchase("option_strategy_table")
+
+
 func set_expert_enabled(enabled: bool) -> bool:
 	if enabled and not expert_unlocked():
 		return false

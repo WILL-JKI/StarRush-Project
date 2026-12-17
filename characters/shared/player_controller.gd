@@ -225,6 +225,10 @@ func is_rooted() -> bool:
 	return _root_timer > 0.0
 
 
+func is_dashing() -> bool:
+	return _dash_timer > 0.0
+
+
 func root_escape_progress() -> int:
 	return _root_escape_progress
 

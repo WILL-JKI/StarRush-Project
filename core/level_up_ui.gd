@@ -6,6 +6,8 @@ class_name LevelUpUI
 
 signal choice_selected(upgrade_id: String)
 signal restart_requested
+signal reroll_requested
+signal ban_requested(upgrade_id: String)
 
 var _root: Control
 var _title: Label
@@ -13,6 +15,10 @@ var _subtitle: Label
 var _cards_box: HBoxContainer
 var _offers: Array[Dictionary] = []
 var _stacks: Dictionary = {}
+var _rerolls_left: int = 0
+var _bans_left: int = 0
+var _footer_label: Label
+var _reroll_button: Button
 var is_open: bool = false
 
 
@@ -24,17 +30,38 @@ func _ready() -> void:
 	_root.visible = false
 
 
-func open_offers(offers: Array[Dictionary], stacks: Dictionary, level: int, pending_after: int) -> void:
+func open_offers(
+	offers: Array[Dictionary],
+	stacks: Dictionary,
+	level: int,
+	pending_after: int,
+	rerolls_left: int = 0,
+	bans_left: int = 0
+) -> void:
 	_offers = offers.duplicate(true)
 	_stacks = stacks.duplicate(true)
+	_rerolls_left = rerolls_left
+	_bans_left = bans_left
 	is_open = true
 	_title.text = "NÍVEL %d!" % level
 	_subtitle.text = "Escolha uma melhoria  •  teclas 1, 2 ou 3%s" % (
 		"  •  +%d escolha(s) na fila" % pending_after if pending_after > 0 else ""
 	)
 	_rebuild_cards()
+	_refresh_strategy_footer()
 	_root.visible = true
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+
+## Reroll/banimento trocam cartas sem fechar a escolha nem consumir outro nível.
+func refresh_offers(offers: Array[Dictionary], rerolls_left: int, bans_left: int) -> void:
+	if not is_open:
+		return
+	_offers = offers.duplicate(true)
+	_rerolls_left = rerolls_left
+	_bans_left = bans_left
+	_rebuild_cards()
+	_refresh_strategy_footer()
 
 
 func close() -> void:
@@ -45,6 +72,28 @@ func close() -> void:
 
 func current_offers() -> Array[Dictionary]:
 	return _offers.duplicate(true)
+
+
+func rerolls_left() -> int:
+	return _rerolls_left
+
+
+func bans_left() -> int:
+	return _bans_left
+
+
+func request_reroll() -> bool:
+	if not is_open or _rerolls_left <= 0:
+		return false
+	reroll_requested.emit()
+	return true
+
+
+func request_ban(index: int) -> bool:
+	if not is_open or _bans_left <= 0 or index < 0 or index >= _offers.size():
+		return false
+	ban_requested.emit(str(_offers[index].get("id", "")))
+	return true
 
 
 func choose_index(index: int) -> bool:
@@ -61,16 +110,24 @@ func _unhandled_input(event: InputEvent) -> void:
 	if not is_open:
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
+		if event.keycode == KEY_Q:
+			if request_reroll():
+				get_viewport().set_input_as_handled()
+			return
+		var index := -1
 		match event.keycode:
 			KEY_1, KEY_KP_1:
-				choose_index(0)
-				get_viewport().set_input_as_handled()
+				index = 0
 			KEY_2, KEY_KP_2:
-				choose_index(1)
-				get_viewport().set_input_as_handled()
+				index = 1
 			KEY_3, KEY_KP_3:
-				choose_index(2)
-				get_viewport().set_input_as_handled()
+				index = 2
+		if index >= 0:
+			if event.shift_pressed:
+				request_ban(index)
+			else:
+				choose_index(index)
+			get_viewport().set_input_as_handled()
 	if event.is_action_pressed("restart_encounter"):
 		restart_requested.emit()
 		get_viewport().set_input_as_handled()
@@ -114,6 +171,35 @@ func _build_ui() -> void:
 	_cards_box.add_theme_constant_override("separation", 16)
 	vbox.add_child(_cards_box)
 
+	_footer_label = Label.new()
+	_footer_label.name = "StrategyFooter"
+	_footer_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_footer_label.add_theme_font_size_override("font_size", 14)
+	_footer_label.add_theme_color_override("font_color", Color(0.82, 0.92, 1.0))
+	vbox.add_child(_footer_label)
+
+	_reroll_button = Button.new()
+	_reroll_button.name = "RerollButton"
+	_reroll_button.custom_minimum_size = Vector2(300, 38)
+	_reroll_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_reroll_button.pressed.connect(request_reroll)
+	vbox.add_child(_reroll_button)
+
+
+func _refresh_strategy_footer() -> void:
+	if _footer_label == null or _reroll_button == null:
+		return
+	if _rerolls_left <= 0 and _bans_left <= 0:
+		_footer_label.text = "Mesa de Estratégia: sem rerolls/banimentos nesta run."
+		_reroll_button.visible = false
+		return
+	_footer_label.text = "Mesa de Estratégia: %d reroll(s) [Q]  •  %d banimento(s) [Shift+1/2/3 ou botão da carta]" % [
+		_rerolls_left, _bans_left,
+	]
+	_reroll_button.visible = _rerolls_left > 0
+	_reroll_button.text = "Reroll das cartas [Q] (%d restante(s))" % _rerolls_left
+	_reroll_button.disabled = _rerolls_left <= 0
+
 
 func _rebuild_cards() -> void:
 	for child in _cards_box.get_children():
@@ -121,7 +207,7 @@ func _rebuild_cards() -> void:
 	for i in range(_offers.size()):
 		var offer := _offers[i]
 		var button := Button.new()
-		button.custom_minimum_size = Vector2(250, 285)
+		button.custom_minimum_size = Vector2(258, 392)
 		button.focus_mode = Control.FOCUS_ALL
 		button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 		var rarity := str(offer.get("rarity", "comum"))
@@ -144,7 +230,7 @@ func _rebuild_cards() -> void:
 		button.add_child(margin)
 
 		var card_vbox := VBoxContainer.new()
-		card_vbox.add_theme_constant_override("separation", 9)
+		card_vbox.add_theme_constant_override("separation", 7)
 		card_vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		margin.add_child(card_vbox)
 
@@ -159,20 +245,23 @@ func _rebuild_cards() -> void:
 		name_label.text = str(offer.get("name", "Upgrade"))
 		name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		name_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		name_label.add_theme_font_size_override("font_size", 23)
+		name_label.add_theme_font_size_override("font_size", 21)
 		name_label.add_theme_color_override("font_color", Color.WHITE)
 		card_vbox.add_child(name_label)
 
 		var meta_label := Label.new()
 		var current := int(_stacks.get(str(offer.get("id", "")), 0))
 		var max_stacks := int(offer.get("max_stacks", 1))
-		meta_label.text = "%s • %s\nNível atual: %d/%s" % [
+		var requirement := str(offer.get("requirement_text", ""))
+		meta_label.text = "%s • %s\nNível atual: %d/%s%s" % [
 			rarity.capitalize(),
 			str(offer.get("category", "status")).capitalize(),
 			current,
 			"∞" if max_stacks >= 999 else str(max_stacks),
+			"\n" + requirement if not requirement.is_empty() else "",
 		]
 		meta_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		meta_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		meta_label.add_theme_font_size_override("font_size", 13)
 		meta_label.add_theme_color_override("font_color", color.lightened(0.2))
 		card_vbox.add_child(meta_label)
@@ -183,9 +272,46 @@ func _rebuild_cards() -> void:
 		desc_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		desc_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		desc_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		desc_label.add_theme_font_size_override("font_size", 16)
+		desc_label.add_theme_font_size_override("font_size", 15)
 		desc_label.add_theme_color_override("font_color", Color(0.90, 0.95, 1.0))
 		card_vbox.add_child(desc_label)
+
+		var tags: Array = offer.get("tags", [])
+		var tag_texts: Array[String] = []
+		for tag in tags:
+			tag_texts.append("#" + str(tag))
+		var tags_label := Label.new()
+		tags_label.text = " ".join(tag_texts)
+		tags_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		tags_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		tags_label.add_theme_font_size_override("font_size", 12)
+		tags_label.add_theme_color_override("font_color", Color(0.62, 0.86, 1.0))
+		card_vbox.add_child(tags_label)
+
+		var hint := str(offer.get("synergy_hint", ""))
+		if not hint.is_empty():
+			var hint_label := Label.new()
+			hint_label.text = "★ " + hint
+			hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			hint_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			hint_label.add_theme_font_size_override("font_size", 13)
+			hint_label.add_theme_color_override("font_color", Color(1.0, 0.84, 0.35))
+			card_vbox.add_child(hint_label)
+
+		for label_node in card_vbox.get_children():
+			if label_node is Label:
+				(label_node as Label).custom_minimum_size.x = 0.0
+				(label_node as Label).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				(label_node as Label).clip_text = false
+		if _bans_left > 0:
+			var ban_button := Button.new()
+			ban_button.name = "BanButton_%d" % i
+			ban_button.text = "Banir carta [Shift+%d]" % (i + 1)
+			ban_button.custom_minimum_size = Vector2(0, 34)
+			ban_button.mouse_filter = Control.MOUSE_FILTER_STOP
+			var ban_index := i
+			ban_button.pressed.connect(func(): request_ban(ban_index))
+			card_vbox.add_child(ban_button)
 		if i == 0:
 			button.call_deferred("grab_focus")
 
