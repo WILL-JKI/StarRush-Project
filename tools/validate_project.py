@@ -40,6 +40,8 @@ REQUIRED_FILES = (
     "CONTRIBUTING.md",
     ".github/workflows/validate.yml",
     ".github/workflows/export.yml",
+    "core/localization.gd",
+    "core/localization_catalog.gd",
 )
 
 
@@ -115,6 +117,21 @@ def validate_structure() -> list[str]:
     require("workflow_dispatch:" in export_workflow, "export.yml: disparo manual ausente", errors)
     require("actions/upload-artifact@v4" in export_workflow, "export.yml: upload de artefatos ausente", errors)
     require("export_templates" in export_workflow, "export.yml: templates não instalados", errors)
+
+    require(
+        'Localization="*res://core/localization.gd"' in project,
+        "project.godot: autoload Localization ausente",
+        errors,
+    )
+    settings = read_text("core/game_settings.gd")
+    require('"language_mode": "auto"' in settings, "game_settings.gd: language_mode padrão ausente", errors)
+    localization_catalog = read_text("core/localization_catalog.gd")
+    keyed = re.findall(r'"([a-z][a-z0-9_.]+)": \{"pt":', localization_catalog)
+    require(len(keyed) >= 5, "localization_catalog.gd: poucas chaves estáveis", errors)
+    for key in keyed:
+        pattern = rf'"{re.escape(key)}": \{{"pt": "(?:[^"\\]|\\.)*", "en": "(?:[^"\\]|\\.)*"\}}'
+        require(re.search(pattern, localization_catalog) is not None, f"localization_catalog.gd: chave sem pt/en: {key}", errors)
+    require("const SOURCE_EN" in localization_catalog, "localization_catalog.gd: SOURCE_EN ausente", errors)
 
     hub = read_text("arenas/debug_hub.gd")
     require(

@@ -9,7 +9,7 @@ extends Node
 
 signal settings_changed(key: String)
 
-const SETTINGS_VERSION := 2
+const SETTINGS_VERSION := 3
 const DEFAULT_SETTINGS_PATH := "user://starrush_settings.json"
 const RESOLUTIONS := [
 	Vector2i(1280, 720),
@@ -61,6 +61,9 @@ func default_values() -> Dictionary:
 		"fullscreen": false,
 		"resolution_index": 0,
 		"vsync": true,
+		# Idioma da interface (etapa 20): auto/pt/en. Fica nas configurações,
+		# nunca no save de progresso.
+		"language_mode": "auto",
 		# Tutorial.
 		"tutorial_seen": false,
 		"tutorial_step": 0,
@@ -178,6 +181,9 @@ func _sanitize(key: String, value: Variant) -> Variant:
 			return clampf(float(value), 0.0, 1.0)
 		"input_bindings":
 			return _sanitize_bindings(value)
+		"language_mode":
+			var mode := str(value).to_lower()
+			return mode if mode in ["auto", "pt", "en"] else "auto"
 		"hud_scale":
 			return clampf(float(value), 0.85, 1.25)
 		"particle_quality":
