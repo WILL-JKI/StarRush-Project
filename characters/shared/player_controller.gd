@@ -470,6 +470,28 @@ func _on_health_healed(_amount: float) -> void:
 
 
 func _build_root_feedback() -> void:
+	# Anel de chão permanente (item 18): localiza o jogador no meio da
+	# horda. Ciano/branco fino, distinto do anel rosa de prisão (root).
+	var ground_ring := MeshInstance3D.new()
+	ground_ring.name = "PlayerGroundRing"
+	var ground_torus := TorusMesh.new()
+	ground_torus.inner_radius = 0.52
+	ground_torus.outer_radius = 0.64
+	ground_torus.rings = 36
+	ground_torus.ring_segments = 6
+	ground_ring.mesh = ground_torus
+	var ground_mat := StandardMaterial3D.new()
+	ground_mat.albedo_color = Color(0.55, 0.95, 1.0, 0.55)
+	ground_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	ground_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	ground_mat.emission_enabled = true
+	ground_mat.emission = Color(0.35, 0.85, 1.0)
+	ground_mat.emission_energy_multiplier = 1.2
+	ground_ring.material_override = ground_mat
+	ground_ring.position = Vector3(0.0, 0.07, 0.0)
+	ground_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(ground_ring)
+
 	_root_ring = MeshInstance3D.new()
 	_root_ring.name = "RootRuneRing"
 	var torus := TorusMesh.new()

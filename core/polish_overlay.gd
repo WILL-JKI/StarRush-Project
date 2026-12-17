@@ -61,6 +61,7 @@ var _achievement_signal_connected: bool = false
 func _ready() -> void:
 	layer = 90
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	_apply_global_theme()
 	_build_ui()
 	_build_tutorial()
 	var settings := _settings()
@@ -680,6 +681,49 @@ func _update_damage_numbers(delta: float) -> void:
 			label.visible = false
 
 
+## Tema global de UI (item 18): botões com fundo/borda coesos e foco de
+## gamepad/teclado bem visível (borda ciano grossa) em todas as telas.
+## Overrides locais (cartas, abas) continuam valendo por cima.
+func _apply_global_theme() -> void:
+	var theme := Theme.new()
+	theme.set_default_font_size(15)
+	var normal := StyleBoxFlat.new()
+	normal.bg_color = Color(0.10, 0.13, 0.20, 0.95)
+	normal.border_color = Color(0.35, 0.50, 0.70, 0.55)
+	normal.set_border_width_all(1)
+	normal.set_corner_radius_all(6)
+	normal.set_content_margin_all(8.0)
+	normal.content_margin_top = 4.0
+	normal.content_margin_bottom = 4.0
+	var hover := normal.duplicate() as StyleBoxFlat
+	hover.bg_color = Color(0.16, 0.22, 0.34, 0.98)
+	hover.border_color = Color(0.55, 0.85, 1.0, 0.9)
+	var pressed := normal.duplicate() as StyleBoxFlat
+	pressed.bg_color = Color(0.10, 0.30, 0.42, 0.98)
+	pressed.border_color = Color(0.55, 0.95, 1.0, 1.0)
+	var focus := StyleBoxFlat.new()
+	focus.bg_color = Color(0, 0, 0, 0)
+	focus.border_color = Color(0.55, 0.95, 1.0, 1.0)
+	focus.set_border_width_all(3)
+	focus.set_corner_radius_all(6)
+	focus.set_content_margin_all(8.0)
+	focus.content_margin_top = 4.0
+	focus.content_margin_bottom = 4.0
+	var disabled := normal.duplicate() as StyleBoxFlat
+	disabled.bg_color = Color(0.07, 0.08, 0.11, 0.85)
+	disabled.border_color = Color(0.30, 0.34, 0.42, 0.4)
+	theme.set_stylebox("normal", "Button", normal)
+	theme.set_stylebox("hover", "Button", hover)
+	theme.set_stylebox("pressed", "Button", pressed)
+	theme.set_stylebox("focus", "Button", focus)
+	theme.set_stylebox("disabled", "Button", disabled)
+	theme.set_color("font_color", "Button", Color(0.92, 0.96, 1.0))
+	theme.set_color("font_hover_color", "Button", Color.WHITE)
+	theme.set_color("font_disabled_color", "Button", Color(0.55, 0.60, 0.68))
+	theme.set_color("font_color", "Label", Color(0.92, 0.96, 1.0))
+	get_tree().root.theme = theme
+
+
 # ------------------------------------------------- acessibilidade aplicada
 
 func _apply_hud_scale() -> void:
@@ -730,6 +774,9 @@ func _apply_high_contrast() -> void:
 	for node in scene.find_children("*", "MeshInstance3D", true, false):
 		var mesh_inst := node as MeshInstance3D
 		var lower_name := mesh_inst.name.to_lower()
+		# Marcadores amigos (ex.: meteoro do jogador) nunca viram "perigo".
+		if "friendly" in lower_name:
+			continue
 		var is_telegraph := "telegraph" in lower_name or "warning" in lower_name \
 			or "danger" in lower_name or "safe" in lower_name \
 			or "spawnring" in lower_name or "rootrunering" in lower_name

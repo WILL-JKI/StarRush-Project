@@ -329,7 +329,8 @@ func _enter_phase_two() -> void:
 	_hops_remaining = 0
 	global_position.y = 0.0
 	_telegraph.hide_landing()
-	_visual.set_base_scale(0.84)
+	_visual.set_base_scale(0.92)
+	_visual.set_phase_two()
 	_set_state(State.PHASE_TRANSITION, 1.15, "A Coroa Treme")
 	phase_changed.emit(2)
 
@@ -395,7 +396,7 @@ func _update_wave(delta: float) -> void:
 		_wave_time = -1.0
 		_telegraph.hide_landing()
 		return
-	_telegraph.show_wave(_wave_center, lerpf(1.2, _wave_radius, t), Color(0.55, 1.0, 0.45))
+	_telegraph.show_wave(_wave_center, lerpf(1.2, _wave_radius, t), Color(1.0, 0.42, 0.16))
 
 
 func _find_player() -> void:

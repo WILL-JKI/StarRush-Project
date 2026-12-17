@@ -638,6 +638,24 @@ func _build_nova_visual() -> void:
 	_nova_visual.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_nova_visual.visible = false
 	add_child(_nova_visual)
+	var nova_inner := MeshInstance3D.new()
+	nova_inner.name = "NovaInnerRing"
+	var inner_torus := TorusMesh.new()
+	inner_torus.inner_radius = 0.80
+	inner_torus.outer_radius = 0.86
+	inner_torus.rings = 48
+	inner_torus.ring_segments = 6
+	nova_inner.mesh = inner_torus
+	var inner_mat := StandardMaterial3D.new()
+	inner_mat.albedo_color = Color(0.85, 0.98, 1.0, 0.9)
+	inner_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	inner_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	inner_mat.emission_enabled = true
+	inner_mat.emission = Color(0.55, 0.92, 1.0)
+	inner_mat.emission_energy_multiplier = 2.0
+	nova_inner.material_override = inner_mat
+	nova_inner.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_nova_visual.add_child(nova_inner)
 
 
 func _tick_nova(delta: float) -> void:
@@ -723,6 +741,21 @@ func _launch_missile() -> bool:
 	visual.material_override = mat
 	visual.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	area.add_child(visual)
+	# Aletas ciano = míssil amigo (não agulha hostil âmbar).
+	for side in [-1.0, 1.0]:
+		var fin := MeshInstance3D.new()
+		var fin_mesh := BoxMesh.new()
+		fin_mesh.size = Vector3(0.34, 0.05, 0.30)
+		fin.mesh = fin_mesh
+		var fin_mat := StandardMaterial3D.new()
+		fin_mat.albedo_color = Color(0.45, 0.95, 1.0)
+		fin_mat.emission_enabled = true
+		fin_mat.emission = Color(0.25, 0.85, 1.0)
+		fin_mat.emission_energy_multiplier = 2.2
+		fin.material_override = fin_mat
+		fin.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		fin.position = Vector3(side * 0.26, 0.0, 0.30)
+		area.add_child(fin)
 	add_child(area)
 	area.global_position = _player.global_position + Vector3(0.0, 1.65, 0.0)
 	var missile := {
@@ -850,7 +883,8 @@ func _fire_chain_lightning() -> int:
 		hit_refs[key] = true
 		var hit_pos := current.global_position
 		hit_pos.y = maxf(hit_pos.y, 0.9)
-		_spawn_chain_visual(from_pos, hit_pos)
+		var chain_color := Color(1.0, 0.85, 0.35, 0.95) if stack_count("evolution_chain_lightning") > 0 else Color(0.65, 0.9, 1.0, 0.9)
+		_spawn_chain_visual(from_pos, hit_pos, chain_color)
 		var falloff := 1.0 if stack_count("evolution_chain_lightning") > 0 else pow(0.85, float(hits))
 		_apply_ability_damage(target, base_damage * falloff, hit_pos, data["segment"])
 		hits += 1
@@ -882,7 +916,7 @@ func _spawn_chain_visual(from_pos: Vector3, to_pos: Vector3, color: Color = Colo
 	var visual := MeshInstance3D.new()
 	visual.name = "ChainLightningVisual"
 	var box := BoxMesh.new()
-	box.size = Vector3(0.07, 0.07, length)
+	box.size = Vector3(0.10, 0.10, length)
 	visual.mesh = box
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = color
@@ -955,7 +989,7 @@ func _launch_meteor_rain() -> int:
 
 func _spawn_meteor(center: Vector3) -> void:
 	var ring := MeshInstance3D.new()
-	ring.name = "MeteorTelegraph"
+	ring.name = "MeteorMarkerFriendly" # amigo: fora do alto contraste de perigo
 	var torus := TorusMesh.new()
 	torus.inner_radius = 3.7
 	torus.outer_radius = 4.0
@@ -972,6 +1006,24 @@ func _spawn_meteor(center: Vector3) -> void:
 	ring.material_override = ring_mat
 	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(ring)
+	var meteor_inner := MeshInstance3D.new()
+	meteor_inner.name = "MeteorInnerRing"
+	var meteor_torus := TorusMesh.new()
+	meteor_torus.inner_radius = 3.30
+	meteor_torus.outer_radius = 3.48
+	meteor_torus.rings = 40
+	meteor_torus.ring_segments = 6
+	meteor_inner.mesh = meteor_torus
+	var meteor_inner_mat := StandardMaterial3D.new()
+	meteor_inner_mat.albedo_color = Color(0.55, 0.95, 1.0, 0.9)
+	meteor_inner_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	meteor_inner_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	meteor_inner_mat.emission_enabled = true
+	meteor_inner_mat.emission = Color(0.35, 0.88, 1.0)
+	meteor_inner_mat.emission_energy_multiplier = 2.0
+	meteor_inner.material_override = meteor_inner_mat
+	meteor_inner.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	ring.add_child(meteor_inner)
 	ring.global_position = center + Vector3(0.0, 0.15, 0.0)
 
 	var rock := MeshInstance3D.new()
@@ -1159,7 +1211,7 @@ func _spawn_frost_zone() -> bool:
 	var radius := _frost_radius()
 	var visual := _make_disc_visual(
 		radius,
-		Color(0.45, 0.9, 1.0, 0.34 if not evolved else 0.48),
+		Color(0.45, 0.9, 1.0, 0.42 if not evolved else 0.54),
 		"FrostFieldZone"
 	)
 	visual.global_position = center + Vector3(0.0, 0.10, 0.0)
@@ -1361,7 +1413,7 @@ func _spawn_thorn_patch(center: Vector3) -> bool:
 		var old_node: Node = oldest.get("node")
 		if is_instance_valid(old_node):
 			old_node.queue_free()
-	var visual := _make_disc_visual(1.35, Color(0.35, 0.95, 0.35, 0.30), "DashThornPatch")
+	var visual := _make_disc_visual(1.35, Color(0.35, 0.95, 0.35, 0.40), "DashThornPatch")
 	visual.global_position = center + Vector3(0.0, 0.09, 0.0)
 	for i in range(5):
 		var spike := MeshInstance3D.new()

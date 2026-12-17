@@ -15,6 +15,9 @@ var _flash_shell: MeshInstance3D
 var _hurtbox: Area3D
 var _hurt_shape: CollisionShape3D
 var _flash_timer: float = 0.0
+var _gel_mat: StandardMaterial3D
+var _core_mat: StandardMaterial3D
+var _gem_mat: StandardMaterial3D
 var _time: float = 0.0
 var _squash: float = 1.0
 var _target_squash: float = 1.0
@@ -38,6 +41,21 @@ func set_active(active: bool) -> void:
 
 func set_base_scale(value: float) -> void:
 	_base_scale = value
+
+
+## Fase final legível (item 18): gel/núcleo/gema mais quentes e coroa
+## inclinada — não é só "menor". Reset restaura os valores originais.
+func set_phase_two() -> void:
+	if _gel_mat != null:
+		_gel_mat.emission = Color(0.35, 0.85, 0.10)
+		_gel_mat.emission_energy_multiplier = 0.70
+	if _core_mat != null:
+		_core_mat.emission = Color(1.0, 0.72, 0.15)
+		_core_mat.emission_energy_multiplier = 2.6
+	if _gem_mat != null:
+		_gem_mat.emission_energy_multiplier = 2.6
+	if _crown != null:
+		_crown.rotation.z = -0.28
 
 
 func set_squash(value: float) -> void:
@@ -69,6 +87,14 @@ func reset_visual() -> void:
 	_squash = 1.0
 	_target_squash = 1.0
 	_flash_timer = 0.0
+	if _gel_mat != null:
+		_gel_mat.emission = Color(0.04, 0.58, 0.20)
+		_gel_mat.emission_energy_multiplier = 0.30
+	if _core_mat != null:
+		_core_mat.emission = Color(0.45, 0.95, 0.20)
+		_core_mat.emission_energy_multiplier = 1.5
+	if _gem_mat != null:
+		_gem_mat.emission_energy_multiplier = 1.4
 	if _flash_shell != null:
 		_flash_shell.visible = false
 	set_defeated(false)
@@ -128,6 +154,7 @@ func _build_visual() -> void:
 	add_child(_body_root)
 
 	var gel := StandardMaterial3D.new()
+	_gel_mat = gel
 	gel.albedo_color = Color(0.02, 0.62, 0.22, 0.94)
 	gel.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	gel.roughness = 0.16
@@ -144,7 +171,9 @@ func _build_visual() -> void:
 	var dark := _mat(Color(0.03, 0.07, 0.05), 0.28)
 	var cheek := _mat(Color(1.0, 0.48, 0.58, 0.72), 0.4, Color(0.9, 0.25, 0.38), 0.25)
 	var core_mat := _mat(Color(0.72, 1.0, 0.42), 0.2, Color(0.45, 0.95, 0.20), 1.5)
+	_core_mat = core_mat
 	var gem := _mat(Color(0.95, 0.18, 0.32), 0.18, Color(0.95, 0.08, 0.24), 1.4)
+	_gem_mat = gem
 
 	# Corpo principal e base achatada, como uma geleia pousada no chão.
 	_add_sphere(gel, Vector3(0, 2.35, 0), Vector3(3.45, 2.55, 3.45))

@@ -16,8 +16,8 @@ var _time: float = 0.0
 
 func _ready() -> void:
 	top_level = true
-	_circle_mat = _make_mat(Color(1.0, 0.45, 0.25, 0.34))
-	_ring_mat = _make_mat(Color(1.0, 0.72, 0.30, 0.78))
+	_circle_mat = _make_mat(Color(1.0, 0.45, 0.25, 0.44))
+	_ring_mat = _make_mat(Color(1.0, 0.72, 0.30, 0.90))
 	_shadow_mat = _make_mat(Color(0.02, 0.08, 0.04, 0.42))
 
 	_circle = _make_disc(_circle_mat, 0.065)
@@ -32,14 +32,17 @@ func _ready() -> void:
 	_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_ring)
 	_shadow = _make_disc(_shadow_mat, 0.055)
+	_circle.name = "TelegraphCircle"
+	_ring.name = "TelegraphRing"
+	_shadow.name = "ShadowDisc"
 	hide_all()
 
 
 func _process(delta: float) -> void:
 	_time += delta
 	var pulse := 0.80 + 0.20 * sin(_time * 10.0)
-	_circle_mat.albedo_color.a = 0.34 * pulse
-	_ring_mat.albedo_color.a = 0.78 * pulse
+	_circle_mat.albedo_color.a = 0.44 * pulse
+	_ring_mat.albedo_color.a = 0.90 * pulse
 
 
 func show_landing(center: Vector3, radius: float, color: Color) -> void:
@@ -49,8 +52,8 @@ func show_landing(center: Vector3, radius: float, color: Color) -> void:
 	_ring.visible = true
 	_ring.global_position = Vector3(center.x, 0.09, center.z)
 	_ring.scale = Vector3(radius, 1.0, radius)
-	_set_color(_circle_mat, color, 0.34)
-	_set_color(_ring_mat, color.lightened(0.25), 0.78)
+	_set_color(_circle_mat, color, 0.44)
+	_set_color(_ring_mat, color.lightened(0.25), 0.90)
 
 
 func show_wave(center: Vector3, radius: float, color: Color) -> void:
@@ -58,7 +61,7 @@ func show_wave(center: Vector3, radius: float, color: Color) -> void:
 	_ring.visible = true
 	_ring.global_position = Vector3(center.x, 0.10, center.z)
 	_ring.scale = Vector3(maxf(0.1, radius), 1.0, maxf(0.1, radius))
-	_set_color(_ring_mat, color, 0.82)
+	_set_color(_ring_mat, color, 0.92)
 
 
 func show_shadow(center: Vector3, radius: float) -> void:
@@ -105,6 +108,6 @@ func _make_mat(color: Color) -> StandardMaterial3D:
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	mat.emission_enabled = true
 	mat.emission = Color(color.r, color.g, color.b)
-	mat.emission_energy_multiplier = 1.2
+	mat.emission_energy_multiplier = 1.55
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	return mat

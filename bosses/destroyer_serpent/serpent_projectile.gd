@@ -47,8 +47,8 @@ func _build_visual() -> void:
 
 	var mesh_instance := MeshInstance3D.new()
 	var sphere_mesh := SphereMesh.new()
-	sphere_mesh.radius = 0.36
-	sphere_mesh.height = 0.72
+	sphere_mesh.radius = 0.42
+	sphere_mesh.height = 0.84
 	sphere_mesh.radial_segments = 12
 	sphere_mesh.rings = 6
 

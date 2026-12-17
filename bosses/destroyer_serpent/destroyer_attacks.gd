@@ -156,7 +156,7 @@ func _process_sky_laser(delta: float) -> void:
 		if state_timer >= aim_duration:
 			_sub_phase = 2
 			state_timer = 0.0
-			_body.flash_segment(0, 0.3)
+			_body.flash_segment(0, 0.3, "fire")
 	else:
 		# Fire thick continuous laser beam sweeping slightly toward player
 		_sweep_angle += _sweep_dir * 0.7 * delta
@@ -445,7 +445,7 @@ func _fire_barrage_rain(count: int, player_xz: Vector3) -> void:
 
 func _spawn_projectile_from_segment(seg_idx: int, aim_pos: Vector3, speed: float) -> void:
 	var seg: Node3D = _body.segments[seg_idx]
-	_body.flash_segment(seg_idx, 0.22)
+	_body.flash_segment(seg_idx, 0.22, "fire")
 	var proj := SerpentProjectile.new()
 	_boss.get_parent().add_child(proj)
 	var dmg: float = _boss.projectile_damage * (1.25 if _boss.phase >= 2 else 1.0)

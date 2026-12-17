@@ -95,4 +95,4 @@ script = ExtResource("5_weapon")
 
 [node name="PlayerVisual" type="Node" parent="."]
 script = ExtResource("6_visual")
-outline_color = Color(0.006104508, 0.066965304, 0, 1)
+outline_color = Color(0.2, 0.95, 0.8, 1)

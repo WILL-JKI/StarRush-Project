@@ -98,8 +98,8 @@ static func _get_shared_mesh() -> Mesh:
 	if _shared_mesh != null:
 		return _shared_mesh
 	var sphere := SphereMesh.new()
-	sphere.radius = 0.28
-	sphere.height = 0.56
+	sphere.radius = 0.40
+	sphere.height = 0.80
 	sphere.radial_segments = 10
 	sphere.rings = 5
 	_shared_mesh = sphere
@@ -113,7 +113,7 @@ static func _get_shared_material() -> Material:
 	mat.albedo_color = Color(0.75, 1.0, 0.25)
 	mat.emission_enabled = true
 	mat.emission = Color(0.55, 0.95, 0.15)
-	mat.emission_energy_multiplier = 2.6
+	mat.emission_energy_multiplier = 3.2
 	mat.roughness = 0.2
 	_shared_material = mat
 	return _shared_material

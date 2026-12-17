@@ -38,7 +38,7 @@ const CHARACTERS: Array[Dictionary] = [
 			"attack_damage": 1.0, "attack_cooldown": 1.0, "max_hp": 1.0,
 			"projectile_speed": 1.06,
 		},
-		"outline_color": Color(0.006104508, 0.066965304, 0.0, 1.0),
+		"outline_color": Color(0.20, 0.95, 0.80, 1.0),
 		"accessory_color": Color(0.45, 0.95, 1.0),
 		"accessory": "explorer_crest",
 	},

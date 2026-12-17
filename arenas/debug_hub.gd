@@ -103,20 +103,37 @@ func _apply_player_visual() -> void:
 	_character_visual = CharacterVariantVisualScript.attach_to(player, character, weapon)
 
 
+## Painéis do hub (item 18): fundo escuro quase opaco + borda fina, para o
+## texto não competir com o cenário atrás.
+func _style_panel(panel: PanelContainer, accent: Color, alpha: float = 0.98) -> void:
+	if panel == null:
+		return
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.03, 0.05, 0.09, alpha)
+	style.border_color = Color(accent.r, accent.g, accent.b, 0.65)
+	style.set_border_width_all(1)
+	style.set_corner_radius_all(10)
+	style.set_content_margin_all(12.0)
+	panel.add_theme_stylebox_override("panel", style)
+
+
 func _build_terrain_selection() -> void:
-	boss_config_panel.offset_top = -322.0
-	boss_config_panel.offset_bottom = 322.0
-	boss_config_panel.offset_left = -430.0
-	boss_config_panel.offset_right = 430.0
+	boss_config_panel.offset_top = -318.0
+	boss_config_panel.offset_bottom = 318.0
+	boss_config_panel.offset_left = -452.0
+	boss_config_panel.offset_right = 452.0
+	_style_panel(boss_config_panel, Color(0.40, 0.75, 1.0))
+	_style_panel($HUD/InfoPanel as PanelContainer, Color(0.40, 0.75, 1.0), 0.72)
 	var vbox := boss_config_panel.get_node("VBox") as VBoxContainer
-	vbox.add_theme_constant_override("separation", 3)
+	vbox.add_theme_constant_override("separation", 2)
 	var header := vbox.get_node("Header") as Label
 	header.text = "SELECIONAR MODO E TERRENO"
-	header.add_theme_font_size_override("font_size", 19)
+	header.add_theme_font_size_override("font_size", 17)
 	_enter_btn = vbox.get_node_or_null("Buttons/EnterBtn") as Button
 	# Linha de modos (item 16): botões focáveis por teclado/gamepad.
 	var mode_label := Label.new()
 	mode_label.text = "Modo de jogo:"
+	mode_label.add_theme_font_size_override("font_size", 13)
 	vbox.add_child(mode_label)
 	vbox.move_child(mode_label, 1)
 	var mode_row := HBoxContainer.new()
@@ -132,7 +149,7 @@ func _build_terrain_selection() -> void:
 		mode_btn.name = "ModeButton_" + mode_id
 		mode_btn.toggle_mode = true
 		mode_btn.button_group = mode_group
-		mode_btn.custom_minimum_size = Vector2(188, 38)
+		mode_btn.custom_minimum_size = Vector2(188, 34)
 		mode_btn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		mode_btn.add_theme_font_size_override("font_size", 13)
 		mode_btn.pressed.connect(_on_mode_pressed.bind(mode_id))
@@ -141,16 +158,19 @@ func _build_terrain_selection() -> void:
 	_mode_status_label = Label.new()
 	_mode_status_label.name = "ModeStatus"
 	_mode_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_mode_status_label.add_theme_font_size_override("font_size", 11)
-	_mode_status_label.custom_minimum_size = Vector2(0, 44)
+	_mode_status_label.add_theme_font_size_override("font_size", 10)
+	_mode_status_label.custom_minimum_size = Vector2(0, 30)
 	vbox.add_child(_mode_status_label)
 	vbox.move_child(_mode_status_label, 3)
 	var boss_label := vbox.get_node("BossLabel") as Label
 	_boss_option_label = boss_label
 	boss_label.text = "Boss (segue o terreno; troca manual = debug):"
+	boss_label.add_theme_font_size_override("font_size", 13)
+	(vbox.get_node("HPLabel") as Label).add_theme_font_size_override("font_size", 13)
 
 	var terrain_label := Label.new()
 	terrain_label.text = "Terreno da run (preparação + boss):"
+	terrain_label.add_theme_font_size_override("font_size", 13)
 	vbox.add_child(terrain_label)
 	vbox.move_child(terrain_label, 4)
 
@@ -168,7 +188,7 @@ func _build_terrain_selection() -> void:
 		btn.name = "TerrainCard_" + terrain_id
 		btn.toggle_mode = true
 		btn.button_group = group
-		btn.custom_minimum_size = Vector2(188, 96)
+		btn.custom_minimum_size = Vector2(188, 72)
 		btn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		btn.add_theme_font_size_override("font_size", 11)
 		btn.pressed.connect(_on_terrain_card_pressed.bind(terrain_id))
@@ -178,8 +198,8 @@ func _build_terrain_selection() -> void:
 	_terrain_status_label = Label.new()
 	_terrain_status_label.name = "TerrainStatus"
 	_terrain_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_terrain_status_label.add_theme_font_size_override("font_size", 11)
-	_terrain_status_label.custom_minimum_size = Vector2(0, 50)
+	_terrain_status_label.add_theme_font_size_override("font_size", 10)
+	_terrain_status_label.custom_minimum_size = Vector2(0, 38)
 	vbox.add_child(_terrain_status_label)
 	vbox.move_child(_terrain_status_label, 6)
 
@@ -191,7 +211,7 @@ func _build_meta_row() -> void:
 	_meta_status_label = Label.new()
 	_meta_status_label.name = "MetaStatus"
 	_meta_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_meta_status_label.add_theme_font_size_override("font_size", 12)
+	_meta_status_label.add_theme_font_size_override("font_size", 11)
 	vbox.add_child(_meta_status_label)
 	vbox.move_child(_meta_status_label, 7)
 
@@ -593,7 +613,7 @@ func _build_portals() -> void:
 		{
 			"name": "Portal_BossArena",
 			"pos": Vector3(-12.0, 0.0, -24.0),
-			"title": "PORTA: TERRENOS\n[Selecionar Terreno & Entrar]",
+			"title": "TERRENOS\n[Selecionar e Entrar]",
 			"color": Color(0.95, 0.22, 0.28),
 			"scene": "res://arenas/boss_arena.tscn",
 			"opens_boss_config": true,
@@ -601,7 +621,7 @@ func _build_portals() -> void:
 		{
 			"name": "Portal_NaturalPlains",
 			"pos": Vector3(0.0, 0.0, -24.0),
-			"title": "PORTA: PLANÍCIE NATURAL\n[Teste Visual de Terreno]",
+			"title": "PLANÍCIE NATURAL\n[Teste Visual]",
 			"color": Color(0.28, 0.88, 0.48),
 			"scene": "res://arenas/natural_plains.tscn",
 			"opens_boss_config": false,
@@ -609,7 +629,7 @@ func _build_portals() -> void:
 		{
 			"name": "Portal_SimpleArena",
 			"pos": Vector3(12.0, 0.0, -24.0),
-			"title": "PORTA: ARENA INICIAL\n[Protótipo Básico]",
+			"title": "ARENA INICIAL\n[Protótipo]",
 			"color": Color(0.28, 0.78, 1.0),
 			"scene": "res://arenas/arena.tscn",
 			"opens_boss_config": false,
@@ -638,10 +658,10 @@ func _create_portal_gate(cfg: Dictionary, frame_mat: Material, parent: Node3D) -
 	# Glowing portal energy plane
 	var portal_mat := StandardMaterial3D.new()
 	var col: Color = cfg["color"]
-	portal_mat.albedo_color = Color(col.r, col.g, col.b, 0.55)
+	portal_mat.albedo_color = Color(col.r, col.g, col.b, 0.34)
 	portal_mat.emission_enabled = true
 	portal_mat.emission = col
-	portal_mat.emission_energy_multiplier = 2.4
+	portal_mat.emission_energy_multiplier = 1.05
 	portal_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	portal_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 
@@ -651,14 +671,45 @@ func _create_portal_gate(cfg: Dictionary, frame_mat: Material, parent: Node3D) -
 	screen.mesh = quad
 	screen.position = Vector3(0.0, 2.6, 0.0)
 	screen.material_override = portal_mat
+	screen.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	gate.add_child(screen)
+
+	# Faixa de acento no topo + anel no chão: identidade do portal legível
+	# de longe sem estourar o plano de energia (só visual, sem colisão).
+	var accent_mat := StandardMaterial3D.new()
+	accent_mat.albedo_color = col
+	accent_mat.emission_enabled = true
+	accent_mat.emission = col
+	accent_mat.emission_energy_multiplier = 1.6
+	var stripe := MeshInstance3D.new()
+	var stripe_mesh := BoxMesh.new()
+	stripe_mesh.size = Vector3(5.3, 0.22, 1.06)
+	stripe.mesh = stripe_mesh
+	stripe.position = Vector3(0.0, 5.95, 0.0)
+	stripe.material_override = accent_mat
+	stripe.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	gate.add_child(stripe)
+	var ring := MeshInstance3D.new()
+	var ring_mesh := TorusMesh.new()
+	ring_mesh.inner_radius = 2.55
+	ring_mesh.outer_radius = 2.85
+	ring_mesh.rings = 40
+	ring_mesh.ring_segments = 6
+	ring.mesh = ring_mesh
+	ring.position = Vector3(0.0, 0.06, 0.6)
+	ring.material_override = accent_mat
+	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	gate.add_child(ring)
 
 	var lbl := Label3D.new()
 	lbl.text = cfg["title"]
-	lbl.position = Vector3(0.0, 6.7, 0.0)
+	lbl.position = Vector3(0.0, 7.3, 0.0)
 	lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	lbl.font_size = 42
-	lbl.modulate = col.lightened(0.35)
+	lbl.font_size = 48
+	lbl.pixel_size = 0.02
+	lbl.outline_size = 14
+	lbl.outline_modulate = Color(0.01, 0.02, 0.05, 0.95)
+	lbl.modulate = col.lightened(0.45)
 	gate.add_child(lbl)
 
 	var area := Area3D.new()
@@ -771,7 +822,10 @@ func _build_target_dummy() -> void:
 	_dummy_label.text = "ALVO DE TESTE\nDano: 0"
 	_dummy_label.position = Vector3(0.0, 2.2, 0.0)
 	_dummy_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	_dummy_label.font_size = 36
+	_dummy_label.font_size = 40
+	_dummy_label.pixel_size = 0.014
+	_dummy_label.outline_size = 10
+	_dummy_label.outline_modulate = Color(0.01, 0.02, 0.05, 0.95)
 	dummy.add_child(_dummy_label)
 
 

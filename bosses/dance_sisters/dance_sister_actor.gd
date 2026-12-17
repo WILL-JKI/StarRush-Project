@@ -310,7 +310,8 @@ func _build_visual() -> void:
 	guard.position = Vector3(0.22, -0.82, 0.08)
 	guard.rotation.x = PI * 0.5
 	_blade_arm.add_child(guard)
-	var blade := _box(Vector3(0.055, 2.35, 0.11), blade_mat)
+	var blade_width := 0.10 if sister_name == "Aurelia" else 0.055
+	var blade := _box(Vector3(blade_width, 2.35, 0.11), blade_mat)
 	blade.position = Vector3(0.22, -2.02, 0.08)
 	_blade_arm.add_child(blade)
 	var blade_tip := _cone(0.075, 0.42, blade_mat)
@@ -334,6 +335,18 @@ func _build_visual() -> void:
 	off_ribbon.position = Vector3(-0.24, -1.08, -0.05)
 	off_ribbon.rotation.z = 0.18
 	_off_arm.add_child(off_ribbon)
+
+	if sister_name == "Serena":
+		# Halo de runas flutuante: maga à distância, leitura imediata.
+		var halo := _torus(0.52, 0.60, accent_mat)
+		halo.position = Vector3(0.0, 0.95, -0.10)
+		halo.rotation.x = PI * 0.42
+		_head.add_child(halo)
+		for i in range(5):
+			var angle := TAU * float(i) / 5.0
+			var rune := _sphere(0.075, secondary_mat)
+			rune.position = Vector3(sin(angle) * 0.56, 0.95 + cos(angle) * 0.18, -0.10 + cos(angle) * 0.30)
+			_head.add_child(rune)
 
 
 func _apply_flash(amount: float) -> void:

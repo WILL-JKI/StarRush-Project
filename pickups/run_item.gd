@@ -44,6 +44,7 @@ func _ready() -> void:
 	_label.pixel_size = 0.008
 	_label.position = Vector3(0.0, 0.95, 0.0)
 	_label.outline_size = 10
+	_label.outline_modulate = Color(0.01, 0.02, 0.05, 0.95)
 	add_child(_label)
 	visible = false
 	set_physics_process(false)
@@ -116,7 +117,7 @@ func _rebuild_visual() -> void:
 	# Anel no chão para o drop ser legível no meio da horda.
 	var ring := MeshInstance3D.new()
 	ring.mesh = _shared_mesh("ring")
-	ring.material_override = _shared_material(Color(color.r, color.g, color.b, 0.55))
+	ring.material_override = _shared_material(Color(color.r, color.g, color.b, 0.70))
 	ring.position.y = -0.62
 	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_visual.add_child(ring)

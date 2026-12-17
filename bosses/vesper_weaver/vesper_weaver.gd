@@ -744,12 +744,12 @@ func _apply_eclipse_environment() -> void:
 	var env := _env_node.environment
 	var f := clampf(_eclipse_factor, 0.0, 1.0)
 	env.ambient_light_color = (_env_original["ambient_color"] as Color).lerp(Color(0.34, 0.22, 0.58), f)
-	env.ambient_light_energy = lerpf(float(_env_original["ambient_energy"]), float(_env_original["ambient_energy"]) * 0.48, f)
+	env.ambient_light_energy = lerpf(float(_env_original["ambient_energy"]), float(_env_original["ambient_energy"]) * 0.62, f)
 	env.fog_light_color = (_env_original["fog_color"] as Color).lerp(Color(0.16, 0.08, 0.30), f)
 	env.fog_depth_begin = lerpf(float(_env_original["fog_begin"]), 34.0, f)
 	env.fog_depth_end = lerpf(float(_env_original["fog_end"]), 108.0, f)
 	if _sun != null:
-		_sun.light_energy = lerpf(float(_env_original["sun_energy"]), float(_env_original["sun_energy"]) * 0.38, f)
+		_sun.light_energy = lerpf(float(_env_original["sun_energy"]), float(_env_original["sun_energy"]) * 0.52, f)
 	if _fill != null:
 		_fill.light_energy = lerpf(float(_env_original["fill_energy"]), float(_env_original["fill_energy"]) * 0.58, f)
 

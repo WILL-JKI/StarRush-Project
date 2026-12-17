@@ -2,7 +2,7 @@ extends Node
 
 @export var outline_enabled: bool = true
 @export var outline_color: Color = Color(0.45, 0.95, 1.0, 1.0)
-@export_range(0.002, 0.08, 0.002) var outline_thickness: float = 0.016
+@export_range(0.002, 0.08, 0.002) var outline_thickness: float = 0.024
 
 @onready var visual_root: Node3D = $"../Visual"
 @onready var animation_player: AnimationPlayer = _find_animation_player(visual_root)
