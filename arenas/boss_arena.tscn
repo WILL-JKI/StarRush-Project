@@ -3,7 +3,6 @@
 [ext_resource type="Script" uid="uid://kmkgt8mfxjua" path="res://arenas/boss_arena.gd" id="1_arena"]
 [ext_resource type="Shader" uid="uid://b4k6ic8gddmt3" path="res://arenas/shaders/boss_arena_floor.gdshader" id="2_shader"]
 [ext_resource type="PackedScene" uid="uid://b1ktsfb576bpv" path="res://characters/tsuba/tsuba.tscn" id="3_player"]
-[ext_resource type="PackedScene" path="res://bosses/destroyer_serpent/destroyer_serpent.tscn" id="4_boss"]
 [ext_resource type="Shader" uid="uid://bfmkbc33kpawb" path="res://arenas/shaders/boss_arena_sky.gdshader" id="5_sky"]
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_sky"]
@@ -146,8 +145,6 @@ shape = SubResource("BoxShape_wall_ew")
 [node name="Player" parent="." unique_id=963084049 instance=ExtResource("3_player")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.05, 22)
 
-[node name="DestroyerSerpent" parent="." unique_id=1962603134 instance=ExtResource("4_boss")]
-
 [node name="HUD" type="CanvasLayer" parent="." unique_id=200746881]
 
 [node name="Crosshair" type="ColorRect" parent="HUD" unique_id=74960407]
@@ -183,7 +180,7 @@ mouse_filter = 2
 [node name="BossTitle" type="Label" parent="HUD/BossBarPanel/VBox" unique_id=536373592]
 layout_mode = 2
 theme_override_font_sizes/font_size = 18
-text = "THE DESTROYER  //  SERPENTE METÁLICA"
+text = "BOSS"
 horizontal_alignment = 1
 
 [node name="BossHPBar" type="ProgressBar" parent="HUD/BossBarPanel/VBox" unique_id=2100526149]
@@ -196,7 +193,7 @@ show_percentage = false
 [node name="BossStateLabel" type="Label" parent="HUD/BossBarPanel/VBox" unique_id=897192018]
 layout_mode = 2
 theme_override_font_sizes/font_size = 13
-text = "Fase: Aproximação Subterrânea"
+text = "Fase: —"
 horizontal_alignment = 1
 
 [node name="PlayerPanel" type="PanelContainer" parent="HUD" unique_id=1387762375]
@@ -242,6 +239,6 @@ offset_bottom = -40.0
 grow_horizontal = 2
 grow_vertical = 2
 theme_override_font_sizes/font_size = 26
-text = "DESTROYER DERROTADO!"
+text = "BOSS DERROTADO!"
 horizontal_alignment = 1
 vertical_alignment = 1

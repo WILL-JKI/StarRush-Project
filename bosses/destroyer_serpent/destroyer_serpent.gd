@@ -91,6 +91,7 @@ var _target_player: Node3D
 
 
 func _ready() -> void:
+	add_to_group("boss")
 	current_hp = max_hp
 	_init_materials()
 	_build_telegraph_ring()

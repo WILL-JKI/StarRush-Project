@@ -30,6 +30,7 @@ res://
 ├── core/
 │   └── dev_mode.gd             # Autoload global do Modo Dev [F1] (voo, god mode, atributos, teleporte)
 ├── bosses/                     # Chefes do Boss Rush (1 subpasta por boss)
+│   ├── boss_catalog.gd         # Catálogo de bosses (id, nome, cena, spawn e textos de HUD)
 │   └── destroyer_serpent/
 │       ├── destroyer_serpent.tscn
 │       ├── destroyer_serpent.gd
@@ -44,7 +45,8 @@ res://
 │       ├── tsuba.tscn
 │       ├── models/             # Modelo ativo (Tsuba_rig.glb) e texturas extraídas
 │       └── source/             # Modelo original sem rig (Tsuba.glb) e backup (.bak)
-└── project.godot
+├── README.md                   # Visão geral, controles, estrutura e validação
+└── project.godot               # Inclui o InputMap (seção [input])
 ```
 
 ---
@@ -53,17 +55,29 @@ res://
 
 ### Jogador (`characters/shared/player_controller.gd`)
 - O nó raiz do jogador entra no grupo `"player"` em `_ready()` e implementa `take_damage(amount, source_pos)` e `reset_health()`.
-- **Controles registrados via `InputMap`**:
+- **Controles definidos no `InputMap` do `project.godot`** (seção `[input]`; não registrar ações em runtime):
   - Movimento: `WASD` / setas (`move_left`, `move_right`, `move_forward`, `move_back`)
   - Pulo, Pulo Duplo e Wall Jump: `Espaço` (`jump`) — inclui *wall slide*, janela *wall coyote* e `max_air_jumps = 1`
   - Dash / Corrida: `Shift` (`dash`) — toque aciona dash com invulnerabilidade; manter pressionado ativa corrida (`sprint_speed`, usando animação `"run"` quando existir no `AnimationPlayer`)
   - Disparo básico: `Clique Esquerdo` (`primary_attack`) — instancia `PlayerBolt` (`player_bolt.gd`) mirando via raycast da câmera
+  - Interação com portais: `E` (`interact`); reiniciar combate: `R` (`restart_encounter`); Modo Dev: `F1` (`toggle_dev_mode`); descer no modo voo: `Ctrl`/`C` (`fly_down`)
   - Câmera: mouse capturado (`ESC` alterna captura) e zoom no scroll
 - **Contorno da personagem**: aplicado dinamicamente em `_apply_stencil_outline()` duplicando os `BaseMaterial3D` da malha com `BaseMaterial3D.STENCIL_MODE_OUTLINE` (mantém o contorno apenas na silhueta externa, sem linhas internas).
 - **Animações de `Tsuba_rig.glb`**: `jump`, `walk`, `run`, `clap`.
 
+### Catálogo e Contrato de Bosses
+- `bosses/boss_catalog.gd` é a fonte única dos bosses disponíveis: cada entrada tem `id`, `display_name`, `scene_path`, `spawn_position` e textos de HUD/banner (`hud_title`, `phase2_hud_title`, `phase2_banner`, `defeated_banner`, `initial_state_label`). Para adicionar um boss, crie a cena dele e uma entrada no catálogo; não adicione código específico no hub/arena.
+- O `debug_hub` popula o `OptionButton` de seleção a partir do catálogo e grava a escolha em `DevMode.selected_boss_id` (junto do multiplicador de HP). A `boss_arena` instancia a cena do boss selecionado em runtime — ela **não** tem um nó de boss fixo na cena — aplica o multiplicador de HP, conecta os sinais que existirem e sincroniza o HUD.
+- **Contrato mínimo de um boss** (raiz da cena):
+  - entrar no grupo `"boss"` no `_ready()`;
+  - expor `current_hp` e `max_hp` (`float`);
+  - implementar `take_damage(amount, hit_pos, hit_segment)` e `reset_boss()`;
+  - emitir `health_changed(current_hp, max_hp)` e `defeated`;
+  - opcionalmente emitir `state_changed(state_name)` e `phase_changed(phase)` para o HUD.
+- O `DevMode` encontra o boss atual pelo grupo `"boss"` (não pelo nome do nó) e usa apenas esse contrato, com checagens de método/propriedade antes de forçar fase 2, resetar ou derrotar.
+
 ### Boss (`bosses/destroyer_serpent/destroyer_serpent.gd`)
-- Construído proceduralmente com formas geométricas (`MeshInstance3D`) e materiais compartilhados + `boss_core.gdshader`.
+- Construído proceduralmente com formas geométricas (`MeshInstance3D`) e materiais compartilhados + `boss_core.gdshader`. Entra no grupo `"boss"` no `_ready()` e segue o contrato mínimo acima.
 - Cada segmento possui uma `Area3D` no grupo `"boss_hurtbox"` com metadados `boss_ref` e `segment_node` para receber dano de projéteis do jogador e aplicar dano de contato no grupo `"player"`.
 - Movimento em 3D baseado em histórico de trajetória (`_path_points`) com espaçamento dinâmico entre segmentos.
 - **Estados**: `UNDERGROUND_APPROACH` (com anel de alerta no chão `TelegraphRing`), `AERIAL_ARC`, `COIL_SWEEP` (disparando `SerpentProjectile`), `SKY_LASER` (sobe no céu, mira seguindo o jogador e dispara raio laser contínuo), `ENCIRCLE_TRAP` (cerca o jogador e dispara rajadas em anel), `MULTI_BREACH_SLAM` (sequência de botes rápidos), `METEOR_BARRAGE` (passagem aérea com barragem de projéteis), `PHASE_TRANSITION` e `DEFEATED`.
