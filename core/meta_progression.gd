@@ -8,12 +8,13 @@ extends Node
 ## Autoload "MetaProgression" (carrega antes do DevMode, que sincroniza os
 ## desbloqueios de terreno a partir daqui).
 ##
-## Formato do save (JSON, `version` atual = 3; saves v1/v2 migram):
+## Formato do save (JSON, `version` atual = 4; saves v1/v2/v3 migram):
 ## {
 ##   "version": 1,
 ##   "coins": int,
 ##   "completed_terrain_ids": [String], "unlocked_terrain_ids": [String],
 ##   "purchases": [item_id], "selected_character_id": String,
+##   "selected_weapon_by_character": {character_id: weapon_id},
 ##   "expert_enabled": bool, "boss_swap": {terrain_id: boss_id},
 ##   "stats": {totais + by_terrain/by_boss/by_character/kills_by_archetype/
 ##             encounters_by_archetype/elite_kills_by_modifier/items_by_id/
@@ -38,8 +39,9 @@ const BossCatalog := preload("res://bosses/boss_catalog.gd")
 const AchievementCatalogScript := preload("res://core/achievement_catalog.gd")
 const UpgradeCatalogScript := preload("res://core/upgrade_catalog.gd")
 const GameModeCatalogScript := preload("res://core/game_mode_catalog.gd")
+const WeaponCatalogScript := preload("res://core/weapon_catalog.gd")
 
-const SAVE_VERSION := 3
+const SAVE_VERSION := 4
 const DEFAULT_SAVE_PATH := "user://starrush_save.json"
 const MAX_CREDITED_RUN_IDS := 50
 const MAX_RUN_HISTORY := 20
@@ -50,6 +52,7 @@ var completed_terrain_ids: Array[String] = []
 var unlocked_terrain_ids: Array[String] = [TerrainCatalog.DEFAULT_TERRAIN_ID]
 var purchases: Array[String] = []
 var selected_character_id: String = ShopCatalogScript.DEFAULT_CHARACTER_ID
+var selected_weapon_by_character: Dictionary = {}
 var expert_enabled: bool = false
 var boss_swap: Dictionary = {}
 var stats: Dictionary = {}
@@ -111,7 +114,7 @@ static func default_stats() -> Dictionary:
 		"daily_bonus_claims": 0, "endless_best_cycle": 0,
 		"endless_bosses_defeated": 0,
 		"by_mode": {}, "modifiers_seen": {},
-		"by_terrain": {}, "by_boss": {}, "by_character": {},
+		"by_terrain": {}, "by_boss": {}, "by_character": {}, "by_weapon": {},
 		"kills_by_archetype": {}, "encounters_by_archetype": {},
 		"elite_kills_by_modifier": {}, "elite_encounters_by_modifier": {},
 		"items_by_id": {}, "events_by_type": {},
@@ -127,6 +130,7 @@ func default_data() -> Dictionary:
 		"unlocked_terrain_ids": [TerrainCatalog.DEFAULT_TERRAIN_ID],
 		"purchases": [],
 		"selected_character_id": ShopCatalogScript.DEFAULT_CHARACTER_ID,
+		"selected_weapon_by_character": {},
 		"expert_enabled": false,
 		"boss_swap": {},
 		"stats": default_stats(),
@@ -146,6 +150,7 @@ func to_data() -> Dictionary:
 		"unlocked_terrain_ids": Array(unlocked_terrain_ids),
 		"purchases": Array(purchases),
 		"selected_character_id": selected_character_id,
+		"selected_weapon_by_character": selected_weapon_by_character.duplicate(true),
 		"expert_enabled": expert_enabled,
 		"boss_swap": boss_swap.duplicate(true),
 		"stats": stats.duplicate(true),
@@ -170,6 +175,7 @@ func _apply_data(data: Dictionary) -> void:
 	selected_character_id = str(merged.get("selected_character_id", ShopCatalogScript.DEFAULT_CHARACTER_ID))
 	if not ShopCatalogScript.has_character(selected_character_id) or not is_character_unlocked(selected_character_id):
 		selected_character_id = ShopCatalogScript.DEFAULT_CHARACTER_ID
+	selected_weapon_by_character = _sanitize_weapon_selection(merged.get("selected_weapon_by_character", {}))
 	expert_enabled = bool(merged.get("expert_enabled", false)) and has_purchase("option_expert_mode")
 	boss_swap = (merged.get("boss_swap", {}) as Dictionary).duplicate(true) if merged.get("boss_swap", {}) is Dictionary else {}
 	stats = _sanitize_stats(merged.get("stats", {}))
@@ -300,6 +306,8 @@ func _sanitize_history_entry(entry: Dictionary) -> Dictionary:
 		"boss_name": str(entry.get("boss_name", "")),
 		"character_id": str(entry.get("character_id", "")),
 		"character_name": str(entry.get("character_name", "")),
+		"weapon_id": str(entry.get("weapon_id", WeaponCatalogScript.DEFAULT_WEAPON_ID)),
+		"weapon_name": str(entry.get("weapon_name", "")),
 		"victory": bool(entry.get("victory", false)),
 		"expert_mode": bool(entry.get("expert_mode", false)),
 		"early_summon": bool(entry.get("early_summon", false)),
@@ -320,6 +328,22 @@ func _sanitize_history_entry(entry: Dictionary) -> Dictionary:
 		"daily_bonus_coins": maxi(0, int(entry.get("daily_bonus_coins", 0))),
 	}
 
+
+
+## Seleção de arma é por personagem. Save antigo/inválido cai para a arma
+## recomendada se desbloqueada, senão para o Bolt inicial — nunca equipa
+## arma bloqueada por edição manual do JSON.
+func _sanitize_weapon_selection(value: Variant) -> Dictionary:
+	var result: Dictionary = {}
+	var raw: Dictionary = value if value is Dictionary else {}
+	for character in ShopCatalogScript.get_characters():
+		var character_id := str(character.get("id", ""))
+		var weapon_id := str(raw.get(character_id, ""))
+		if not WeaponCatalogScript.has_weapon(weapon_id) or not is_weapon_unlocked(weapon_id):
+			var recommended := str(character.get("recommended_weapon_id", WeaponCatalogScript.DEFAULT_WEAPON_ID))
+			weapon_id = recommended if is_weapon_unlocked(recommended) else WeaponCatalogScript.DEFAULT_WEAPON_ID
+		result[character_id] = weapon_id
+	return result
 
 
 func _string_array(value: Variant) -> Array[String]:
@@ -439,6 +463,53 @@ func select_character(character_id: String) -> bool:
 	return true
 
 
+func is_weapon_unlocked(weapon_id: String) -> bool:
+	if weapon_id == WeaponCatalogScript.DEFAULT_WEAPON_ID:
+		return true
+	if not WeaponCatalogScript.has_weapon(weapon_id):
+		return false
+	for item in ShopCatalogScript.get_items():
+		if str(item.get("weapon_id", "")) == weapon_id:
+			return has_purchase(str(item.get("id", "")))
+	return false
+
+
+func unlocked_weapon_ids() -> Array:
+	var result: Array = []
+	for weapon in WeaponCatalogScript.get_all():
+		var weapon_id := str(weapon.get("id", ""))
+		if is_weapon_unlocked(weapon_id):
+			result.append(weapon_id)
+	return result
+
+
+func get_selected_weapon(character_id: String = "") -> Dictionary:
+	var owner_id := character_id if not character_id.is_empty() else selected_character_id
+	if not ShopCatalogScript.has_character(owner_id):
+		owner_id = ShopCatalogScript.DEFAULT_CHARACTER_ID
+	var weapon_id := str(selected_weapon_by_character.get(owner_id, ""))
+	if not is_weapon_unlocked(weapon_id):
+		var character := ShopCatalogScript.get_character(owner_id)
+		var recommended := str(character.get("recommended_weapon_id", WeaponCatalogScript.DEFAULT_WEAPON_ID))
+		weapon_id = recommended if is_weapon_unlocked(recommended) else WeaponCatalogScript.DEFAULT_WEAPON_ID
+		selected_weapon_by_character[owner_id] = weapon_id
+	return WeaponCatalogScript.get_weapon(weapon_id)
+
+
+func selected_weapon_id(character_id: String = "") -> String:
+	return str(get_selected_weapon(character_id).get("id", WeaponCatalogScript.DEFAULT_WEAPON_ID))
+
+
+func select_weapon(weapon_id: String, character_id: String = "") -> bool:
+	var owner_id := character_id if not character_id.is_empty() else selected_character_id
+	if not ShopCatalogScript.has_character(owner_id) or not is_weapon_unlocked(weapon_id):
+		return false
+	selected_weapon_by_character[owner_id] = weapon_id
+	save_game()
+	meta_changed.emit()
+	return true
+
+
 ## unlock_ids das habilidades compradas, para o pool do level up.
 func unlocked_ability_ids() -> Array:
 	var result: Array = []
@@ -516,6 +587,9 @@ func buy_item(item_id: String) -> Dictionary:
 		return {"ok": false, "reason": "insufficient_coins", "price": price, "coins": coins}
 	coins -= price
 	purchases.append(item_id)
+	var bought_weapon_id := str(item.get("weapon_id", ""))
+	if not bought_weapon_id.is_empty():
+		selected_weapon_by_character[selected_character_id] = bought_weapon_id
 	stats["coins_spent"] = int(stats.get("coins_spent", 0)) + price
 	var unlocks := _evaluate_achievements(false)
 	save_game()
@@ -569,6 +643,8 @@ func _nested_counter(map_key: String, entry_id: String, field: String) -> int:
 func achievement_metric_value(metric: String) -> float:
 	if metric.begins_with("boss_victories:"):
 		return float(_nested_counter("by_boss", metric.trim_prefix("boss_victories:"), "victories"))
+	if metric.begins_with("weapon_victories:"):
+		return float(_nested_counter("by_weapon", metric.trim_prefix("weapon_victories:"), "victories"))
 	match metric:
 		"completed_terrains":
 			return float(completed_terrain_ids.size())
@@ -580,6 +656,23 @@ func achievement_metric_value(metric: String) -> float:
 				if is_character_unlocked(str(character.get("id", ""))):
 					count += 1
 			return float(count)
+		"weapons_unlocked":
+			return float(unlocked_weapon_ids().size())
+		"distinct_weapon_victories":
+			var distinct := 0
+			var by_weapon: Dictionary = stats.get("by_weapon", {}) if stats.get("by_weapon", {}) is Dictionary else {}
+			for weapon_id in by_weapon:
+				var entry: Dictionary = by_weapon[weapon_id] if by_weapon[weapon_id] is Dictionary else {}
+				if int(entry.get("victories", 0)) > 0:
+					distinct += 1
+			return float(distinct)
+		"weapon_victories_total":
+			var total := 0
+			var weapon_map: Dictionary = stats.get("by_weapon", {}) if stats.get("by_weapon", {}) is Dictionary else {}
+			for weapon_id in weapon_map:
+				var weapon_entry: Dictionary = weapon_map[weapon_id] if weapon_map[weapon_id] is Dictionary else {}
+				total += maxi(0, int(weapon_entry.get("victories", 0)))
+			return float(total)
 		"distinct_synergies":
 			return float((stats.get("synergies_used", {}) as Dictionary).size())
 		"distinct_evolutions":
@@ -771,7 +864,21 @@ func codex_entry_state(category: String, entry_id: String) -> Dictionary:
 			var victories := _nested_counter("by_character", entry_id, "victories")
 			var defeats := _nested_counter("by_character", entry_id, "defeats")
 			unlocked = is_character_unlocked(entry_id)
-			counters = "Runs %d • Vitórias %d • Derrotas %d" % [runs, victories, defeats]
+			counters = "Runs %d • Vitórias %d • Derrotas %d • Arma equipada: %s" % [
+				runs, victories, defeats,
+				str(get_selected_weapon(entry_id).get("name", "")) if unlocked else "???",
+			]
+		"weapons":
+			var weapon_runs := _nested_counter("by_weapon", entry_id, "runs")
+			var weapon_victories := _nested_counter("by_weapon", entry_id, "victories")
+			var weapon_defeats := _nested_counter("by_weapon", entry_id, "defeats")
+			var weapon_kills := _nested_counter("by_weapon", entry_id, "kills")
+			var weapon_best := _nested_counter("by_weapon", entry_id, "best_level")
+			unlocked = is_weapon_unlocked(entry_id)
+			counters = "Runs %d • Vitórias %d • Derrotas %d • Abates %d • Melhor nível %d%s" % [
+				weapon_runs, weapon_victories, weapon_defeats, weapon_kills, weapon_best,
+				" • EQUIPADA" if unlocked and selected_weapon_id() == entry_id else "",
+			]
 	return {"unlocked": unlocked, "counters": counters}
 
 
@@ -803,7 +910,8 @@ func unlocked_character_ids() -> Array:
 func daily_config_for(date_string: String = "") -> Dictionary:
 	var date := date_string if not date_string.is_empty() else GameModeCatalogScript.local_date_string()
 	return GameModeCatalogScript.daily_config(
-		date, Array(unlocked_terrain_ids), unlocked_character_ids(), unlocked_ability_ids()
+		date, Array(unlocked_terrain_ids), unlocked_character_ids(), unlocked_ability_ids(),
+		unlocked_weapon_ids()
 	)
 
 
@@ -993,7 +1101,7 @@ func _record_detailed_stats(result: Dictionary, total_coins: int) -> void:
 		var segment_entry := _nested_entry(stats, "by_terrain", str(segment_terrain_id))
 		segment_entry["runs"] = int(segment_entry.get("runs", 0)) + maxi(0, int(terrain_segments[segment_terrain_id]))
 	var terrain_entry := _nested_entry(stats, "by_terrain", str(result.get("terrain_id", "")))
-	if not terrain_entry.is_empty() and terrain_segments.is_empty():
+	if not str(result.get("terrain_id", "")).is_empty() and terrain_segments.is_empty():
 		terrain_entry["runs"] = int(terrain_entry.get("runs", 0)) + 1
 		terrain_entry["victories" if victory else "defeats"] = \
 			int(terrain_entry.get("victories" if victory else "defeats", 0)) + 1
@@ -1028,7 +1136,7 @@ func _record_detailed_stats(result: Dictionary, total_coins: int) -> void:
 	var character_entry := _nested_entry(
 		stats, "by_character", str(result.get("character_id", ""))
 	)
-	if not character_entry.is_empty():
+	if not str(result.get("character_id", "")).is_empty():
 		character_entry["runs"] = int(character_entry.get("runs", 0)) + 1
 		character_entry["victories" if victory else "defeats"] = \
 			int(character_entry.get("victories" if victory else "defeats", 0)) + 1
@@ -1036,6 +1144,16 @@ func _record_detailed_stats(result: Dictionary, total_coins: int) -> void:
 		character_entry["best_level"] = maxi(
 			int(character_entry.get("best_level", 0)), level
 		)
+
+	var weapon_entry := _nested_entry(
+		stats, "by_weapon", str(result.get("weapon_id", WeaponCatalogScript.DEFAULT_WEAPON_ID))
+	)
+	if not str(result.get("weapon_id", "")).is_empty():
+		weapon_entry["runs"] = int(weapon_entry.get("runs", 0)) + 1
+		weapon_entry["victories" if victory else "defeats"] = \
+			int(weapon_entry.get("victories" if victory else "defeats", 0)) + 1
+		weapon_entry["kills"] = int(weapon_entry.get("kills", 0)) + kills
+		weapon_entry["best_level"] = maxi(int(weapon_entry.get("best_level", 0)), level)
 
 	_merge_counter_map("kills_by_archetype", result.get("kills_by_archetype", {}))
 	_merge_counter_map("encounters_by_archetype", result.get("encounters_by_archetype", {}))
@@ -1098,6 +1216,8 @@ func _push_run_history(result: Dictionary, total_coins: int, daily_bonus_coins: 
 		"boss_name": str(result.get("boss_name", "")),
 		"character_id": str(result.get("character_id", "")),
 		"character_name": str(result.get("character_name", "")),
+		"weapon_id": str(result.get("weapon_id", WeaponCatalogScript.DEFAULT_WEAPON_ID)),
+		"weapon_name": str(result.get("weapon_name", "")),
 		"victory": bool(result.get("victory", false)),
 		"expert_mode": bool(result.get("expert_mode", false)),
 		"early_summon": bool(result.get("early_summon", false)),

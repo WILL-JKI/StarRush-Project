@@ -12,6 +12,7 @@ class_name GameModeCatalog
 const TerrainCatalog := preload("res://arenas/terrain_catalog.gd")
 const ShopCatalogScript := preload("res://core/shop_catalog.gd")
 const UpgradeCatalogScript := preload("res://core/upgrade_catalog.gd")
+const WeaponCatalogScript := preload("res://core/weapon_catalog.gd")
 
 const DEFAULT_MODE_ID := "normal"
 const TERRAIN_ORDER := ["floresta_1", "floresta_2", "floresta_3", "floresta_4"]
@@ -45,7 +46,7 @@ const MODES: Array[Dictionary] = [
 		"id": "daily", "name": "Desafio Diário", "icon": "☀",
 		"requirement_completed": ["floresta_1"],
 		"requirement_text": "Conclua a Floresta 1",
-		"description": "Seed da data local fixa terreno, personagem, 3 modificadores e 2 cartas iniciais. Repetir no mesmo dia é treino.",
+		"description": "Seed da data local fixa terreno, personagem, arma desbloqueada, 3 modificadores e 2 cartas iniciais. Repetir no mesmo dia é treino.",
 		"reward_text": "Recompensa normal + bônus de 150 moedas só na primeira vitória do dia.",
 	},
 	{
@@ -241,7 +242,8 @@ static func daily_config(
 	date_string: String,
 	unlocked_terrain_ids: Array,
 	unlocked_character_ids: Array,
-	unlocked_ability_ids: Array
+	unlocked_ability_ids: Array,
+	unlocked_weapon_ids: Array = []
 ) -> Dictionary:
 	var seed_value := seed_for_date(date_string)
 	var rng := RandomNumberGenerator.new()
@@ -295,12 +297,25 @@ static func daily_config(
 		starting_cards.append(str(card_pool[index]))
 		card_pool.remove_at(index)
 	var terrain := TerrainCatalog.get_terrain(terrain_id)
+	# Fluxo separado para a arma: não desloca terreno/personagem/
+	# modificadores/cartas que a seed já escolhia antes do item 17.
+	var weapons: Array = []
+	for weapon in WeaponCatalogScript.get_all():
+		var candidate_id := str(weapon.get("id", ""))
+		if unlocked_weapon_ids.has(candidate_id):
+			weapons.append(candidate_id)
+	if weapons.is_empty():
+		weapons = [WeaponCatalogScript.DEFAULT_WEAPON_ID]
+	var weapon_rng := RandomNumberGenerator.new()
+	weapon_rng.seed = maxi(1, seed_value ^ 0x5eed17)
+	var weapon_id := str(weapons[weapon_rng.randi_range(0, weapons.size() - 1)])
 	return {
 		"mode_id": "daily",
 		"date": date_string,
 		"seed": seed_value,
 		"terrain_id": terrain_id,
 		"character_id": character_id,
+		"weapon_id": weapon_id,
 		"modifier_ids": modifier_ids,
 		"starting_card_ids": starting_cards,
 		"duration_seconds": minf(float(terrain.get("duration_seconds", 300)), 420.0),

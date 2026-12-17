@@ -11,6 +11,7 @@ class_name RunBuild
 signal build_changed
 
 const UpgradeCatalogScript := preload("res://core/upgrade_catalog.gd")
+const WeaponCatalogScript := preload("res://core/weapon_catalog.gd")
 
 var stacks: Dictionary = {}
 var run_coins: int = 0
@@ -22,6 +23,7 @@ var _run_manager: Node
 var _base: Dictionary = {}
 var _scene_base: Dictionary = {}
 var character_config: Dictionary = {}
+var weapon_config: Dictionary = WeaponCatalogScript.get_weapon(WeaponCatalogScript.DEFAULT_WEAPON_ID)
 var _orbit_angle: float = 0.0
 var _orbit_blades: Array[Dictionary] = []
 var _orbit_hit_cooldowns: Dictionary = {}
@@ -59,16 +61,36 @@ func _ready() -> void:
 ## `character` é a entrada do ShopCatalog do personagem selecionado: os
 ## multiplicadores dele viram a base da run (upgrades somam por cima e o
 ## reset volta para essa base, sem vazar para a próxima run/personagem).
-func setup(player: CharacterBody3D, run_manager: Node, character: Dictionary = {}) -> void:
+func setup(player: CharacterBody3D, run_manager: Node, character: Dictionary = {}, weapon: Dictionary = {}) -> void:
 	_player = player
 	_run_manager = run_manager
 	if not character.is_empty():
 		character_config = character.duplicate(true)
+	if not weapon.is_empty():
+		weapon_config = WeaponCatalogScript.get_weapon(str(weapon.get("id", WeaponCatalogScript.DEFAULT_WEAPON_ID)))
 	if _scene_base.is_empty():
 		_capture_base_stats()
 	_recompute_base_from_character()
 	_apply_stats(false)
 	_refresh_orbit_blades()
+
+
+## Troca a arma inicial da run. O uso legítimo é no setup (seleção salva/
+## Diário/modo); o F1 chama com `dev=true` e a run perde o crédito.
+func set_weapon(weapon: Dictionary, dev: bool = false) -> bool:
+	if weapon.is_empty() or not WeaponCatalogScript.has_weapon(str(weapon.get("id", ""))):
+		return false
+	if dev:
+		_mark_dev_taint("arma trocada pelo Modo Dev")
+	weapon_config = WeaponCatalogScript.get_weapon(str(weapon.get("id", "")))
+	_recompute_base_from_character()
+	_apply_stats(true)
+	build_changed.emit()
+	return true
+
+
+func weapon_id() -> String:
+	return str(weapon_config.get("id", WeaponCatalogScript.DEFAULT_WEAPON_ID))
 
 
 func set_modifier_effects(effects: Dictionary) -> void:
@@ -85,6 +107,7 @@ func export_build_state() -> Dictionary:
 		"rerolls_left": rerolls_left,
 		"bans_left": bans_left,
 		"banned_upgrade_ids": banned_upgrade_ids.duplicate(),
+		"weapon_id": weapon_id(),
 	}
 
 
@@ -96,6 +119,10 @@ func restore_build_state(state: Dictionary) -> void:
 	bans_left = maxi(0, int(state.get("bans_left", bans_left)))
 	banned_upgrade_ids = (state.get("banned_upgrade_ids", []) as Array).duplicate() \
 		if state.get("banned_upgrade_ids", []) is Array else []
+	var restored_weapon_id := str(state.get("weapon_id", ""))
+	if WeaponCatalogScript.has_weapon(restored_weapon_id):
+		weapon_config = WeaponCatalogScript.get_weapon(restored_weapon_id)
+		_recompute_base_from_character()
 	_apply_stats(true)
 	_refresh_orbit_blades()
 	_refresh_drones()
@@ -326,8 +353,12 @@ func dev_prepare_evolution(evolution_id: String) -> bool:
 
 
 func summary_text() -> String:
+	var weapon_text := "%s • %s" % [
+		str(character_config.get("name", "Tsuba")),
+		str(weapon_config.get("name", "Bolt Equilibrado")),
+	]
 	if stacks.is_empty():
-		var empty_text := "Build: nenhuma melhoria ainda"
+		var empty_text := weapon_text + "\nBuild: nenhuma melhoria ainda"
 		if strategy_unlocked:
 			empty_text += "\nEstratégia: %d rerolls • %d banimento" % [rerolls_left, bans_left]
 		return empty_text
@@ -338,7 +369,7 @@ func summary_text() -> String:
 			parts.append("%s ×%d" % [str(upgrade.get("name", "")), count])
 	if run_coins > 0:
 		parts.append("Moedas ×%d" % run_coins)
-	var text := "Build: " + " • ".join(parts)
+	var text := weapon_text + "\nBuild: " + " • ".join(parts)
 	var names := synergy_names()
 	if not names.is_empty():
 		text += "\nSinergias: " + " • ".join(names)
@@ -415,9 +446,9 @@ func _recompute_base_from_character() -> void:
 		"move_speed": float(_scene_base["move_speed"]) * float(mult.get("move_speed", 1.0)),
 		"sprint_speed": float(_scene_base["sprint_speed"]) * float(mult.get("sprint_speed", 1.0)),
 		"dash_cooldown": float(_scene_base["dash_cooldown"]) * float(mult.get("dash_cooldown", 1.0)),
-		"attack_damage": float(_scene_base["attack_damage"]) * float(mult.get("attack_damage", 1.0)),
-		"attack_cooldown": float(_scene_base["attack_cooldown"]) * float(mult.get("attack_cooldown", 1.0)),
-		"projectile_speed": float(_scene_base["projectile_speed"]),
+		"attack_damage": float(weapon_config.get("damage", _scene_base["attack_damage"])) * float(mult.get("attack_damage", 1.0)),
+		"attack_cooldown": float(weapon_config.get("cooldown", _scene_base["attack_cooldown"])) * float(mult.get("attack_cooldown", 1.0)),
+		"projectile_speed": float(weapon_config.get("projectile_speed", _scene_base["projectile_speed"])) * float(mult.get("projectile_speed", 1.0)),
 		"max_hp": float(_scene_base["max_hp"]) * float(mult.get("max_hp", 1.0)),
 	}
 
@@ -439,6 +470,8 @@ func _apply_stats(preserve_hp_ratio: bool) -> void:
 	)
 	var weapon := _player.get_node_or_null("Weapon")
 	if weapon != null:
+		if weapon.has_method("set_weapon_config"):
+			weapon.call("set_weapon_config", weapon_config)
 		weapon.set("attack_damage", float(_base["attack_damage"]) * damage_multiplier())
 		weapon.set(
 			"attack_cooldown",

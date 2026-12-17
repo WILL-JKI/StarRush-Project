@@ -3,7 +3,7 @@ class_name CodexUI
 
 ## Códice/conquistas/estatísticas/histórico no hub (item 13).
 ## Painel grande e rolável, pensado para 1280x720, mouse e teclado:
-## abas são botões focáveis, [1-8] troca de aba com o painel aberto e
+## abas são botões focáveis, [1-9] troca de aba com o painel aberto e
 ## [Esc] fecha pelo hub. Dados vêm do MetaProgression + catálogos.
 
 const AchievementCatalogScript := preload("res://core/achievement_catalog.gd")
@@ -18,6 +18,7 @@ const TABS := [
 	{"id": "abilities", "label": "Habilidades"},
 	{"id": "terrains", "label": "Terrenos"},
 	{"id": "characters", "label": "Personagens"},
+	{"id": "weapons", "label": "Armas"},
 ]
 
 var _meta: Node
@@ -77,7 +78,7 @@ func _build() -> void:
 	_subtitle_label.add_theme_color_override("font_color", Color(0.82, 0.90, 1.0))
 	vbox.add_child(_subtitle_label)
 	# Duas fileiras de abas: progresso primeiro, códice depois.
-	for row_tabs in [TABS.slice(0, 3), TABS.slice(3)]:
+	for row_tabs in [TABS.slice(0, 3), TABS.slice(3, 6), TABS.slice(6)]:
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 6)
 		vbox.add_child(row)
@@ -129,7 +130,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		var key := (event as InputEventKey).keycode
-		if key >= KEY_1 and key <= KEY_8:
+		if key >= KEY_1 and key <= KEY_9:
 			_select_tab(str(TABS[key - KEY_1]["id"]))
 			get_viewport().set_input_as_handled()
 			return
@@ -313,6 +314,8 @@ func _build_stats() -> void:
 		["encounters", "victories", "defeats"])
 	_add_map_section("Por personagem", stats.get("by_character", {}),
 		["runs", "victories", "defeats", "kills", "best_level"])
+	_add_map_section("Por arma inicial", stats.get("by_weapon", {}),
+		["runs", "victories", "defeats", "kills", "best_level"])
 	_add_counter_section("Abates por arquétipo", stats.get("kills_by_archetype", {}))
 	_add_counter_section("Elites por modificador", stats.get("elite_kills_by_modifier", {}))
 	_add_counter_section("Itens coletados", stats.get("items_by_id", {}))
@@ -374,8 +377,9 @@ func _build_history() -> void:
 			str(entry.get("terrain_name", entry.get("terrain_id", ""))),
 			str(entry.get("date_iso", "")).replace("T", " "),
 		], 16, Color(0.55, 1.0, 0.70) if bool(entry.get("victory", false)) else Color(1.0, 0.62, 0.55))
-		_card_label(card, "%s vs %s • nível %d • abates %d • +%d moedas • %s%s%s" % [
+		_card_label(card, "%s (%s) vs %s • nível %d • abates %d • +%d moedas • %s%s%s" % [
 			str(entry.get("character_name", entry.get("character_id", ""))),
+			str(entry.get("weapon_name", entry.get("weapon_id", "Bolt Equilibrado"))),
 			str(entry.get("boss_name", entry.get("boss_id", "sem boss"))),
 			int(entry.get("level", 0)), int(entry.get("kills", 0)),
 			int(entry.get("coins", 0)),
@@ -448,6 +452,8 @@ func _locked_hint(category: String) -> String:
 			return "Desbloqueie este terreno concluindo o anterior."
 		"characters":
 			return "Compre este personagem na loja para revelar."
+		"weapons":
+			return "Compre esta arma inicial na loja para revelar."
 	return "Ainda não descoberto."
 
 

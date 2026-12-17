@@ -17,7 +17,9 @@ class_name ShopCatalog
 ##   de longo prazo.
 ##
 ## Para adicionar item: nova entrada em ITEMS com id único. Para personagem
-## novo: entrada em CHARACTERS + item de loja com `character_id`.
+## novo: entrada em CHARACTERS + item de loja com `character_id`. Armas
+## iniciais vivem em `core/weapon_catalog.gd`; aqui ficam só os itens de
+## compra com `weapon_id` (seleção é por personagem, no MetaProgression).
 
 const DEFAULT_CHARACTER_ID := "tsuba"
 
@@ -26,27 +28,33 @@ const CHARACTERS: Array[Dictionary] = [
 		"id": "tsuba",
 		"name": "Tsuba",
 		"description": "A exploradora original. Equilibrada em tudo, sem fraqueza clara.",
-		"passive": "Passiva: nenhuma (base de comparação).",
+		"passive": "Passiva — Equilíbrio: +6% velocidade de projétil e nenhuma penalidade; a base confiável para qualquer arma.",
+		"passive_id": "equilibrium",
+		"recommended_weapon_id": "bolt",
 		"scene_path": "res://characters/tsuba/tsuba.tscn",
 		"price": 0,
 		"stat_multipliers": {
 			"move_speed": 1.0, "sprint_speed": 1.0, "dash_cooldown": 1.0,
 			"attack_damage": 1.0, "attack_cooldown": 1.0, "max_hp": 1.0,
+			"projectile_speed": 1.06,
 		},
 		"outline_color": Color(0.006104508, 0.066965304, 0.0, 1.0),
 		"accessory_color": Color(0.45, 0.95, 1.0),
-		"accessory": "",
+		"accessory": "explorer_crest",
 	},
 	{
 		"id": "yuna",
 		"name": "Yuna, a Cometa",
 		"description": "Prima veloz da Tsuba que corre atrás de estrelas cadentes. Joga no limite: rápida e frágil.",
-		"passive": "Passiva: +12% velocidade, dash recarrega 15% mais rápido, -10% de vida máxima.",
+		"passive": "Passiva — Cometa: +12% velocidade e dash recarrega 15% mais rápido; -10% de vida máxima.",
+		"passive_id": "comet_dash",
+		"recommended_weapon_id": "rapid",
 		"scene_path": "res://characters/tsuba/tsuba.tscn",
 		"price": 300,
 		"stat_multipliers": {
 			"move_speed": 1.12, "sprint_speed": 1.12, "dash_cooldown": 0.85,
 			"attack_damage": 1.0, "attack_cooldown": 1.0, "max_hp": 0.90,
+			"projectile_speed": 1.0,
 		},
 		"outline_color": Color(0.85, 0.25, 0.75, 1.0),
 		"accessory_color": Color(1.0, 0.45, 0.9),
@@ -56,13 +64,15 @@ const CHARACTERS: Array[Dictionary] = [
 		"id": "bram",
 		"name": "Bram, o Baluarte",
 		"description": "Guardião lento e pesado que transforma posicionamento em sobrevivência. Bate mais forte, mas demora para reposicionar.",
-		"passive": "Passiva: +25% vida máxima, +10% dano, começa cada run com escudo de 25; -8% velocidade e disparo 8% mais lento.",
+		"passive": "Passiva — Baluarte: +25% vida máxima, +10% dano e escudo inicial de 25; -8% velocidade, disparo 8% mais lento e projétil 6% mais lento.",
 		"passive_id": "bulwark_shield",
+		"recommended_weapon_id": "orb",
 		"scene_path": "res://characters/tsuba/tsuba.tscn",
 		"price": 450,
 		"stat_multipliers": {
 			"move_speed": 0.92, "sprint_speed": 0.92, "dash_cooldown": 1.0,
 			"attack_damage": 1.10, "attack_cooldown": 1.08, "max_hp": 1.25,
+			"projectile_speed": 0.94,
 		},
 		"outline_color": Color(0.95, 0.55, 0.12, 1.0),
 		"accessory_color": Color(1.0, 0.68, 0.22),
@@ -161,10 +171,56 @@ const ITEMS: Array[Dictionary] = [
 		"unlock_id": "strategy_table",
 		"requires_completed_terrain": "floresta_1",
 	},
+	{
+		"id": "weapon_scatter",
+		"category": "armas",
+		"name": "Dispersão Tripla",
+		"description": "Arma inicial: 3 fragmentos em leque, alcance curto. DPS teórico 167 se os três acertarem.",
+		"price": 160,
+		"character_id": "",
+		"weapon_id": "scatter",
+		"unlock_id": "",
+		"requires_completed_terrain": "",
+	},
+	{
+		"id": "weapon_rapid",
+		"category": "armas",
+		"name": "Rajada Cometa",
+		"description": "Arma inicial: cadência extrema e dano baixo, leve dispersão. DPS teórico 182 com mira acompanhando o alvo. Exige concluir a Floresta 1.",
+		"price": 220,
+		"character_id": "",
+		"weapon_id": "rapid",
+		"unlock_id": "",
+		"requires_completed_terrain": "floresta_1",
+	},
+	{
+		"id": "weapon_lance",
+		"category": "armas",
+		"name": "Lança Perfurante",
+		"description": "Arma inicial: tiro lento e pesado que perfura até 4 alvos/segmentos extras com falloff. DPS teórico 169 em alvo único. Exige concluir a Floresta 1.",
+		"price": 300,
+		"character_id": "",
+		"weapon_id": "lance",
+		"unlock_id": "",
+		"requires_completed_terrain": "floresta_1",
+	},
+	{
+		"id": "weapon_orb",
+		"category": "armas",
+		"name": "Orbe do Eclipse",
+		"description": "Arma inicial: projétil lento que explode em área (até 8 alvos, falloff na borda). DPS teórico 170 em alvo único. Exige concluir a Floresta 2.",
+		"price": 380,
+		"character_id": "",
+		"weapon_id": "orb",
+		"unlock_id": "",
+		"requires_completed_terrain": "floresta_2",
+	},
+
 ]
 
 const CATEGORIES: Array[Dictionary] = [
 	{"id": "personagens", "name": "Personagens"},
+	{"id": "armas", "name": "Armas"},
 	{"id": "habilidades", "name": "Habilidades"},
 	{"id": "opcoes", "name": "Opções"},
 ]

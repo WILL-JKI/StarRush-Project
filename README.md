@@ -2,7 +2,7 @@
 
 Protótipo 3D de **Boss Rush** feito em **Godot 4.8**. Você controla a **Tsuba** em arenas de teste e enfrenta bosses a partir de um hub de debug. Os bosses atuais são o **Rei Geleia**, uma geleia coroada simples e fácil de acertar para novos jogadores; o **Destroyer Serpent**, uma serpente metálica procedural com vários ataques e uma fase 2 colossal; e **Aurelia & Serena — Irmãs da Dança**, duelistas procedurais com duas barras de vida: Aurelia corpo a corpo e Serena maga à distância, em coreografia sincronizada na fase 2; e **Vesper, a Tecelã do Eclipse**, mariposa-aranha celestial com âncoras destrutíveis que expõem o núcleo e uma fase Eclipse que apaga a arena.
 
-O loop pretendido é estilo Vampire Survivors/Megabonk: escolher um **terreno** (Floresta 1, 2, 3, 4...), se preparar derrotando monstros e juntando upgrades, e então enfrentar o boss dono do terreno. A seleção de terrenos, a fundação da preparação, a escolha de upgrades e a transição formal para o boss já existem: ao entrar, o timer do terreno começa, monstros surgem em horda e dropam XP; subir de nível pausa o jogo e oferece 3 cartas; nos últimos 10 segundos há aviso de contagem e, quando o tempo acaba (ou ao invocar antes com **B**), o boss do terreno surge com telegraph e um breve respiro antes de a luta começar. Derrotar o boss conclui o terreno e desbloqueia o próximo. As moedas da run são permanentes e alimentam a **loja fora da run** no hub (personagens, habilidades novas no pool de level up e opções como Modo Expert e Troca de Boss), com progresso salvo entre sessões.
+O loop pretendido é estilo Vampire Survivors/Megabonk: escolher um **terreno** (Floresta 1, 2, 3, 4...), se preparar derrotando monstros e juntando upgrades, e então enfrentar o boss dono do terreno. A seleção de terrenos, a fundação da preparação, a escolha de upgrades e a transição formal para o boss já existem: ao entrar, o timer do terreno começa, monstros surgem em horda e dropam XP; subir de nível pausa o jogo e oferece 3 cartas; nos últimos 10 segundos há aviso de contagem e, quando o tempo acaba (ou ao invocar antes com **B**), o boss do terreno surge com telegraph e um breve respiro antes de a luta começar. Derrotar o boss conclui o terreno e desbloqueia o próximo. As moedas da run são permanentes e alimentam a **loja fora da run** no hub (personagens, habilidades novas no pool de level up e opções como Modo Expert e Troca de Boss), com progresso salvo entre sessões. Personagem e **arma inicial** são escolhas horizontais fora da run: a seleção de arma é salva separadamente para cada personagem.
 
 ## Requisitos
 
@@ -53,9 +53,25 @@ O pool mistura status e habilidades automáticas, com raridades (comum/incomum/r
 
 **Sinergias** recompensam montar conjuntos: Circuito Fechado (Corrente + Cadência), Terreno Hostil (Gelo + área), Passo Cortante (Espinhos + recarga do dash), Esquadrão Orbital (Drone + Lâminas) e Bombardeio Coordenado (Míssil + Meteoros). **Evoluções** aparecem como carta especial garantida quando a habilidade está no máximo e o parceiro certo foi pego: Corona de Lâminas, Tempestade Perfeita e Zero Absoluto. A build é só da run: reiniciar com **R** limpa upgrades, sinergias, evoluções e banimentos e restaura os stats base do personagem.
 
+## Personagens e armas iniciais
+
+Tsuba, Yuna e Bram compartilham o modelo rigado por enquanto, mas têm silhueta procedural, cores e arma flutuante próprias no hub e na arena. Passivas: **Tsuba — Equilíbrio** (+6% velocidade de projétil, sem penalidade; recomenda Bolt), **Yuna — Cometa** (+12% velocidade, dash 15% mais rápido, −10% HP; recomenda Rajada) e **Bram — Baluarte** (+25% HP, +10% dano, escudo inicial de 25; mais lento e projétil 6% mais lento; recomenda Orbe). A recomendação é só guia: qualquer personagem pode equipar qualquer arma desbloqueada, e a escolha fica salva por personagem.
+
+DPS teórico abaixo usa personagem base, sem upgrades/hazard/modificadores/tempo de mira. Dispersão pressupõe os 3 projéteis acertando; Lança/Orbe mostram alvo único (perfurar/área somam contra grupos, com falloff/teto):
+
+| Arma | Dano | Cadência | Vel. projétil | Alcance | Especial | DPS teórico | Desbloqueio |
+| --- | ---: | ---: | ---: | ---: | --- | ---: | --- |
+| Bolt Equilibrado | 35 | 0,20s | 48 | ~96m | Preciso e versátil | 175 | Inicial |
+| Dispersão Tripla | 3×15 | 0,27s | 38 | ~24m | Leque de 7° | 167 (3 acertos) | 160 moedas |
+| Rajada Cometa | 10 | 0,055s | 52 | ~70m | Leve dispersão | 182 | 220 moedas + concluir Floresta 1 |
+| Lança Perfurante | 105 | 0,62s | 34 | ~82m | Perfura +4, falloff ×0,78 | 169 | 300 moedas + concluir Floresta 1 |
+| Orbe do Eclipse | 78 | 0,46s | 27 | ~59m | Explosão 3,6m, até 8 alvos | 170 | 380 moedas + concluir Floresta 2 |
+
+Todas respeitam cobertura sólida, escudo frontal do escudeiro (flanquear continua valendo), mira de mouse/gamepad com assistência leve e os upgrades de dano/cadência/velocidade de projétil. Projéteis são reutilizados em pool (teto de 80) e limpos na transição/restart sem destruir o pool. O Desafio Diário fixa uma arma entre as desbloqueadas pela seed do dia.
+
 ## Loja fora da run e save
 
-No painel de terrenos do hub, **Abrir Loja** mostra saldo, personagem e estatísticas, com abas **Personagens / Habilidades / Opções** e compra com confirmação:
+No painel de terrenos do hub, **Abrir Loja** mostra saldo, personagem e estatísticas, com abas **Personagens / Armas / Habilidades / Opções** e compra com confirmação:
 
 | Item | Preço | Efeito |
 | --- | ---: | --- |
@@ -68,6 +84,10 @@ No painel de terrenos do hub, **Abrir Loja** mostra saldo, personagem e estatís
 | Drone Companheiro (habilidade) | 260 | Entra no pool: drone orbital que atira; stacks 3/5 adicionam drones (exige concluir a Floresta 1) |
 | Espinhos do Dash (habilidade) | 220 | Entra no pool: dash deixa trilha que fere e desacelera monstros (exige concluir a Floresta 1) |
 | Mesa de Estratégia (opção) | 320 | Por run: 2 rerolls de cartas **[Q]** e 1 banimento **[Shift+1/2/3]** no level up (exige concluir a Floresta 1) |
+| Dispersão Tripla (arma) | 160 | 3 projéteis em leque, curto alcance |
+| Rajada Cometa (arma) | 220 | Cadência extrema, dano baixo (exige concluir a Floresta 1) |
+| Lança Perfurante (arma) | 300 | Tiro pesado que perfura alvos/segmentos (exige concluir a Floresta 1) |
+| Orbe do Eclipse (arma) | 380 | Explosão em área (exige concluir a Floresta 2) |
 
 A loja vende desbloqueios horizontais, não status permanente. O **Modo Expert** liga/desliga no hub ou na loja e aparece no HUD e no resultado. A **Troca de Boss** nunca conclui nem desbloqueia terreno pela primeira vez. Tudo persiste em `user://starrush_save.json` (JSON versionado, com backup `.bak`, migração de saves antigos e recuperação de arquivo corrompido); o **F1** tem dar moedas de teste e resetar o save com confirmação.
 
@@ -76,7 +96,7 @@ A loja vende desbloqueios horizontais, não status permanente. O **Modo Expert**
 No painel do portal, escolha o modo antes do terreno (teclado/gamepad navegam nos botões):
 
 - **Normal** (sempre disponível): um terreno, preparação e o boss dele. É o único modo que conclui/desbloqueia terreno.
-- **Desafio Diário** (após concluir a Floresta 1): a seed da data local fixa terreno e personagem entre os desbloqueados, 3 modificadores legíveis (positivo/desafio/misto, ex.: XP Abundante, Horda Densa, Canhão de Vidro, Dash Infinito, Cartas Raras) e 2 cartas iniciais. Recompensa normal + **bônus de 150 moedas só na primeira vitória do dia**; repetir no mesmo dia é treino. Melhor score/data ficam salvos, sem servidor.
+- **Desafio Diário** (após concluir a Floresta 1): a seed da data local fixa terreno, personagem e arma entre os desbloqueados, 3 modificadores legíveis (positivo/desafio/misto, ex.: XP Abundante, Horda Densa, Canhão de Vidro, Dash Infinito, Cartas Raras) e 2 cartas iniciais. Recompensa normal + **bônus de 150 moedas só na primeira vitória do dia**; repetir no mesmo dia é treino. Melhor score/data ficam salvos, sem servidor.
 - **Boss Rush** (após concluir as 4 Florestas): os 4 bosses em sequência, cada um no seu terreno/hazard, com preparação curta (90s, depois 75s), build mantida, cura de 35% entre bosses e timer total. Paga 55% da base de cada terreno por boss + 250 ao completar; morrer encerra (parcial do segmento atual + acumulado).
 - **Endless** (após concluir a Floresta 4): ciclos de 3 minutos de preparação + boss, girando pelos terrenos, com escala de inimigos/boss de +12% por ciclo, cura de 25% ao avançar e build mantida. Paga 50 + 30×ciclo moedas por boss; o objetivo é sobreviver — morrer encerra e grava o recorde de ciclo/tempo/abates.
 
@@ -84,12 +104,12 @@ Modos especiais aceitam o Modo Expert empilhado, mostram recordes no hub/códice
 
 ## Conquistas, códice e estatísticas
 
-No painel de terrenos do hub, **★ Códice / Conquistas / Estatísticas** abre um painel com abas (mouse, foco de teclado ou teclas **1–8**; **Esc** fecha):
+No painel de terrenos do hub, **★ Códice / Conquistas / Estatísticas** abre um painel com abas (mouse, foco de teclado ou teclas **1–9**; **Esc** fecha):
 
-- **Conquistas**: 30 objetivos de longo prazo — primeira vitória, cada boss, todos os terrenos, Modo Expert, invocação antecipada, elites, eventos, objetivos secundários, evolução, sinergias, compras, elenco completo, nível alto, boss sem tomar dano e mais. Cada uma mostra progresso, paga moedas uma única vez ao desbloquear (com toast na tela) e algumas concedem um **título cosmético** equipável.
-- **Estatísticas**: runs/vitórias/derrotas por terreno, boss e personagem; abates por arquétipo e elites por modificador; gemas, itens, eventos e objetivos; invocações antecipadas e vitórias Expert; moedas ganhas/gastas; tempo jogado/preparação/boss; maior nível; dano causado/recebido; sinergias e evoluções usadas.
-- **Histórico**: as últimas 20 runs legítimas com data, terreno, personagem, resultado, nível, abates, moedas e build.
-- **Códice** (Bosses / Inimigos / Habilidades / Terrenos / Personagens): descrição, dicas, stats base e contadores de encontros/abates/vitórias. Entradas começam como **???** e revelam ao encontrar, derrotar, comprar ou concluir.
+- **Conquistas**: 38 objetivos de longo prazo — primeira vitória, cada boss, todos os terrenos, Modo Expert, invocação antecipada, elites, eventos, objetivos secundários, evolução, sinergias, compras, elenco completo, nível alto, boss sem tomar dano e mais. Cada uma mostra progresso, paga moedas uma única vez ao desbloquear (com toast na tela) e algumas concedem um **título cosmético** equipável.
+- **Estatísticas**: runs/vitórias/derrotas por terreno, boss, personagem e arma inicial; abates por arquétipo e elites por modificador; gemas, itens, eventos e objetivos; invocações antecipadas e vitórias Expert; moedas ganhas/gastas; tempo jogado/preparação/boss; maior nível; dano causado/recebido; sinergias e evoluções usadas.
+- **Histórico**: as últimas 20 runs legítimas com data, terreno, personagem, resultado, arma, nível, abates, moedas e build.
+- **Códice** (Bosses / Inimigos / Habilidades / Terrenos / Personagens / Armas): descrição, dicas, stats base e contadores de encontros/abates/vitórias. Entradas começam como **???** e revelam ao encontrar, derrotar, comprar ou concluir.
 
 Runs de debug (qualquer intervenção do F1 na run, ajuste manual de HP, boss manual sem Troca comprada, terreno desbloqueado só na sessão) não contam para moedas, estatísticas, conquistas nem códice. Abrir o painel F1 sem intervir, e a invocação antecipada legítima, não marcam debug.
 
@@ -150,7 +170,7 @@ O autoload `DevMode` (`core/dev_mode.gd`) abre um painel de debug com:
 - cura do jogador;
 - controles do boss atual (forçar fase 2, resetar e derrotar), encontrados pelo grupo `"boss"`;
 - terreno atual/desbloqueados/concluídos e botões para desbloquear/concluir na sessão (teste, sem gravar) ou restaurar o progresso do save;
-- save/loja/conquistas: saldo, compras, personagem, expert, estatísticas, dar +500 moedas (teste), conceder a próxima conquista sem moedas, somar +100 abates de teste e resetar o save com confirmação (limpa conquistas/histórico também);
+- save/loja/conquistas: saldo, compras, personagem/arma, expert, estatísticas, ciclar arma de teste (debug, sem crédito), dar +500 moedas (teste), conceder a próxima conquista sem moedas, somar +100 abates de teste e resetar o save com confirmação (limpa conquistas/histórico também);
 - controles da run: timer −60s/10s, spawnar o boss agora (debug, sem bônus), invocar antecipado legítimo (com bônus), limpar/spawnar monstros (arquétipos/elite/eventos/item), dar XP, upgrades, sinergias/evoluções/estratégia de teste, ativar o hazard do terreno, completar o próximo objetivo (run vira debug), trocar para o próximo terreno e leitura de escala/último resultado;
 - teleporte rápido entre hub, Boss Arena, planície natural e arena inicial.
 
@@ -185,6 +205,7 @@ res://
 │   ├── polish_overlay.gd       # Pausa, configurações, ajuda, tutorial e feedback
 │   ├── dev_mode.gd             # Autoload do Modo Dev (F1)
 │   ├── meta_progression.gd     # Autoload do save/moeda/loja fora da run
+│   ├── weapon_catalog.gd       # Armas iniciais (stats/DPS/preço/requisito)
 │   ├── shop_catalog.gd         # Catálogo da loja e dos personagens
 │   ├── shop_ui.gd              # Painel da loja no hub
 │   ├── achievement_catalog.gd  # Catálogo de conquistas

@@ -1,5 +1,15 @@
 extends Node
 
+## Ataque primário + pool de projéteis (item 17).
+##
+## `attack_damage`, `attack_cooldown` e `projectile_speed` continuam sendo
+## os valores efetivos da run (arma × personagem × upgrades), para DevMode,
+## HUD e testes antigos seguirem lendo a mesma fachada. O padrão do tiro
+## (contagem/dispersão/perfuração/explosão) vem de `weapon_config`.
+
+const WeaponCatalogScript := preload("res://core/weapon_catalog.gd")
+const MAX_POOLED_PROJECTILES := 80
+
 @export var attack_cooldown: float = 0.2
 @export var attack_damage: float = 35.0
 @export var projectile_speed: float = 48.0
@@ -7,7 +17,23 @@ extends Node
 ## Bônus temporário de zona do terreno (ex.: Círculos do Compasso).
 var environment_damage_multiplier: float = 1.0
 var environment_cooldown_multiplier: float = 1.0
+var weapon_config: Dictionary = WeaponCatalogScript.get_weapon(WeaponCatalogScript.DEFAULT_WEAPON_ID)
+
 var _attack_timer: float = 0.0
+var _projectile_pool: Array[PlayerBolt] = []
+var _pool_parent: Node
+
+
+func set_weapon_config(weapon: Dictionary) -> void:
+	if weapon.is_empty():
+		weapon_config = WeaponCatalogScript.get_weapon(WeaponCatalogScript.DEFAULT_WEAPON_ID)
+	else:
+		weapon_config = WeaponCatalogScript.get_weapon(str(weapon.get("id", WeaponCatalogScript.DEFAULT_WEAPON_ID)))
+	_attack_timer = minf(_attack_timer, attack_cooldown)
+
+
+func weapon_id() -> String:
+	return str(weapon_config.get("id", WeaponCatalogScript.DEFAULT_WEAPON_ID))
 
 
 func tick(delta: float) -> void:
@@ -16,6 +42,26 @@ func tick(delta: float) -> void:
 
 func can_fire() -> bool:
 	return _attack_timer <= 0.0
+
+
+func pool_size() -> int:
+	_prune_pool()
+	return _projectile_pool.size()
+
+
+func active_projectile_count() -> int:
+	_prune_pool()
+	var count := 0
+	for bolt in _projectile_pool:
+		if bolt.active:
+			count += 1
+	return count
+
+
+func clear_projectiles() -> void:
+	_prune_pool()
+	for bolt in _projectile_pool:
+		bolt.deactivate()
 
 
 func try_fire(body: CharacterBody3D, camera: Camera3D, visual_root: Node3D) -> bool:
@@ -37,17 +83,91 @@ func try_fire(body: CharacterBody3D, camera: Camera3D, visual_root: Node3D) -> b
 	aim_target = _apply_aim_assist(body, cam_origin, cam_dir, aim_target)
 
 	var spawn_pos := body.global_position + Vector3(0.0, 1.25, 0.0)
-	var bolt := PlayerBolt.new()
-	body.get_parent().add_child(bolt)
-	bolt.setup(spawn_pos, aim_target, attack_damage * clampf(environment_damage_multiplier, 0.35, 2.0), projectile_speed)
+	var base_direction := aim_target - spawn_pos
+	if base_direction.length_squared() < 0.001:
+		base_direction = cam_dir
+	base_direction = base_direction.normalized()
+	var shot_damage := attack_damage * clampf(environment_damage_multiplier, 0.35, 2.0)
+	var directions := _shot_directions(base_direction)
+	var spawned := 0
+	for shot_direction in directions:
+		var bolt := _acquire_projectile(body.get_parent())
+		if bolt == null:
+			continue
+		bolt.setup_weapon(
+			spawn_pos, shot_direction, shot_damage, projectile_speed,
+			weapon_config, body.get_rid()
+		)
+		spawned += 1
+	if spawned <= 0:
+		_attack_timer = 0.0
+		return false
 
 	var audio := get_node_or_null("/root/AudioManager")
 	if audio != null:
-		audio.call("play_sfx", "shoot", randf_range(0.94, 1.06))
+		var pitch := randf_range(0.94, 1.06)
+		match weapon_id():
+			"scatter": pitch *= 0.82
+			"rapid": pitch *= 1.18
+			"lance": pitch *= 0.72
+			"orb": pitch *= 0.62
+		audio.call("play_sfx", "shoot", pitch)
 	var flat_aim := Vector3(aim_target.x - spawn_pos.x, 0.0, aim_target.z - spawn_pos.z)
 	if flat_aim.length_squared() > 0.01 and body.velocity.length_squared() < 0.25:
 		visual_root.rotation.y = atan2(flat_aim.x, flat_aim.z)
 	return true
+
+
+func _shot_directions(base_direction: Vector3) -> Array[Vector3]:
+	var count := maxi(1, int(weapon_config.get("projectile_count", 1)))
+	var spread := deg_to_rad(maxf(0.0, float(weapon_config.get("spread_degrees", 0.0))))
+	var result: Array[Vector3] = []
+	if count == 1 and spread <= 0.0:
+		result.append(base_direction)
+		return result
+	var right := base_direction.cross(Vector3.UP)
+	if right.length_squared() < 0.001:
+		right = Vector3.RIGHT
+	right = right.normalized()
+	var up := right.cross(base_direction).normalized()
+	if count > 1:
+		# Leque determinístico e legível: -spread, centro, +spread.
+		for i in range(count):
+			var fraction := 0.0 if count == 1 else lerpf(-1.0, 1.0, float(i) / float(count - 1))
+			var yaw := spread * fraction
+			var pitch := spread * 0.16 * (1.0 - absf(fraction))
+			result.append((base_direction + right * tan(yaw) + up * tan(pitch)).normalized())
+	else:
+		# Rajada: dispersão pequena aleatória dentro do cone.
+		var yaw := randf_range(-spread, spread)
+		var pitch := randf_range(-spread, spread) * 0.65
+		result.append((base_direction + right * tan(yaw) + up * tan(pitch)).normalized())
+	return result
+
+
+func _acquire_projectile(parent: Node) -> PlayerBolt:
+	if parent == null:
+		return null
+	_prune_pool()
+	if _pool_parent != parent:
+		# Troca de cena/segmento: projéteis antigos pertencem à cena antiga.
+		_projectile_pool.clear()
+		_pool_parent = parent
+	for bolt in _projectile_pool:
+		if not bolt.active:
+			return bolt
+	if _projectile_pool.size() >= MAX_POOLED_PROJECTILES:
+		return null
+	var bolt := PlayerBolt.new()
+	parent.add_child(bolt)
+	_projectile_pool.append(bolt)
+	return bolt
+
+
+func _prune_pool() -> void:
+	for i in range(_projectile_pool.size() - 1, -1, -1):
+		if not is_instance_valid(_projectile_pool[i]):
+			_projectile_pool.remove_at(i)
 
 
 ## Mira assistida leve só no gamepad (item 14): puxa o ponto de mira em

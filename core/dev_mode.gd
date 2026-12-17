@@ -3,6 +3,7 @@ extends CanvasLayer
 const BossCatalog := preload("res://bosses/boss_catalog.gd")
 const TerrainCatalog := preload("res://arenas/terrain_catalog.gd")
 const GameModeCatalogScript := preload("res://core/game_mode_catalog.gd")
+const WeaponCatalogScript := preload("res://core/weapon_catalog.gd")
 
 ## Emitido quando o terreno selecionado ou os desbloqueios mudam (o hub
 ## escuta para atualizar os cartões de seleção).
@@ -30,6 +31,9 @@ var last_run_result: Dictionary = {}
 ## segmentos (Boss Rush/Endless trocam terreno/hazard mantendo build).
 var selected_game_mode_id: String = GameModeCatalogScript.DEFAULT_MODE_ID
 var mode_session: Dictionary = {}
+## Override de arma do F1 (item 17): "" = seleção legítima do save/Diário.
+## Qualquer uso numa run marca debug e não credita.
+var test_weapon_id: String = ""
 
 var _panel: PanelContainer
 var _info_label: Label
@@ -45,6 +49,7 @@ var _run_section: VBoxContainer
 var _run_label: Label
 var _terrain_label: Label
 var _meta_label: Label
+var _weapon_test_btn: Button
 var _reset_save_btn: Button
 var _reset_save_armed: bool = false
 var _hint_label: Label
@@ -227,6 +232,7 @@ func begin_mode_session(mode_id: String, config: Dictionary = {}) -> Dictionary:
 		"cycle": 1,
 		"terrain_id": str(config.get("terrain_id", selected_terrain_id)),
 		"character_id": str(config.get("character_id", "")),
+		"weapon_id": str(config.get("weapon_id", "")),
 		"modifier_ids": (config.get("modifier_ids", []) as Array).duplicate() \
 			if config.get("modifier_ids", []) is Array else [],
 		"starting_card_ids": (config.get("starting_card_ids", []) as Array).duplicate() \
@@ -283,6 +289,7 @@ func record_run_result(result: Dictionary) -> Dictionary:
 ## Desfaz mexidas de teste do F1 e volta ao progresso gravado no save.
 ## Para apagar o save de verdade, use o botão "Resetar Save" (confirmação).
 func reset_progress() -> void:
+	test_weapon_id = ""
 	_sync_progress_from_meta()
 	last_run_result = {}
 	clear_mode_session()
@@ -293,6 +300,40 @@ func reset_progress() -> void:
 
 func get_selected_terrain() -> Dictionary:
 	return TerrainCatalog.get_terrain(selected_terrain_id)
+
+
+
+## Cicla a arma de teste: seleção legítima -> cada arma -> legítima.
+## Na arena troca na hora e marca taint; no hub vira override da próxima
+## run (a arena também marca debug ao iniciar com override).
+func cycle_test_weapon() -> String:
+	var ids: Array[String] = [""]
+	for weapon in WeaponCatalogScript.get_all():
+		ids.append(str(weapon.get("id", "")))
+	var index := ids.find(test_weapon_id)
+	test_weapon_id = ids[(index + 1) % ids.size()] if index >= 0 else ""
+	var build := _get_run_build()
+	var manager := _get_run_manager()
+	if build != null and manager != null and not test_weapon_id.is_empty():
+		build.call("set_weapon", WeaponCatalogScript.get_weapon(test_weapon_id), true)
+		var scene := get_tree().current_scene
+		if scene != null and scene.has_method("refresh_character_visual"):
+			scene.call("refresh_character_visual")
+	elif build != null and manager != null and test_weapon_id.is_empty():
+		mark_run_taint("arma trocada pelo Modo Dev")
+	_refresh_weapon_test_button()
+	_refresh_meta_label()
+	_refresh_run_label()
+	return test_weapon_id
+
+
+func _refresh_weapon_test_button() -> void:
+	if _weapon_test_btn == null:
+		return
+	if test_weapon_id.is_empty():
+		_weapon_test_btn.text = "Arma teste: seleção do save/Diário (clicar troca, debug)"
+	else:
+		_weapon_test_btn.text = "Arma teste: %s (debug, sem crédito)" % str(WeaponCatalogScript.get_weapon(test_weapon_id).get("name", test_weapon_id))
 
 
 func _process(_delta: float) -> void:
@@ -348,6 +389,7 @@ func _sync_from_scene() -> void:
 	_refresh_run_label()
 	_refresh_terrain_label()
 	_refresh_meta_label()
+	_refresh_weapon_test_button()
 	_syncing_ui = false
 
 
@@ -365,9 +407,12 @@ func _refresh_terrain_label() -> void:
 	var meta_text := ""
 	if meta != null:
 		var character: Dictionary = meta.call("get_selected_character")
-		meta_text = "\nMoedas: %d | Personagem: %s | Expert: %s" % [
+		var weapon: Dictionary = meta.call("get_selected_weapon")
+		meta_text = "\nMoedas: %d | Personagem: %s + %s%s | Expert: %s" % [
 			int(meta.get("coins")),
 			str(character.get("name", "")),
+			str(weapon.get("name", "")),
+			" (teste F1: %s)" % str(WeaponCatalogScript.get_weapon(test_weapon_id).get("name", "")) if not test_weapon_id.is_empty() else "",
 			"ON" if bool(meta.get("expert_enabled")) else "off",
 		]
 	_terrain_label.text = "Terreno atual: %s — %s (%s, %s)\n◆ %s: %s\nObjetivos: %s\nDesbloqueados: %s\nConcluídos: %s" % [
@@ -391,10 +436,12 @@ func _refresh_meta_label() -> void:
 		_meta_label.text = "MetaProgression indisponível."
 		return
 	var character: Dictionary = meta.call("get_selected_character")
+	var weapon: Dictionary = meta.call("get_selected_weapon")
 	var stats: Dictionary = meta.get("stats")
-	_meta_label.text = "Moedas: %d | Personagem: %s%s\nCompras: %s\nExpert: %s | Troca de boss: %s\nRuns %d (V %d / D %d) | Abates %d | Objetivos %d | Moedas ganhas %d/gastas %d\nConquistas %d | Histórico %d runs | Maior nível %d | Dano %.0f/%.0f\nSave: %s" % [
+	_meta_label.text = "Moedas: %d | Personagem: %s + %s%s\nCompras: %s\nExpert: %s | Troca de boss: %s\nRuns %d (V %d / D %d) | Abates %d | Objetivos %d | Moedas ganhas %d/gastas %d\nConquistas %d | Histórico %d runs | Maior nível %d | Dano %.0f/%.0f\nSave: %s" % [
 		int(meta.get("coins")),
 		str(character.get("name", "")),
+		str(weapon.get("name", "")),
 		" [%s]" % str(meta.get("selected_title")) if not str(meta.get("selected_title")).is_empty() else "",
 		", ".join(meta.get("purchases")) if not (meta.get("purchases") as Array).is_empty() else "nenhuma",
 		"ON" if bool(meta.get("expert_enabled")) else ("comprado, off" if bool(meta.call("expert_unlocked")) else "não comprado"),
@@ -689,6 +736,12 @@ func _build_ui() -> void:
 		_refresh_terrain_label()
 	)
 	vbox.add_child(grant_coins_btn)
+
+	_weapon_test_btn = Button.new()
+	_weapon_test_btn.name = "DevCycleWeapon"
+	_weapon_test_btn.pressed.connect(cycle_test_weapon)
+	vbox.add_child(_weapon_test_btn)
+	_refresh_weapon_test_button()
 
 	var grant_achievement_btn := Button.new()
 	grant_achievement_btn.name = "DevGrantAchievement"

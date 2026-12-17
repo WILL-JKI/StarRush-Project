@@ -11,6 +11,7 @@ const TerrainCatalog := preload("res://arenas/terrain_catalog.gd")
 const UpgradeCatalogScript := preload("res://core/upgrade_catalog.gd")
 const ShopCatalogScript := preload("res://core/shop_catalog.gd")
 const RunEnemyScript := preload("res://enemies/run_enemy.gd")
+const WeaponCatalogScript := preload("res://core/weapon_catalog.gd")
 
 const BOSS_DETAILS := {
 	"slime_king": {
@@ -181,6 +182,27 @@ static func terrain_entries() -> Array[Dictionary]:
 	return result
 
 
+static func weapon_entries() -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	for weapon in WeaponCatalogScript.get_all():
+		var price := int(weapon.get("price", 0))
+		var requirement := str(weapon.get("requires_completed_terrain", ""))
+		var subtitle := "Arma inicial desbloqueada" if price <= 0 else "Arma da loja (%d moedas%s)" % [
+			price,
+			", exige concluir " + str(TerrainCatalog.get_terrain(requirement).get("display_name", requirement)) if not requirement.is_empty() else "",
+		]
+		result.append({
+			"category": "weapons",
+			"id": str(weapon.get("id", "")),
+			"name": "%s %s" % [str(weapon.get("icon", "◆")), str(weapon.get("name", ""))],
+			"subtitle": "%s • %s" % [subtitle, str(weapon.get("style", ""))],
+			"description": str(weapon.get("description", "")),
+			"tip": str(weapon.get("tip", "")),
+			"stats": WeaponCatalogScript.summary_text(weapon) + " • seleção salva por personagem",
+		})
+	return result
+
+
 static func character_entries() -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
 	for character in ShopCatalogScript.get_characters():
@@ -192,7 +214,7 @@ static func character_entries() -> Array[Dictionary]:
 			"subtitle": "Personagem inicial" if price <= 0 else "Personagem da loja (%d moedas)" % price,
 			"description": str(character.get("description", "")),
 			"tip": str(character.get("passive", "")),
-			"stats": "Stats base próprios; upgrades da run somam por cima e resetam ao fim.",
+			"stats": "Arma recomendada: %s • seleção de arma salva separadamente para este personagem." % str(WeaponCatalogScript.get_weapon(str(character.get("recommended_weapon_id", "bolt"))).get("name", "")),
 		})
 	return result
 
@@ -204,4 +226,5 @@ static func entries_for_category(category: String) -> Array[Dictionary]:
 		"abilities": return ability_entries()
 		"terrains": return terrain_entries()
 		"characters": return character_entries()
+		"weapons": return weapon_entries()
 	return []
