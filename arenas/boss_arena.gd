@@ -44,6 +44,9 @@ const EARLY_SUMMON_CONFIRM_SECONDS := 4.0
 var _end_title_label: Label
 var _end_summary_label: Label
 var _next_terrain_btn: Button
+var _restart_btn: Button
+var _hub_btn: Button
+var _controls_label: Label
 var _summon_prompt_label: Label
 var _early_arm_timer: float = 0.0
 var _transition_timer: float = 0.0
@@ -83,6 +86,10 @@ func _ready() -> void:
 	_player_spawn = player.global_position
 	_apply_character_visual()
 	_build_run_hud()
+	_refresh_control_prompts()
+	var input_manager := get_node_or_null("/root/InputManager")
+	if input_manager != null and input_manager.has_signal("device_changed"):
+		input_manager.device_changed.connect(func(_device: String): _refresh_control_prompts())
 	_build_summon_prompt()
 	_build_end_panel()
 	_layout_top_hud()
@@ -355,6 +362,7 @@ func _on_boss_time_reached() -> void:
 	if polish != null:
 		polish.call("flash", Color(1.0, 0.35, 0.20), 0.22)
 		polish.call("shake", 0.42)
+	_vibrate("boss_spawn")
 	if boss != null:
 		_freeze_boss_for_transition()
 		_show_spawn_ring(boss.global_position)
@@ -628,6 +636,7 @@ func _build_run_hud() -> void:
 	$HUD/PlayerPanel.offset_right = 380.0
 	$HUD/PlayerPanel.offset_bottom = 238.0
 	var controls_label := $HUD/PlayerPanel/VBox/ControlsLabel as Label
+	_controls_label = controls_label
 	if controls_label != null:
 		controls_label.custom_minimum_size.x = 330.0
 		controls_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -701,19 +710,21 @@ func _build_end_panel() -> void:
 	_end_summary_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_end_summary_label.add_theme_font_size_override("font_size", 14)
 	vbox.add_child(_end_summary_label)
-	var restart_btn := Button.new()
-	restart_btn.text = "Repetir run [R]"
-	restart_btn.pressed.connect(_restart_encounter)
-	vbox.add_child(restart_btn)
+	_restart_btn = Button.new()
+	_restart_btn.name = "RunEndRestart"
+	_restart_btn.text = "Repetir run"
+	_restart_btn.pressed.connect(_restart_encounter)
+	vbox.add_child(_restart_btn)
 	_next_terrain_btn = Button.new()
-	_next_terrain_btn.text = "Próximo terreno [N]"
+	_next_terrain_btn.text = "Próximo terreno"
 	_next_terrain_btn.pressed.connect(_go_to_next_terrain)
 	_next_terrain_btn.visible = false
 	vbox.add_child(_next_terrain_btn)
-	var hub_btn := Button.new()
-	hub_btn.text = "Voltar ao hub [E]"
-	hub_btn.pressed.connect(_return_to_hub)
-	vbox.add_child(hub_btn)
+	_hub_btn = Button.new()
+	_hub_btn.name = "RunEndHub"
+	_hub_btn.text = "Voltar ao hub"
+	_hub_btn.pressed.connect(_return_to_hub)
+	vbox.add_child(_hub_btn)
 	_end_panel.visible = false
 
 
@@ -774,12 +785,13 @@ func _update_run_hud() -> void:
 	if run_manager.phase == RunManager.Phase.PREPARATION:
 		var preview := run_manager.early_summon_preview()
 		if bool(preview.get("available", false)):
-			stats_text += "\n[B] Invocar boss agora: +%d moedas (boss +%.0f%% HP)" % [
+			stats_text += "\n%s Invocar boss agora: +%d moedas (boss +%.0f%% HP)" % [
+				_prompt("summon_boss"),
 				int(preview.get("bonus_coins", 0)),
 				float(preview.get("boss_hp_bonus_fraction", 0.0)) * 100.0,
 			]
 		else:
-			stats_text += "\nInvocação antecipada [B] libera em %ds" % int(ceil(float(preview.get("seconds_until_available", 0.0))))
+			stats_text += "\nInvocação antecipada %s libera em %ds" % [_prompt("summon_boss"), int(ceil(float(preview.get("seconds_until_available", 0.0))))]
 	elif not _boss_scale_breakdown.is_empty():
 		stats_text += "\nHP do boss ×%.2f (terreno/manual ×%.2f • nível ×%.2f%s%s)" % [
 			float(_boss_scale_breakdown.get("total_multiplier", 1.0)),
@@ -927,11 +939,12 @@ func _handle_early_summon_input() -> void:
 		return
 	_early_arm_timer = EARLY_SUMMON_CONFIRM_SECONDS
 	if _summon_prompt_label != null:
-		_summon_prompt_label.text = "Invocar %s agora, com %s de preparação restantes?\nBônus +%d moedas • Boss +%.0f%% HP\nPressione [B] de novo para confirmar" % [
+		_summon_prompt_label.text = "Invocar %s agora, com %s de preparação restantes?\nBônus +%d moedas • Boss +%.0f%% HP\nPressione %s de novo para confirmar" % [
 			str(_terrain_config.get("boss_label", "o boss")),
 			_format_time(float(preview.get("time_remaining", 0.0))),
 			int(preview.get("bonus_coins", 0)),
 			float(preview.get("boss_hp_bonus_fraction", 0.0)) * 100.0,
+			_prompt("summon_boss"),
 		]
 		_summon_prompt_label.visible = true
 
@@ -960,6 +973,7 @@ func _on_boss_phase_changed(phase: int) -> void:
 		if polish != null:
 			polish.call("flash", Color(0.85, 0.30, 0.95), 0.24)
 			polish.call("shake", 0.48)
+		_vibrate("boss_phase")
 		var phase2_title := str(_boss_config.get("phase2_hud_title", ""))
 		if not phase2_title.is_empty():
 			boss_title.text = phase2_title
@@ -1076,6 +1090,7 @@ func _on_boss_defeated() -> void:
 	if audio != null:
 		audio.call("play_sfx", "victory")
 		audio.call("set_music_context", "hub", TerrainCatalog.get_terrain_index(str(_terrain_config.get("id", ""))))
+	_vibrate("victory")
 	var polish := get_node_or_null("/root/PolishOverlay")
 	if polish != null:
 		polish.call("flash", Color(0.45, 0.95, 1.0), 0.30)
@@ -1118,6 +1133,7 @@ func _on_player_defeated() -> void:
 	if audio != null:
 		audio.call("play_sfx", "defeat")
 		audio.call("set_music_context", "hub", 0)
+	_vibrate("defeat")
 	var polish := get_node_or_null("/root/PolishOverlay")
 	if polish != null:
 		polish.call("flash", Color(0.75, 0.08, 0.08), 0.42)
@@ -1338,8 +1354,42 @@ func _show_end_summary(victory: bool, legitimate: bool, newly_unlocked: String) 
 		can_advance = bool(TerrainCatalog.get_terrain(next_id).get("available", true)) and bool(dev.call("is_terrain_unlocked", next_id))
 	_next_terrain_btn.visible = can_advance
 	if can_advance:
-		_next_terrain_btn.text = "Ir para %s [N]" % str(TerrainCatalog.get_terrain(next_id).get("display_name", next_id))
+		_next_terrain_btn.text = "Ir para %s %s" % [str(TerrainCatalog.get_terrain(next_id).get("display_name", next_id)), _prompt("next_terrain")]
+	_refresh_control_prompts()
 	_end_panel.visible = true
+	if _restart_btn != null:
+		_restart_btn.call_deferred("grab_focus")
+
+
+func _prompt(action: String) -> String:
+	var im := get_node_or_null("/root/InputManager")
+	return str(im.call("prompt", action)) if im != null else "[?]"
+
+
+func _vibrate(kind: String) -> void:
+	var im := get_node_or_null("/root/InputManager")
+	if im != null:
+		im.call("vibrate", kind)
+
+
+## Rótulos de controle seguem o último dispositivo/bindings (item 14).
+func _refresh_control_prompts() -> void:
+	var im := get_node_or_null("/root/InputManager")
+	var gamepad := im != null and bool(im.call("is_gamepad_active"))
+	if _controls_label != null:
+		_controls_label.text = (
+			"Analógico E mover | %s dash/correr | %s pular\n%s atirar | %s/%s zoom | %s reiniciar" % [
+				_prompt("dash"), _prompt("jump"), _prompt("primary_attack"),
+				_prompt("zoom_out"), _prompt("zoom_in"), _prompt("restart_encounter")]
+			if gamepad else
+			"%s mover | %s dash/correr | %s pular\n%s atirar | Scroll zoom | %s reiniciar" % [
+				"WASD", _prompt("dash"), _prompt("jump"),
+				_prompt("primary_attack"), _prompt("restart_encounter")]
+		)
+	if _restart_btn != null:
+		_restart_btn.text = "Repetir run %s" % _prompt("restart_encounter")
+	if _hub_btn != null:
+		_hub_btn.text = "Voltar ao hub %s" % _prompt("interact")
 
 
 func _build_perimeter_monoliths() -> void:

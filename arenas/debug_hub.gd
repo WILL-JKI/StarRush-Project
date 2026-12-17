@@ -339,17 +339,17 @@ func _on_boss_option_selected(index: int) -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if _codex_ui != null and _codex_ui.visible:
-		if event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
+		if event.is_action_pressed("ui_cancel"):
 			_codex_ui.close()
 			get_viewport().set_input_as_handled()
 		return
 	if _shop_ui != null and _shop_ui.visible:
-		if event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
+		if event.is_action_pressed("ui_cancel"):
 			_shop_ui.close_shop()
 			get_viewport().set_input_as_handled()
 		return
 	if boss_config_panel.visible:
-		if event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
+		if event.is_action_pressed("ui_cancel"):
 			_close_boss_config()
 			get_viewport().set_input_as_handled()
 		return
@@ -367,6 +367,7 @@ func _activate_portal(portal: Dictionary) -> void:
 		_refresh_terrain_selection()
 		boss_config_panel.visible = true
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		_focus_terrain_panel.call_deferred()
 	else:
 		var target_scene: String = portal["scene"]
 		get_tree().change_scene_to_file(target_scene)
@@ -487,7 +488,10 @@ func _create_portal_gate(cfg: Dictionary, frame_mat: Material, parent: Node3D) -
 	area.body_entered.connect(func(body: Node3D):
 		if body.is_in_group("player"):
 			_active_portal = cfg
-			prompt_label.text = "Pressione [E] — " + cfg["title"].replace("\n", " ")
+			var im := get_node_or_null("/root/InputManager")
+			prompt_label.text = "Pressione %s — %s" % [
+			str(im.call("prompt", "interact")) if im != null else "[E]",
+				cfg["title"].replace("\n", " ")]
 			prompt_label.visible = true
 	)
 	area.body_exited.connect(func(body: Node3D):
@@ -612,3 +616,20 @@ func _create_solid_box(box_name: String, pos: Vector3, box_size: Vector3, mat: M
 
 	parent.add_child(body)
 	return body
+
+
+## Foco inicial do painel de terrenos para navegação por gamepad/teclado.
+func _focus_terrain_panel() -> void:
+	if not boss_config_panel.visible:
+		return
+	var dev := get_node_or_null("/root/DevMode")
+	var selected := str(dev.get("selected_terrain_id")) if dev != null else ""
+	var btn: Button = _terrain_buttons.get(selected)
+	if btn == null or btn.disabled:
+		for terrain_id in _terrain_buttons:
+			var candidate := _terrain_buttons[terrain_id] as Button
+			if candidate != null and not candidate.disabled:
+				btn = candidate
+				break
+	if btn != null:
+		btn.grab_focus()

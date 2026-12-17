@@ -53,6 +53,7 @@ func open_shop() -> void:
 	_confirm_item_id = ""
 	visible = true
 	_refresh()
+	_focus_first.call_deferred()
 
 
 func close_shop() -> void:
@@ -118,7 +119,7 @@ func _build() -> void:
 
 	var close_btn := Button.new()
 	close_btn.name = "ShopClose"
-	close_btn.text = "Fechar loja [ESC]"
+	close_btn.text = "Fechar loja"
 	close_btn.pressed.connect(close_shop)
 	vbox.add_child(close_btn)
 
@@ -146,12 +147,18 @@ func _refresh() -> void:
 	]
 	for category_id in _tab_buttons:
 		(_tab_buttons[category_id] as Button).set_pressed_no_signal(category_id == _current_category)
+	var close_btn := find_child("ShopClose", true, false) as Button
+	var im := get_node_or_null("/root/InputManager")
+	if close_btn != null and im != null:
+		close_btn.text = "Fechar loja %s" % str(im.call("prompt", "ui_cancel"))
 	for child in _items_box.get_children():
 		child.queue_free()
 	if _current_category == "personagens":
 		_add_character_rows(meta)
 	for item in ShopCatalogScript.items_in_category(_current_category):
 		_add_item_row(meta, item)
+	if visible:
+		_focus_first.call_deferred()
 
 
 func _add_character_rows(meta: Node) -> void:
@@ -295,3 +302,16 @@ func _on_buy_pressed(item_id: String) -> void:
 			_:
 				_feedback_label.text = "Não foi possível comprar."
 	_refresh()
+
+
+## Navegação por gamepad/teclado: foco inicial na aba atual e refoco após
+## reconstruir itens (compra/equipar), para nunca ficar sem foco na loja.
+func _focus_first() -> void:
+	if not visible:
+		return
+	var owner := get_viewport().gui_get_focus_owner()
+	if owner != null and is_ancestor_of(owner) and owner.visible:
+		return
+	var tab: Button = _tab_buttons.get(_current_category)
+	if tab != null:
+		tab.grab_focus()

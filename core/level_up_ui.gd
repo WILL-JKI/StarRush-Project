@@ -44,7 +44,10 @@ func open_offers(
 	_bans_left = bans_left
 	is_open = true
 	_title.text = "NÍVEL %d!" % level
-	_subtitle.text = "Escolha uma melhoria  •  teclas 1, 2 ou 3%s" % (
+	var im := get_node_or_null("/root/InputManager")
+	var choose_hint := "D-pad/analógico + %s" % str(im.call("prompt", "ui_accept")) \
+		if im != null and bool(im.call("is_gamepad_active")) else "teclas 1, 2 ou 3"
+	_subtitle.text = "Escolha uma melhoria  •  %s%%s" % choose_hint % (
 		"  •  +%d escolha(s) na fila" % pending_after if pending_after > 0 else ""
 	)
 	_rebuild_cards()
@@ -109,11 +112,18 @@ func choose_index(index: int) -> bool:
 func _unhandled_input(event: InputEvent) -> void:
 	if not is_open:
 		return
-	if event is InputEventKey and event.pressed and not event.echo:
-		if event.keycode == KEY_Q:
-			if request_reroll():
-				get_viewport().set_input_as_handled()
+	if event.is_action_pressed("reroll_cards"):
+		if request_reroll():
+			get_viewport().set_input_as_handled()
+		return
+	if event.is_action_pressed("ban_card"):
+		# Shift/LT bane a carta focada (navegação por gamepad/teclado).
+		var focused := get_viewport().gui_get_focus_owner()
+		var index := _focused_card_index(focused)
+		if index >= 0 and request_ban(index):
+			get_viewport().set_input_as_handled()
 			return
+	if event is InputEventKey and event.pressed and not event.echo:
 		var index := -1
 		match event.keycode:
 			KEY_1, KEY_KP_1:
@@ -123,14 +133,25 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_3, KEY_KP_3:
 				index = 2
 		if index >= 0:
-			if event.shift_pressed:
+			if Input.is_action_pressed("ban_card"):
 				request_ban(index)
 			else:
 				choose_index(index)
 			get_viewport().set_input_as_handled()
+			return
 	if event.is_action_pressed("restart_encounter"):
 		restart_requested.emit()
 		get_viewport().set_input_as_handled()
+
+
+func _focused_card_index(focused: Control) -> int:
+	if focused == null:
+		return -1
+	var cards := _cards_box.get_children()
+	for i in range(cards.size()):
+		if focused == cards[i] or (cards[i] as Node).is_ancestor_of(focused):
+			return i
+	return -1
 
 
 func _build_ui() -> void:
@@ -193,11 +214,16 @@ func _refresh_strategy_footer() -> void:
 		_footer_label.text = "Mesa de Estratégia: sem rerolls/banimentos nesta run."
 		_reroll_button.visible = false
 		return
-	_footer_label.text = "Mesa de Estratégia: %d reroll(s) [Q]  •  %d banimento(s) [Shift+1/2/3 ou botão da carta]" % [
-		_rerolls_left, _bans_left,
+	var im := get_node_or_null("/root/InputManager")
+	var reroll_prompt := str(im.call("prompt", "reroll_cards")) if im != null else "[Q]"
+	var ban_prompt := str(im.call("prompt", "ban_card")) if im != null else "[Shift]"
+	_footer_label.text = "Mesa de Estratégia: %d reroll(s) %s  •  %d banimento(s) %s na carta focada" % [
+		_rerolls_left, reroll_prompt, _bans_left, ban_prompt,
 	]
 	_reroll_button.visible = _rerolls_left > 0
-	_reroll_button.text = "Reroll das cartas [Q] (%d restante(s))" % _rerolls_left
+	var im2 := get_node_or_null("/root/InputManager")
+	_reroll_button.text = "Reroll das cartas %s (%d restante(s))" % [
+		str(im2.call("prompt", "reroll_cards")) if im2 != null else "[Q]", _rerolls_left]
 	_reroll_button.disabled = _rerolls_left <= 0
 
 
@@ -306,7 +332,8 @@ func _rebuild_cards() -> void:
 		if _bans_left > 0:
 			var ban_button := Button.new()
 			ban_button.name = "BanButton_%d" % i
-			ban_button.text = "Banir carta [Shift+%d]" % (i + 1)
+			var im3 := get_node_or_null("/root/InputManager")
+			ban_button.text = "Banir carta %s" % (str(im3.call("prompt", "ban_card")) if im3 != null else "[Shift]")
 			ban_button.custom_minimum_size = Vector2(0, 34)
 			ban_button.mouse_filter = Control.MOUSE_FILTER_STOP
 			var ban_index := i
@@ -314,6 +341,16 @@ func _rebuild_cards() -> void:
 			card_vbox.add_child(ban_button)
 		if i == 0:
 			button.call_deferred("grab_focus")
+	# Cadeia de foco explícita: esquerda/direita entre cartas, baixo = reroll.
+	var card_buttons := _cards_box.get_children()
+	for i in range(card_buttons.size()):
+		var card := card_buttons[i] as Control
+		if i > 0:
+			card.focus_neighbor_left = card.get_path_to(card_buttons[i - 1] as Control)
+		if i < card_buttons.size() - 1:
+			card.focus_neighbor_right = card.get_path_to(card_buttons[i + 1] as Control)
+		if _reroll_button != null:
+			card.focus_neighbor_bottom = card.get_path_to(_reroll_button)
 
 
 func _card_style(bg: Color, border: Color, width: int) -> StyleBoxFlat:

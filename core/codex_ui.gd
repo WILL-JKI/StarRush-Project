@@ -68,7 +68,8 @@ func _build() -> void:
 	_title_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(_title_label)
 	var close_btn := Button.new()
-	close_btn.text = "Fechar [Esc]"
+	close_btn.name = "CodexClose"
+	close_btn.text = "Fechar"
 	close_btn.pressed.connect(close)
 	header.add_child(close_btn)
 	_subtitle_label = Label.new()
@@ -100,6 +101,11 @@ func _build() -> void:
 
 func open(tab_id: String = "achievements") -> void:
 	visible = true
+	var close_btn := find_child("CodexClose", true, false) as Button
+	var im := get_node_or_null("/root/InputManager")
+	if close_btn != null and im != null:
+		close_btn.text = "Fechar %s  •  LB/RB troca de aba" % str(im.call("prompt", "ui_cancel")) \
+			if bool(im.call("is_gamepad_active")) else "Fechar %s" % str(im.call("prompt", "ui_cancel"))
 	_select_tab(tab_id if _tab_buttons.has(tab_id) else "achievements")
 	var btn: Button = _tab_buttons.get(_current_tab)
 	if btn != null:
@@ -126,6 +132,19 @@ func _unhandled_input(event: InputEvent) -> void:
 		if key >= KEY_1 and key <= KEY_8:
 			_select_tab(str(TABS[key - KEY_1]["id"]))
 			get_viewport().set_input_as_handled()
+			return
+	# LB/RB (zoom_out/zoom_in) cicla as abas no gamepad.
+	if event.is_action_pressed("zoom_out") or event.is_action_pressed("zoom_in"):
+		var ids: Array = []
+		for tab in TABS:
+			ids.append(str(tab["id"]))
+		var index := ids.find(_current_tab)
+		index = wrapi(index + (1 if event.is_action_pressed("zoom_in") else -1), 0, ids.size())
+		_select_tab(ids[index])
+		var btn: Button = _tab_buttons.get(_current_tab)
+		if btn != null:
+			btn.grab_focus()
+		get_viewport().set_input_as_handled()
 
 
 func _on_meta_changed() -> void:

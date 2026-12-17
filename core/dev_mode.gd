@@ -90,6 +90,9 @@ func toggle_panel() -> void:
 	if _panel.visible:
 		_sync_from_scene()
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		var first := _first_focusable(_panel)
+		if first != null:
+			first.call_deferred("grab_focus")
 	else:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
@@ -848,3 +851,16 @@ func _add_stat_row(parent: VBoxContainer, label_text: String, min_v: float, max_
 	row.add_child(spin)
 	parent.add_child(row)
 	return spin
+
+
+func _first_focusable(node: Node) -> Control:
+	for child in node.get_children():
+		if child is Control:
+			var control := child as Control
+			if control.visible and control.focus_mode != Control.FOCUS_NONE \
+					and not (control is BaseButton and (control as BaseButton).disabled):
+				return control
+			var nested := _first_focusable(child)
+			if nested != null:
+				return nested
+	return null

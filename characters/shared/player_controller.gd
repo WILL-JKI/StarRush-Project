@@ -267,7 +267,12 @@ func _physics_process(delta: float) -> void:
 	_wall_coyote_timer = maxf(0.0, _wall_coyote_timer - delta)
 	_wall_jump_lock_timer = maxf(0.0, _wall_jump_lock_timer - delta)
 
-	var input_vector := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
+	var input_manager := get_node_or_null("/root/InputManager")
+	var gameplay_allowed := input_manager == null or bool(input_manager.call("gameplay_input_allowed"))
+	var settings := get_node_or_null("/root/GameSettings")
+	var deadzone := float(settings.call("get_float", "gamepad_deadzone")) if settings != null else 0.18
+	var input_vector := Input.get_vector("move_left", "move_right", "move_forward", "move_back", deadzone) \
+		if gameplay_allowed else Vector2.ZERO
 	var direction := Vector3(input_vector.x, 0.0, input_vector.y).rotated(Vector3.UP, camera_rig.get_yaw())
 
 	if fly_mode:
@@ -297,7 +302,7 @@ func _physics_process(delta: float) -> void:
 			velocity.z = 0.0
 			_dash_timer = 0.0
 			_is_sprinting = false
-			if Input.is_action_pressed("primary_attack") and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+			if gameplay_allowed and Input.is_action_pressed("primary_attack") and _attack_input_active():
 				weapon.try_fire(self, camera_rig.camera, visual)
 			move_and_slide()
 			player_visual.update_movement_particles(delta, is_on_floor(), velocity, 0.0, sprint_speed)
@@ -323,7 +328,7 @@ func _physics_process(delta: float) -> void:
 		if on_wall and velocity.y < -wall_slide_max_fall:
 			velocity.y = -wall_slide_max_fall
 
-	if Input.is_action_just_pressed("jump"):
+	if gameplay_allowed and Input.is_action_just_pressed("jump"):
 		if on_floor:
 			velocity.y = jump_velocity
 			player_visual.emit_footstep_puff()
@@ -333,10 +338,10 @@ func _physics_process(delta: float) -> void:
 		elif _air_jumps_left > 0:
 			_perform_double_jump(direction)
 
-	if Input.is_action_just_pressed("dash") and _dash_cooldown_timer <= 0.0:
+	if gameplay_allowed and Input.is_action_just_pressed("dash") and _dash_cooldown_timer <= 0.0:
 		_start_dash(direction)
 
-	_is_sprinting = Input.is_action_pressed("dash") and direction.length_squared() > 0.01 and _dash_timer <= 0.0
+	_is_sprinting = gameplay_allowed and Input.is_action_pressed("dash") and direction.length_squared() > 0.01 and _dash_timer <= 0.0
 
 	if _dash_timer > 0.0:
 		_dash_timer = maxf(0.0, _dash_timer - delta)
@@ -353,7 +358,7 @@ func _physics_process(delta: float) -> void:
 		var target_angle := atan2(direction.x, direction.z)
 		player_visual.face_toward(target_angle, turn_speed, delta)
 
-	if Input.is_action_pressed("primary_attack") and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+	if gameplay_allowed and Input.is_action_pressed("primary_attack") and _attack_input_active():
 		weapon.try_fire(self, camera_rig.camera, visual)
 
 	move_and_slide()
@@ -364,10 +369,12 @@ func _physics_process(delta: float) -> void:
 
 
 func _process_fly_movement(direction: Vector3, delta: float) -> void:
+	var input_manager := get_node_or_null("/root/InputManager")
+	var gameplay_allowed := input_manager == null or bool(input_manager.call("gameplay_input_allowed"))
 	var vertical := 0.0
-	if Input.is_action_pressed("jump"):
+	if gameplay_allowed and Input.is_action_pressed("jump"):
 		vertical += 1.0
-	if Input.is_action_pressed("fly_down"):
+	if gameplay_allowed and Input.is_action_pressed("fly_down"):
 		vertical -= 1.0
 
 	var speed := fly_speed * (1.8 if Input.is_action_pressed("dash") else 1.0)
@@ -378,10 +385,19 @@ func _process_fly_movement(direction: Vector3, delta: float) -> void:
 		var target_angle := atan2(direction.x, direction.z)
 		player_visual.face_toward(target_angle, turn_speed, delta)
 
-	if Input.is_action_pressed("primary_attack") and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+	if gameplay_allowed and Input.is_action_pressed("primary_attack") and _attack_input_active():
 		weapon.try_fire(self, camera_rig.camera, visual)
 
 	move_and_slide()
+
+
+## Tiro vale com mouse capturado (teclado/mouse) ou com o gamepad como
+## último dispositivo; menus abertos já bloqueiam via gameplay_allowed.
+func _attack_input_active() -> bool:
+	if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		return true
+	var input_manager := get_node_or_null("/root/InputManager")
+	return input_manager != null and bool(input_manager.call("is_gamepad_active"))
 
 
 func _perform_double_jump(move_dir: Vector3) -> void:
@@ -435,6 +451,9 @@ func _on_health_damaged(amount: float, shield_absorbed: float) -> void:
 		return
 	if audio != null:
 		audio.call("play_sfx", "player_hurt")
+	var input_manager := get_node_or_null("/root/InputManager")
+	if input_manager != null:
+		input_manager.call("vibrate", "damage", clampf(0.5 + amount / 30.0, 0.5, 1.4))
 	if polish != null:
 		polish.call("flash", Color(1.0, 0.18, 0.12), clampf(0.18 + amount / 90.0, 0.18, 0.5))
 		polish.call("shake", clampf(0.18 + amount / 70.0, 0.18, 0.65))
@@ -495,7 +514,11 @@ func _update_root_feedback() -> void:
 	if _root_label != null:
 		_root_label.visible = active
 		if active:
-			_root_label.text = "PRESO! Shift/Espaço/WASD %d/%d" % [_root_escape_progress, _root_escape_required]
+			var input_manager := get_node_or_null("/root/InputManager")
+			var escape_prompt := "Dash/Pulo/Mover"
+			if input_manager != null:
+				escape_prompt = "%s/%s/Mover" % [input_manager.call("prompt", "dash"), input_manager.call("prompt", "jump")]
+			_root_label.text = "PRESO! %s %d/%d" % [escape_prompt, _root_escape_progress, _root_escape_required]
 
 
 func _on_health_hp_changed(new_current_hp: float, new_max_hp: float) -> void:
