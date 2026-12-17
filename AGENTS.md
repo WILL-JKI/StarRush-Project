@@ -200,6 +200,12 @@ res://
 
 ---
 
+## Versão, Exportação e CI (item 19)
+- Versão atual `0.2.0-alpha` em `application/config/version` (`project.godot`), exibida no título do hub via `ProjectSettings`; ao mudar a versão, atualize também as versões numéricas `application/file_version`/`product_version` dos presets e o `CHANGELOG.md`.
+- `export_presets.cfg` versiona `Windows Desktop` e `Linux`, ambos x86_64 com PCK embutido, ícone `res://icon.svg` e exclusões de `.github/`, `tools/`, `addons/` do editor, docs Markdown, testes/smokes, backups/logs e `characters/tsuba/source/` (o hook do plugin MCP remove `_mcp_game_helper` do pack exportado; conferir no smoke do binário Linux). Exportar exige os templates oficiais da **mesma versão** do editor (4.8 stable); `build/` é ignorado e nenhum binário entra no repo. Segredos de exportação ficam em `.godot/export_credentials.cfg`, nunca no preset.
+- `.github/workflows/validate.yml` valida push/PR com Godot 4.8 fixado + cache; `.github/workflows/export.yml` é manual (`workflow_dispatch`), instala editor/templates 4.8, exporta os dois presets e sobe artefatos. Ambos chamam `tools/validate_project.py` (stdlib apenas; com `GODOT_BIN`, importa e abre hub/arena/planície/arena inicial headless).
+- `CONTRIBUTING.md` concentra ambiente, comandos Windows/Linux, requisitos de templates e checklist de release. Build exportado ainda precisa de teste humano fora do editor (save/config em `user://`, gamepad, áudio, vídeo e SmartScreen no Windows sem assinatura).
+
 ## Boas Práticas para Alterações
 
 1. **Ao mover assets (`.glb`, texturas, `.gd`)**: mova sempre junto os arquivos `.import` e `.uid` correspondentes, atualize `source_file=` nos `.import` e rode `godot --headless --import` para atualizar `.godot/imported/`.

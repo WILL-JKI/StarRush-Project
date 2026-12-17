@@ -1,6 +1,26 @@
-# Godot 4+ specific ignores
+# Godot editor/import cache and export credentials
 .godot/
 /android/
 
-# Source and model backup copies
+# Exported builds and release packages
+/build/
+/exports/
+*.pck
+*.zip
+*.tar.gz
+*.tpz
+
+# Local saves, settings, backups and logs copied into the project tree
+starrush_save.json
+starrush_save.json.bak
+starrush_save.json.corrupt
+starrush_settings.json
+starrush_settings.json.bak
+starrush_settings.json.corrupt
 *.bak
+*.corrupt
+*.log
+
+# Local tooling caches
+__pycache__/
+*.py[cod]
