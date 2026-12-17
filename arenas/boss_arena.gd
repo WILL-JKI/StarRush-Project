@@ -401,8 +401,8 @@ func _start_run() -> void:
 		_initial_credit_reason = "terreno desbloqueado só na sessão (debug)"
 	elif bool(player.get("god_mode")) or bool(player.get("fly_mode")):
 		_initial_credit_reason = "god mode/voo ativo"
-	elif not is_equal_approx(float(player.get("jump_velocity")), 7.5) \
-			or not is_equal_approx(float(player.get("double_jump_velocity")), 7.5):
+	elif not is_equal_approx(float(player.get("jump_velocity")), 9.6) \
+			or not is_equal_approx(float(player.get("double_jump_velocity")), 9.0):
 		_initial_credit_reason = "atributo alterado pelo Modo Dev"
 	_run_started_msec = Time.get_ticks_msec()
 	_boss_started_msec = 0

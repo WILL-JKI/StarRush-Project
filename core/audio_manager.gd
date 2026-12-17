@@ -27,6 +27,8 @@ const SFX_DEFS := {
 	"shield_hit": {"kind": "tone", "from": 620.0, "to": 930.0, "seconds": 0.14, "volume": 0.30, "min_interval_ms": 120, "max_voices": 2},
 	"heal": {"kind": "arp", "notes": [587.33, 880.0], "seconds": 0.30, "volume": 0.32, "min_interval_ms": 200, "max_voices": 1},
 	"dash": {"kind": "noise", "from": 500.0, "to": 1600.0, "seconds": 0.16, "volume": 0.26, "min_interval_ms": 120, "max_voices": 2},
+	"jump": {"kind": "tone", "from": 240.0, "to": 520.0, "seconds": 0.12, "volume": 0.16, "min_interval_ms": 90, "max_voices": 2},
+	"land": {"kind": "noise", "from": 850.0, "to": 170.0, "seconds": 0.14, "volume": 0.28, "min_interval_ms": 90, "max_voices": 2},
 	"elite": {"kind": "arp", "notes": [392.0, 587.33, 392.0, 783.99], "seconds": 0.55, "volume": 0.42, "min_interval_ms": 400, "max_voices": 1},
 	"event": {"kind": "arp", "notes": [659.25, 987.77, 659.25], "seconds": 0.42, "volume": 0.38, "min_interval_ms": 400, "max_voices": 1},
 	"boss_warning": {"kind": "tone", "from": 196.0, "to": 196.0, "seconds": 0.30, "volume": 0.46, "min_interval_ms": 500, "max_voices": 1},

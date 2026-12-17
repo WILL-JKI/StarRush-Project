@@ -4,6 +4,10 @@ Todas as mudanças relevantes do StarRush são registradas aqui. O projeto ainda
 
 ## [Não lançado]
 
+### Alterado
+
+- Game feel de movimentação do jogador: aceleração/frenagem/reversão separadas e vetoriais, gravidade assimétrica com pulo variável, coyote time e jump buffer, dash com curva de entrada/saída, animação de locomoção em loop com velocidade ligada ao deslocamento, lean por aceleração e squash de pouso. Velocidades máximas, distância/invulnerabilidade do dash e altura útil do pulo foram preservadas.
+
 ### Adicionado
 
 - Presets de exportação para Windows Desktop e Linux x86_64, com PCK embutido.

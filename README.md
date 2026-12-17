@@ -146,8 +146,8 @@ As ações ficam no **InputMap** do `project.godot` (`Project Settings > Input M
 | Ação | Tecla/botão | Uso |
 | --- | --- | --- |
 | `move_left` / `move_right` / `move_forward` / `move_back` | `A`/`D`/`W`/`S` ou setas | Mover a Tsuba |
-| `jump` | `Espaço` | Pular, pulo duplo e wall jump |
-| `dash` | `Shift` | Toque: dash com invulnerabilidade. Segurar: correr |
+| `jump` | `Espaço` | Pular (segurar = alto, soltar cedo = curto), pulo duplo e wall jump; coyote time e jump buffer perdoam o timing |
+| `dash` | `Shift` | Toque: dash com invulnerabilidade. Segurar: correr. Aceleração, frenagem e reversão têm inércia curta e firme, sem patinar |
 | `primary_attack` | Botão esquerdo do mouse | Disparo mirado pela câmera |
 | `interact` | `E` | Usar portais/portas; voltar ao hub no resultado |
 | `summon_boss` | `B` | Armar/confirmar invocação antecipada do boss |
