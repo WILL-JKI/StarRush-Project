@@ -8,6 +8,8 @@ signal defeated
 
 var current_hp: float = 100.0
 var god_mode: bool = false
+## Redução percentual de dano vinda da build da run (0.0 a 0.75).
+var armor_percent: float = 0.0
 var _invuln_timer: float = 0.0
 
 
@@ -33,7 +35,8 @@ func take_damage(
 ) -> void:
 	if god_mode or _invuln_timer > 0.0 or dash_invulnerable or current_hp <= 0.0:
 		return
-	current_hp = maxf(0.0, current_hp - amount)
+	var reduced_amount := amount * (1.0 - clampf(armor_percent, 0.0, 0.75))
+	current_hp = maxf(0.0, current_hp - reduced_amount)
 	_invuln_timer = invulnerability_duration
 	hp_changed.emit(current_hp, max_hp)
 
@@ -48,3 +51,13 @@ func take_damage(
 
 func is_invulnerable() -> bool:
 	return _invuln_timer > 0.0
+
+
+func heal(amount: float) -> float:
+	if amount <= 0.0 or current_hp <= 0.0:
+		return 0.0
+	var before := current_hp
+	current_hp = minf(max_hp, current_hp + amount)
+	if current_hp != before:
+		hp_changed.emit(current_hp, max_hp)
+	return current_hp - before

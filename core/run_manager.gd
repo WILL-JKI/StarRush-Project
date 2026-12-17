@@ -30,6 +30,10 @@ var xp_to_next: int = 5
 var pending_level_ups: int = 0
 var kills: int = 0
 var total_xp_collected: int = 0
+## Modificadores vindos da build da run (item 5).
+var xp_gain_multiplier: float = 1.0
+var xp_magnet_bonus: float = 0.0
+var _xp_fraction: float = 0.0
 
 var _player: Node3D
 var _footprints: Array[Rect2] = []
@@ -65,6 +69,7 @@ func start_run() -> void:
 	pending_level_ups = 0
 	kills = 0
 	total_xp_collected = 0
+	_xp_fraction = 0.0
 	_spawn_timer = 0.45
 	_started = true
 	phase_changed.emit(phase_name())
@@ -138,8 +143,13 @@ static func xp_required_for_level(for_level: int) -> int:
 func add_xp(amount: int) -> void:
 	if amount <= 0 or phase == Phase.DEFEATED:
 		return
-	xp += amount
-	total_xp_collected += amount
+	var scaled := float(amount) * maxf(0.0, xp_gain_multiplier) + _xp_fraction
+	var granted := int(floor(scaled))
+	_xp_fraction = scaled - float(granted)
+	if granted <= 0:
+		return
+	xp += granted
+	total_xp_collected += granted
 	while xp >= xp_to_next:
 		xp -= xp_to_next
 		level += 1
@@ -149,7 +159,32 @@ func add_xp(amount: int) -> void:
 	stats_changed.emit()
 
 
-## Gancho do item 4: consome uma escolha de upgrade pendente.
+func set_xp_modifiers(gain_multiplier: float, magnet_bonus: float) -> void:
+	xp_gain_multiplier = maxf(0.0, gain_multiplier)
+	xp_magnet_bonus = maxf(0.0, magnet_bonus)
+	var radius := float(terrain.get("xp_magnet_radius", 7.5)) + xp_magnet_bonus
+	for gem in _gems:
+		if is_instance_valid(gem) and gem.active:
+			gem.set_magnet_radius(radius)
+
+
+func dev_grant_level_up() -> void:
+	level += 1
+	pending_level_ups += 1
+	xp_to_next = xp_required_for_level(level)
+	level_up.emit(level, pending_level_ups)
+	stats_changed.emit()
+
+
+func alive_enemies() -> Array:
+	var result: Array = []
+	for enemy in _enemies:
+		if is_instance_valid(enemy) and enemy.active and not enemy.dying:
+			result.append(enemy)
+	return result
+
+
+## Consome uma escolha de upgrade pendente.
 func consume_pending_level_up() -> bool:
 	if pending_level_ups <= 0:
 		return false
@@ -399,7 +434,7 @@ func _drop_xp(value: int, pos: Vector3) -> void:
 			nearest.add_value(value)
 			return
 	var gem := _obtain_gem()
-	gem.configure(value, pos, _player, float(terrain.get("xp_magnet_radius", 7.5)))
+	gem.configure(value, pos, _player, float(terrain.get("xp_magnet_radius", 7.5)) + xp_magnet_bonus)
 
 
 func _obtain_gem() -> XpGem:

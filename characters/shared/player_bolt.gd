@@ -15,9 +15,10 @@ func _ready() -> void:
 	_build_visual()
 
 
-func setup(spawn_pos: Vector3, target_pos: Vector3, bolt_damage: float = 35.0) -> void:
+func setup(spawn_pos: Vector3, target_pos: Vector3, bolt_damage: float = 35.0, bolt_speed: float = 48.0) -> void:
 	global_position = spawn_pos
 	damage = bolt_damage
+	speed = maxf(1.0, bolt_speed)
 	var delta_pos := target_pos - spawn_pos
 	direction = delta_pos.normalized() if delta_pos.length_squared() > 0.001 else Vector3.FORWARD
 

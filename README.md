@@ -2,7 +2,7 @@
 
 Protótipo 3D de **Boss Rush** feito em **Godot 4.8**. Você controla a **Tsuba** em arenas de teste e enfrenta bosses a partir de um hub de debug. Os bosses atuais são o **Rei Geleia**, uma geleia coroada simples e fácil de acertar para novos jogadores; o **Destroyer Serpent**, uma serpente metálica procedural com vários ataques e uma fase 2 colossal; e **Aurelia & Serena — Irmãs da Dança**, duelistas procedurais com duas barras de vida: Aurelia corpo a corpo e Serena maga à distância, em coreografia sincronizada na fase 2.
 
-O loop pretendido é estilo Vampire Survivors/Megabonk: escolher um **terreno** (Floresta 1, 2, 3, 4...), se preparar derrotando monstros e juntando upgrades, e então enfrentar o boss dono do terreno. A seleção de terrenos e a fundação da preparação já existem: ao entrar, o timer do terreno começa, monstros surgem em horda e dropam XP; quando o tempo acaba, o boss do terreno surge. A escolha de upgrades ao subir de nível ainda está em construção.
+O loop pretendido é estilo Vampire Survivors/Megabonk: escolher um **terreno** (Floresta 1, 2, 3, 4...), se preparar derrotando monstros e juntando upgrades, e então enfrentar o boss dono do terreno. A seleção de terrenos, a fundação da preparação e a escolha de upgrades já existem: ao entrar, o timer do terreno começa, monstros surgem em horda e dropam XP; subir de nível pausa o jogo e oferece 3 cartas; quando o tempo acaba, o boss do terreno surge.
 
 ## Requisitos
 
@@ -39,7 +39,11 @@ Selecionar um terreno sincroniza o boss e o multiplicador de HP de dificuldade; 
 
 ## Preparação (run)
 
-Ao entrar na arena, começa a preparação: HUD com terreno, tempo restante, nível, barra de XP e abates. Monstros procedurais de três tipos — perseguidor, rápido e tanque — surgem em anel ao redor da Tsuba com densidade e força crescendo ao longo do timer (cap de 90–120 vivos conforme o terreno). Derrotar monstros dropa gemas de XP com magnetismo; subir de nível por enquanto acumula upgrades pendentes (a tela de escolha vem depois). Quando o timer zera, os monstros somem e o boss do terreno surge com banner. **R** reinicia a run inteira; se a Tsuba cair, dá para reiniciar com **R** ou voltar ao hub com **E**.
+Ao entrar na arena, começa a preparação: HUD com terreno, tempo restante, nível, barra de XP e abates. Monstros procedurais de três tipos — perseguidor, rápido e tanque — surgem em anel ao redor da Tsuba com densidade e força crescendo ao longo do timer (cap de 90–120 vivos conforme o terreno). Derrotar monstros dropa gemas de XP com magnetismo; subir de nível pausa a run e abre a escolha de 1 entre 3 cartas de upgrade (clique ou teclas **1/2/3**; vários level ups enfileiram). Quando o timer zera, os monstros somem e o boss do terreno surge com banner. **R** reinicia a run inteira; se a Tsuba cair, dá para reiniciar com **R** ou voltar ao hub com **E**.
+
+### Upgrades da run
+
+O pool mistura status e habilidades automáticas, com raridades (comum/incomum/raro/épico) e limite de stacks por carta; o HUD mostra um resumo da build. Status: dano, cadência, velocidade, vida máxima, velocidade do projétil, magnetismo de XP, recarga do dash, regeneração, armadura e ganho de XP. Habilidades: **Lâminas Orbitais** ao redor da Tsuba, **Pulso Nova** periódico em área e **Míssil Buscador** que persegue o inimigo próximo — todas ferem monstros e bosses e escalam com stacks. A build é só da run: reiniciar com **R** limpa os upgrades e restaura os stats base. No futuro, a loja fora da run vai desbloquear novas habilidades/personagens/modos para esse pool.
 
 ## Controles
 
