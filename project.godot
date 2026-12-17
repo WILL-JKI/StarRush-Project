@@ -11,9 +11,13 @@ config_version=5
 [application]
 
 config/name="StarRush"
+config/description="Boss Rush 3D estilo Vampire Survivors/Megabonk: prepare sua build durante a horda e enfrente o boss de cada terreno."
+config/version="0.2.0-alpha"
 run/main_scene="res://arenas/debug_hub.tscn"
 config/features=PackedStringArray("4.8", "Mobile")
 config/icon="res://icon.svg"
+boot_splash/bg_color=Color(0.043, 0.063, 0.125, 1)
+boot_splash/show_image=false
 
 [autoload]
 

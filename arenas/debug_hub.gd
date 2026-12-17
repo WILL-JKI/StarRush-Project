@@ -14,6 +14,7 @@ const CharacterVariantVisualScript := preload("res://characters/shared/character
 @onready var boss_config_panel: PanelContainer = $HUD/BossConfigPanel
 @onready var boss_select: OptionButton = $HUD/BossConfigPanel/VBox/BossOption
 @onready var hp_mult_option: OptionButton = $HUD/BossConfigPanel/VBox/HPMultOption
+@onready var title_label: Label = $HUD/InfoPanel/VBox/Title
 
 var _active_portal: Dictionary = {}
 var _dummy_label: Label3D
@@ -32,6 +33,8 @@ var _character_visual: CharacterVariantVisual
 
 
 func _ready() -> void:
+	var version := str(ProjectSettings.get_setting("application/config/version", "dev"))
+	title_label.text = "HUB DE DEBUG  //  STAR RUSH  v%s" % version
 	var audio := get_node_or_null("/root/AudioManager")
 	if audio != null:
 		audio.call("set_music_context", "hub", 0)

@@ -1,0 +1,52 @@
+# Changelog
+
+Todas as mudanças relevantes do StarRush são registradas aqui. O projeto ainda está em alpha e usa versionamento semântico adaptado: `0.MINOR.PATCH-pré-lançamento`.
+
+## [Não lançado]
+
+### Adicionado
+
+- Presets de exportação para Windows Desktop e Linux x86_64, com PCK embutido.
+- Workflows de validação headless e exportação manual no GitHub Actions.
+- Metadados de aplicação, versão visível no hub, ícone próprio e documentação de build/release.
+
+## [0.2.0-alpha] - 2026-12-17
+
+### Adicionado
+
+- Loop completo de preparação estilo Vampire Survivors/Megabonk: escolher terreno, sobreviver à horda, coletar XP, montar build e enfrentar o boss do terreno.
+- Quatro terrenos sequenciais com identidade, hazards, objetivos secundários e bosses próprios:
+  - Floresta 1 — Clareira Gelatinosa e Rei Geleia.
+  - Floresta 2 — Fundição Abandonada e Destroyer Serpent.
+  - Floresta 3 — Palco do Compasso e Aurelia & Serena.
+  - Floresta 4 — Jardim do Eclipse e Vesper, a Tecelã do Eclipse.
+- Oito arquétipos de inimigo, elites com modificadores, eventos de preparação e itens consumíveis.
+- Level up com escolha de três cartas, upgrades de status, habilidades automáticas, sinergias e evoluções.
+- Invocação antecipada do boss, escala por nível da build, recompensas e desbloqueio sequencial.
+- Save persistente, moedas permanentes e loja fora da run com personagens, armas, habilidades e opções horizontais.
+- Três personagens jogáveis e cinco armas iniciais com seleção persistida por personagem.
+- Modos Normal, Desafio Diário, Boss Rush e Endless, com modificadores e recordes.
+- Conquistas, códice, estatísticas detalhadas e histórico de runs.
+- Áudio procedural, pausa, configurações, acessibilidade, tutorial contextual e revisão visual de legibilidade.
+- Suporte a gamepad, mira assistida leve, vibração, prompts dinâmicos e remapeamento de controles.
+
+### Alterado
+
+- Player, Destroyer e bosses separados em componentes/catálogos, com contratos genéricos para arena, HUD e Modo Dev.
+- InputMap centralizado no `project.godot`, incluindo teclado, mouse e gamepad.
+- Câmera mantém distância atrás de obstáculos e usa fade anti-oclusão.
+
+### Corrigido
+
+- Integridade de runs de debug: intervenções do Modo Dev não creditam moedas, conclusão, recordes, estatísticas nem conquistas.
+- Ofertas de evolução deixaram de ser praticamente inalcançáveis.
+- Sobreposições e textos cortados em HUD, loja, códice e configurações.
+- Telegraphs e projéteis com forma/direção mais honestas em relação às áreas de dano.
+
+## [0.1.0-alpha] - 2026-12-16
+
+### Adicionado
+
+- Protótipo inicial de Boss Rush 3D em Godot 4.8.
+- Hub de debug, arena de boss, personagem Tsuba e Destroyer Serpent procedural.
+- Fundação do projeto, catálogo de bosses e separação inicial do jogador em componentes.

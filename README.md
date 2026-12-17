@@ -1,5 +1,7 @@
 # StarRush
 
+**Versão atual: `0.2.0-alpha`** (exibida também no título do hub). Histórico em [`CHANGELOG.md`](CHANGELOG.md); build, CI e release em [`CONTRIBUTING.md`](CONTRIBUTING.md).
+
 Protótipo 3D de **Boss Rush** feito em **Godot 4.8**. Você controla a **Tsuba** em arenas de teste e enfrenta bosses a partir de um hub de debug. Os bosses atuais são o **Rei Geleia**, uma geleia coroada simples e fácil de acertar para novos jogadores; o **Destroyer Serpent**, uma serpente metálica procedural com vários ataques e uma fase 2 colossal; e **Aurelia & Serena — Irmãs da Dança**, duelistas procedurais com duas barras de vida: Aurelia corpo a corpo e Serena maga à distância, em coreografia sincronizada na fase 2; e **Vesper, a Tecelã do Eclipse**, mariposa-aranha celestial com âncoras destrutíveis que expõem o núcleo e uma fase Eclipse que apaga a arena.
 
 O loop pretendido é estilo Vampire Survivors/Megabonk: escolher um **terreno** (Floresta 1, 2, 3, 4...), se preparar derrotando monstros e juntando upgrades, e então enfrentar o boss dono do terreno. A seleção de terrenos, a fundação da preparação, a escolha de upgrades e a transição formal para o boss já existem: ao entrar, o timer do terreno começa, monstros surgem em horda e dropam XP; subir de nível pausa o jogo e oferece 3 cartas; nos últimos 10 segundos há aviso de contagem e, quando o tempo acaba (ou ao invocar antes com **B**), o boss do terreno surge com telegraph e um breve respiro antes de a luta começar. Derrotar o boss conclui o terreno e desbloqueia o próximo. As moedas da run são permanentes e alimentam a **loja fora da run** no hub (personagens, habilidades novas no pool de level up e opções como Modo Expert e Troca de Boss), com progresso salvo entre sessões. Personagem e **arma inicial** são escolhas horizontais fora da run: a seleção de arma é salva separadamente para cada personagem.
@@ -23,6 +25,30 @@ Fluxo principal de teste:
 ```text
 debug_hub -> selecionar terreno -> boss_arena (preparação com timer/monstros/XP) -> boss surge -> R reinicia a run
 ```
+
+## Build Windows/Linux
+
+Os presets versionados em `export_presets.cfg` geram executáveis x86_64 com o PCK embutido:
+
+| Preset | Saída |
+| --- | --- |
+| `Windows Desktop` | `build/windows/StarRush.exe` |
+| `Linux` | `build/linux/StarRush.x86_64` |
+
+Exportar exige os **export templates do Godot 4.8 stable**, da mesma versão do editor. Instale-os em **Editor > Manage Export Templates** (ou pelo pacote `.tpz` oficial) e depois use **Project > Export**. A pasta `build/` não é versionada. O executável do Windows ainda não tem assinatura digital, então o SmartScreen pode avisar em outras máquinas.
+
+Validação local sem dependências externas (estrutura, versão, presets, workflows e, com `GODOT_BIN` definido, import + cenas principais headless):
+
+```powershell
+$env:GODOT_BIN = "C:\caminho\para\Godot_v4.8-stable_win64.exe"
+python tools/validate_project.py
+```
+
+```bash
+GODOT_BIN=/caminho/para/Godot_v4.8-stable_linux.x86_64 python3 tools/validate_project.py
+```
+
+No GitHub, `.github/workflows/validate.yml` valida push/PR com o Godot 4.8 fixado e cache; `.github/workflows/export.yml` é manual e publica os builds Windows/Linux como artefatos. Detalhes e comandos de exportação por CLI estão em [`CONTRIBUTING.md`](CONTRIBUTING.md).
 
 ## Terrenos
 
@@ -223,6 +249,12 @@ res://
 │   └── run_manager.gd          # Timer, spawner, XP/nível, transição, escala e recompensa
 ├── enemies/                    # Monstros procedurais da preparação + projétil do atirador
 ├── pickups/                    # Gemas de XP com magnetismo e itens consumíveis da run
+├── tools/
+│   └── validate_project.py     # Validação estrutural + Godot headless (só stdlib)
+├── .github/workflows/          # CI de validação e exportação manual
+├── export_presets.cfg          # Presets Windows Desktop/Linux x86_64
+├── CHANGELOG.md                # Histórico de versões
+├── CONTRIBUTING.md             # Ambiente, build, CI e release
 ├── AGENTS.md                   # Convenções e contratos para agentes de IA
 └── project.godot
 ```
@@ -264,3 +296,5 @@ godot --headless --path . --log-file <caminho_log> --quit-after 3
 ```
 
 Confira se o código de saída é `0` e se não há `ERROR:` ou `SCRIPT ERROR:` no log. Para validar a Boss Arena diretamente, rode a cena `res://arenas/boss_arena.tscn` do mesmo jeito. Headless confirma carregamento e erros de script, mas não substitui playtest de gameplay, câmera e sensação dos ataques.
+
+O caminho recomendado é `python tools/validate_project.py` com `GODOT_BIN` apontando para o Godot 4.8: ele também confere versão/metadados, presets, workflows e abre hub, Boss Arena, planície natural e arena inicial. Exportação de verdade continua exigindo os templates 4.8 e teste do executável fora do editor.
