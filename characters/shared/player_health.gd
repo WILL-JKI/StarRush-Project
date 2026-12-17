@@ -12,6 +12,8 @@ var current_hp: float = 100.0
 var god_mode: bool = false
 ## Redução percentual de dano vinda da build da run (0.0 a 0.75).
 var armor_percent: float = 0.0
+## Modificadores de modo (item 16, ex.: Canhão de Vidro). Arena define por run.
+var damage_taken_multiplier: float = 1.0
 ## Escudo temporário de item da run: absorve dano antes do HP/armadura.
 var shield_hp: float = 0.0
 var shield_timer: float = 0.0
@@ -46,7 +48,7 @@ func take_damage(
 ) -> void:
 	if god_mode or _invuln_timer > 0.0 or dash_invulnerable or current_hp <= 0.0:
 		return
-	var remaining := amount
+	var remaining := amount * clampf(damage_taken_multiplier, 0.5, 2.0)
 	if shield_hp > 0.0 and shield_timer > 0.0:
 		var absorbed := minf(shield_hp, remaining)
 		shield_hp -= absorbed

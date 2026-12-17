@@ -8,7 +8,7 @@ extends Node
 ## Autoload "MetaProgression" (carrega antes do DevMode, que sincroniza os
 ## desbloqueios de terreno a partir daqui).
 ##
-## Formato do save (JSON, `version` atual = 2; saves v1 migram):
+## Formato do save (JSON, `version` atual = 3; saves v1/v2 migram):
 ## {
 ##   "version": 1,
 ##   "coins": int,
@@ -37,8 +37,9 @@ const TerrainCatalog := preload("res://arenas/terrain_catalog.gd")
 const BossCatalog := preload("res://bosses/boss_catalog.gd")
 const AchievementCatalogScript := preload("res://core/achievement_catalog.gd")
 const UpgradeCatalogScript := preload("res://core/upgrade_catalog.gd")
+const GameModeCatalogScript := preload("res://core/game_mode_catalog.gd")
 
-const SAVE_VERSION := 2
+const SAVE_VERSION := 3
 const DEFAULT_SAVE_PATH := "user://starrush_save.json"
 const MAX_CREDITED_RUN_IDS := 50
 const MAX_RUN_HISTORY := 20
@@ -55,6 +56,8 @@ var stats: Dictionary = {}
 var achievements: Dictionary = {}
 var selected_title: String = ""
 var run_history: Array = []
+## Recordes dos modos (item 16): Boss Rush/Diário/Endless.
+var mode_records: Dictionary = {}
 var credited_run_ids: Array[String] = []
 ## Toasts de conquistas ainda não exibidos pelo PolishOverlay (sessão).
 var pending_achievement_toasts: Array = []
@@ -74,6 +77,26 @@ func configure_save_path(path: String) -> void:
 	meta_changed.emit()
 
 
+static func default_mode_records() -> Dictionary:
+	return {
+		"boss_rush": {
+			"attempts": 0, "completions": 0, "best_bosses": 0,
+			"best_time_seconds": 0.0, "last_date": "",
+		},
+		"daily": {
+			"attempts": 0, "completions": 0, "best_date": "",
+			"best_score": 0, "best_victory": false,
+			"best_duration_seconds": 0.0, "best_kills": 0,
+			"bonus_claimed_date": "", "last_date": "",
+		},
+		"endless": {
+			"attempts": 0, "best_cycle_reached": 0,
+			"best_cycles_completed": 0, "best_time_seconds": 0.0,
+			"best_kills": 0, "last_date": "",
+		},
+	}
+
+
 static func default_stats() -> Dictionary:
 	return {
 		"runs": 0, "victories": 0, "defeats": 0, "kills": 0,
@@ -84,6 +107,10 @@ static func default_stats() -> Dictionary:
 		"play_seconds": 0.0, "preparation_seconds": 0.0, "boss_seconds": 0.0,
 		"highest_level": 0, "damage_dealt": 0.0, "damage_taken": 0.0,
 		"no_damage_boss_victories": 0,
+		"boss_rush_completions": 0, "daily_completions": 0,
+		"daily_bonus_claims": 0, "endless_best_cycle": 0,
+		"endless_bosses_defeated": 0,
+		"by_mode": {}, "modifiers_seen": {},
 		"by_terrain": {}, "by_boss": {}, "by_character": {},
 		"kills_by_archetype": {}, "encounters_by_archetype": {},
 		"elite_kills_by_modifier": {}, "elite_encounters_by_modifier": {},
@@ -106,6 +133,7 @@ func default_data() -> Dictionary:
 		"achievements": {},
 		"selected_title": "",
 		"run_history": [],
+		"mode_records": default_mode_records(),
 		"credited_run_ids": [],
 	}
 
@@ -124,6 +152,7 @@ func to_data() -> Dictionary:
 		"achievements": achievements.duplicate(true),
 		"selected_title": selected_title,
 		"run_history": run_history.duplicate(true),
+		"mode_records": mode_records.duplicate(true),
 		"credited_run_ids": Array(credited_run_ids),
 	}
 
@@ -149,6 +178,7 @@ func _apply_data(data: Dictionary) -> void:
 	if not _is_title_unlocked(selected_title):
 		selected_title = ""
 	run_history = _sanitize_run_history(merged.get("run_history", []))
+	mode_records = _sanitize_mode_records(merged.get("mode_records", {}))
 	credited_run_ids = _string_array(merged.get("credited_run_ids", []))
 	_seed_migrated_progress(int(data.get("version", 1)))
 
@@ -229,6 +259,26 @@ func _sanitize_achievements(value: Variant) -> Dictionary:
 	return result
 
 
+func _sanitize_mode_records(value: Variant) -> Dictionary:
+	var result := default_mode_records()
+	if not (value is Dictionary):
+		return result
+	for mode_id in result:
+		var raw: Variant = value.get(mode_id, {})
+		if not (raw is Dictionary):
+			continue
+		for key in result[mode_id]:
+			if result[mode_id][key] is bool:
+				result[mode_id][key] = bool(raw.get(key, false))
+			elif result[mode_id][key] is float:
+				result[mode_id][key] = maxf(0.0, float(raw.get(key, 0.0)))
+			elif result[mode_id][key] is String:
+				result[mode_id][key] = str(raw.get(key, ""))
+			else:
+				result[mode_id][key] = maxi(0, int(raw.get(key, 0)))
+	return result
+
+
 func _sanitize_run_history(value: Variant) -> Array:
 	var result: Array = []
 	if value is Array:
@@ -259,6 +309,15 @@ func _sanitize_history_entry(entry: Dictionary) -> Dictionary:
 		"duration_seconds": maxf(0.0, float(entry.get("duration_seconds", 0.0))),
 		"build_summary": str(entry.get("build_summary", "")),
 		"build_stacks": _sanitize_counter_map(entry.get("build_stacks", {})),
+		"mode_id": str(entry.get("mode_id", "normal")),
+		"mode_name": str(entry.get("mode_name", "Normal")),
+		"seed": maxi(0, int(entry.get("seed", 0))),
+		"mode_date": str(entry.get("mode_date", "")),
+		"cycle": maxi(0, int(entry.get("cycle", 0))),
+		"bosses_defeated": maxi(0, int(entry.get("bosses_defeated", 0))),
+		"modifier_ids": _string_array(entry.get("modifier_ids", [])),
+		"score": maxi(0, int(entry.get("score", 0))),
+		"daily_bonus_coins": maxi(0, int(entry.get("daily_bonus_coins", 0))),
 	}
 
 
@@ -727,6 +786,33 @@ func is_terrain_unlocked(terrain_id: String) -> bool:
 	return unlocked_terrain_ids.has(terrain_id)
 
 
+## Modos (item 16): requisito por terrenos concluídos no save.
+func is_mode_unlocked(mode_id: String) -> bool:
+	return GameModeCatalogScript.is_mode_unlocked(mode_id, Array(completed_terrain_ids))
+
+
+func unlocked_character_ids() -> Array:
+	var result: Array = []
+	for character in ShopCatalogScript.get_characters():
+		var character_id := str(character.get("id", ""))
+		if is_character_unlocked(character_id):
+			result.append(character_id)
+	return result
+
+
+func daily_config_for(date_string: String = "") -> Dictionary:
+	var date := date_string if not date_string.is_empty() else GameModeCatalogScript.local_date_string()
+	return GameModeCatalogScript.daily_config(
+		date, Array(unlocked_terrain_ids), unlocked_character_ids(), unlocked_ability_ids()
+	)
+
+
+func daily_bonus_available(date_string: String = "") -> bool:
+	var date := date_string if not date_string.is_empty() else GameModeCatalogScript.local_date_string()
+	var daily: Dictionary = mode_records.get("daily", {})
+	return str(daily.get("bonus_claimed_date", "")) != date
+
+
 ## Persiste conclusão/desbloqueio vindos de vitória legítima (DevMode chama).
 ## Retorna o terreno recém-desbloqueado ou "".
 func persist_terrain_completion(terrain_id: String) -> String:
@@ -759,6 +845,9 @@ func record_run_result(result: Dictionary) -> Dictionary:
 		"newly_unlocked_terrain_id": "",
 		"achievement_unlocks": [],
 		"achievement_reward_coins": 0,
+		"daily_bonus_coins": 0,
+		"daily_training_repeat": false,
+		"mode_records": mode_records.duplicate(true),
 	}
 	var run_id := str(result.get("run_id", ""))
 	if not run_id.is_empty() and credited_run_ids.has(run_id):
@@ -767,6 +856,17 @@ func record_run_result(result: Dictionary) -> Dictionary:
 	if not bool(result.get("credit_eligible", false)):
 		return outcome
 	var total_coins := maxi(0, int(result.get("total_coins", 0)))
+	# Diário: bônus só na primeira vitória legítima do dia; repetir é
+	# treino (recompensa normal, sem bônus). Debug nem chega aqui.
+	var mode_id := str(result.get("mode_id", "normal"))
+	if mode_id == "daily" and bool(result.get("victory", false)):
+		var daily_date := str(result.get("mode_date", ""))
+		var daily_record: Dictionary = mode_records.get("daily", {})
+		if not daily_date.is_empty() and str(daily_record.get("bonus_claimed_date", "")) != daily_date:
+			outcome["daily_bonus_coins"] = GameModeCatalogScript.DAILY_BONUS_COINS
+			total_coins += GameModeCatalogScript.DAILY_BONUS_COINS
+		else:
+			outcome["daily_training_repeat"] = true
 	coins += total_coins
 	outcome["credited_coins"] = total_coins
 	if not run_id.is_empty():
@@ -774,19 +874,73 @@ func record_run_result(result: Dictionary) -> Dictionary:
 		while credited_run_ids.size() > MAX_CREDITED_RUN_IDS:
 			credited_run_ids.pop_front()
 	_record_detailed_stats(result, total_coins)
+	_record_mode_result(result, outcome)
 	if bool(result.get("victory", false)) and bool(result.get("legitimate", false)):
 		outcome["newly_unlocked_terrain_id"] = persist_terrain_completion(
 			str(result.get("terrain_id", ""))
 		)
-	_push_run_history(result, total_coins)
+	_push_run_history(result, total_coins, int(outcome.get("daily_bonus_coins", 0)))
 	outcome["achievement_unlocks"] = _evaluate_achievements(false)
 	outcome["achievement_reward_coins"] = 0
 	for unlock in outcome["achievement_unlocks"]:
 		outcome["achievement_reward_coins"] = int(outcome["achievement_reward_coins"]) \
 			+ int(unlock.get("reward_coins", 0))
+	outcome["mode_records"] = mode_records.duplicate(true)
 	save_game()
 	meta_changed.emit()
 	return outcome
+
+
+## Recordes/estatísticas dos modos. Só roda para run creditável.
+func _record_mode_result(result: Dictionary, outcome: Dictionary) -> void:
+	var mode_id := str(result.get("mode_id", "normal"))
+	if mode_id == "normal" or not mode_records.has(mode_id):
+		return
+	var victory := bool(result.get("victory", false))
+	var record: Dictionary = mode_records[mode_id]
+	record["attempts"] = int(record.get("attempts", 0)) + 1
+	record["last_date"] = str(result.get("mode_date", GameModeCatalogScript.local_date_string()))
+	var mode_entry := _nested_entry(stats, "by_mode", mode_id)
+	mode_entry["runs"] = int(mode_entry.get("runs", 0)) + 1
+	mode_entry["victories" if victory else "defeats"] = \
+		int(mode_entry.get("victories" if victory else "defeats", 0)) + 1
+	for modifier_id in result.get("modifier_ids", []):
+		_add_counter("modifiers_seen", str(modifier_id))
+	match mode_id:
+		"boss_rush":
+			record["best_bosses"] = maxi(
+				int(record.get("best_bosses", 0)), int(result.get("bosses_defeated", 0)))
+			if victory:
+				record["completions"] = int(record.get("completions", 0)) + 1
+				stats["boss_rush_completions"] = int(stats.get("boss_rush_completions", 0)) + 1
+				var duration := maxf(0.0, float(result.get("duration_seconds", 0.0)))
+				var best := float(record.get("best_time_seconds", 0.0))
+				if duration > 0.0 and (best <= 0.0 or duration < best):
+					record["best_time_seconds"] = duration
+		"daily":
+			var score := maxi(0, int(result.get("score", 0)))
+			if score >= int(record.get("best_score", 0)):
+				record["best_score"] = score
+				record["best_date"] = str(result.get("mode_date", ""))
+				record["best_victory"] = victory
+				record["best_duration_seconds"] = maxf(0.0, float(result.get("duration_seconds", 0.0)))
+				record["best_kills"] = maxi(0, int(result.get("kills", 0)))
+			if victory:
+				record["completions"] = int(record.get("completions", 0)) + 1
+				stats["daily_completions"] = int(stats.get("daily_completions", 0)) + 1
+				if int(outcome.get("daily_bonus_coins", 0)) > 0:
+					record["bonus_claimed_date"] = str(result.get("mode_date", ""))
+					stats["daily_bonus_claims"] = int(stats.get("daily_bonus_claims", 0)) + 1
+		"endless":
+			var cycle_reached := maxi(1, int(result.get("cycle", 1)))
+			var cycles_completed := maxi(0, int(result.get("bosses_defeated", 0)))
+			record["best_cycle_reached"] = maxi(int(record.get("best_cycle_reached", 0)), cycle_reached)
+			record["best_cycles_completed"] = maxi(int(record.get("best_cycles_completed", 0)), cycles_completed)
+			record["best_time_seconds"] = maxf(float(record.get("best_time_seconds", 0.0)), float(result.get("duration_seconds", 0.0)))
+			record["best_kills"] = maxi(int(record.get("best_kills", 0)), int(result.get("kills", 0)))
+			stats["endless_best_cycle"] = maxi(int(stats.get("endless_best_cycle", 0)), cycle_reached)
+			stats["endless_bosses_defeated"] = int(stats.get("endless_bosses_defeated", 0)) + cycles_completed
+	mode_records[mode_id] = record
 
 
 func _record_detailed_stats(result: Dictionary, total_coins: int) -> void:
@@ -833,8 +987,13 @@ func _record_detailed_stats(result: Dictionary, total_coins: int) -> void:
 		stats["no_damage_boss_victories"] = \
 			int(stats.get("no_damage_boss_victories", 0)) + 1
 
+	var terrain_segments: Dictionary = result.get("terrain_segments_by_id", {}) \
+		if result.get("terrain_segments_by_id", {}) is Dictionary else {}
+	for segment_terrain_id in terrain_segments:
+		var segment_entry := _nested_entry(stats, "by_terrain", str(segment_terrain_id))
+		segment_entry["runs"] = int(segment_entry.get("runs", 0)) + maxi(0, int(terrain_segments[segment_terrain_id]))
 	var terrain_entry := _nested_entry(stats, "by_terrain", str(result.get("terrain_id", "")))
-	if not terrain_entry.is_empty():
+	if not terrain_entry.is_empty() and terrain_segments.is_empty():
 		terrain_entry["runs"] = int(terrain_entry.get("runs", 0)) + 1
 		terrain_entry["victories" if victory else "defeats"] = \
 			int(terrain_entry.get("victories" if victory else "defeats", 0)) + 1
@@ -848,8 +1007,19 @@ func _record_detailed_stats(result: Dictionary, total_coins: int) -> void:
 			if duration > 0.0 and (fastest <= 0.0 or duration < fastest):
 				terrain_entry["fastest_victory_seconds"] = duration
 
+	var terrain_victories: Dictionary = result.get("terrain_victories_by_id", {}) \
+		if result.get("terrain_victories_by_id", {}) is Dictionary else {}
+	for victory_terrain_id in terrain_victories:
+		var victory_entry := _nested_entry(stats, "by_terrain", str(victory_terrain_id))
+		victory_entry["victories"] = int(victory_entry.get("victories", 0)) + maxi(0, int(terrain_victories[victory_terrain_id]))
+	var boss_victories: Dictionary = result.get("boss_victories_by_id", {}) \
+		if result.get("boss_victories_by_id", {}) is Dictionary else {}
+	for victory_boss_id in boss_victories:
+		var victory_boss_entry := _nested_entry(stats, "by_boss", str(victory_boss_id))
+		victory_boss_entry["encounters"] = int(victory_boss_entry.get("encounters", 0)) + maxi(0, int(boss_victories[victory_boss_id]))
+		victory_boss_entry["victories"] = int(victory_boss_entry.get("victories", 0)) + maxi(0, int(boss_victories[victory_boss_id]))
 	var boss_id := str(result.get("boss_id", ""))
-	if bool(result.get("boss_encountered", false)) and not boss_id.is_empty():
+	if bool(result.get("boss_encountered", false)) and not boss_id.is_empty() and boss_victories.is_empty():
 		var boss_entry := _nested_entry(stats, "by_boss", boss_id)
 		boss_entry["encounters"] = int(boss_entry.get("encounters", 0)) + 1
 		boss_entry["victories" if victory else "defeats"] = \
@@ -918,7 +1088,7 @@ func _record_build_usage(result: Dictionary) -> void:
 			_add_counter("evolutions_used", str(evolution_id))
 
 
-func _push_run_history(result: Dictionary, total_coins: int) -> void:
+func _push_run_history(result: Dictionary, total_coins: int, daily_bonus_coins: int = 0) -> void:
 	var entry := _sanitize_history_entry({
 		"run_id": str(result.get("run_id", "")),
 		"date_iso": str(result.get("date_iso", Time.get_datetime_string_from_system())),
@@ -937,6 +1107,15 @@ func _push_run_history(result: Dictionary, total_coins: int) -> void:
 		"duration_seconds": float(result.get("duration_seconds", 0.0)),
 		"build_summary": str(result.get("build_summary", "")),
 		"build_stacks": result.get("build_stacks", {}),
+		"mode_id": str(result.get("mode_id", "normal")),
+		"mode_name": str(result.get("mode_name", "Normal")),
+		"seed": int(result.get("seed", 0)),
+		"mode_date": str(result.get("mode_date", "")),
+		"cycle": int(result.get("cycle", 0)),
+		"bosses_defeated": int(result.get("bosses_defeated", 0)),
+		"modifier_ids": result.get("modifier_ids", []),
+		"score": int(result.get("score", 0)),
+		"daily_bonus_coins": daily_bonus_coins,
 	})
 	run_history.push_front(entry)
 	while run_history.size() > MAX_RUN_HISTORY:

@@ -130,6 +130,19 @@ var _last_warning_second: int = -1
 ## Como o boss foi chamado: "timer", "early" (legítimo) ou "dev" (debug).
 var summon_mode: String = ""
 var expert_mode: bool = false
+## Modos (item 16): configuração do segmento atual (Boss Rush/Diário/
+## Endless). Normal usa padrões neutros e não muda de comportamento.
+var mode_id: String = "normal"
+var modifier_effects: Dictionary = {}
+var duration_override: float = 0.0
+var expected_level_override: int = 0
+var reward_base_override: int = -1
+var mode_scale: float = 1.0
+var early_summon_min_override: float = 0.0
+var mode_seed: int = 0
+## Baseline dos contadores agregados no início do segmento: objetivos
+## secundários medem só o segmento atual, não a run inteira.
+var _objective_baseline: Dictionary = {}
 var preparation_elapsed_at_boss: float = 0.0
 var preparation_remaining_at_boss: float = 0.0
 
@@ -145,10 +158,84 @@ func setup(terrain_config: Dictionary, player: Node3D, solid_footprints: Array[R
 	_footprints = solid_footprints.duplicate()
 
 
+## Configura o segmento do modo antes de start_run(). Chaves opcionais:
+## mode_id, modifier_effects, duration_seconds, expected_level,
+## reward_base_coins, scale (Endless), early_summon_min_seconds, seed.
+func configure_mode(config: Dictionary) -> void:
+	mode_id = str(config.get("mode_id", "normal"))
+	modifier_effects = (config.get("modifier_effects", {}) as Dictionary).duplicate(true) \
+		if config.get("modifier_effects", {}) is Dictionary else {}
+	duration_override = maxf(0.0, float(config.get("duration_seconds", 0.0)))
+	expected_level_override = maxi(0, int(config.get("expected_level", 0)))
+	reward_base_override = int(config.get("reward_base_coins", -1))
+	mode_scale = clampf(float(config.get("scale", 1.0)), 0.5, 4.0)
+	early_summon_min_override = maxf(0.0, float(config.get("early_summon_min_seconds", 0.0)))
+	mode_seed = maxi(0, int(config.get("seed", 0)))
+
+
+func _effect(key: String, fallback: float = 1.0) -> float:
+	return float(modifier_effects.get(key, fallback))
+
+
+## Progresso agregado entre segmentos (build fica no RunBuild).
+func export_progress() -> Dictionary:
+	return {
+		"level": level, "xp": xp, "xp_to_next": xp_to_next,
+		"pending_level_ups": pending_level_ups, "kills": kills,
+		"total_xp_collected": total_xp_collected,
+		"items_collected": items_collected,
+		"elites_defeated": elites_defeated,
+		"events_completed": events_completed,
+		"gems_collected": gems_collected,
+		"objectives_completed": objectives_completed,
+		"hazard_seconds": hazard_seconds,
+		"kills_by_archetype": kills_by_archetype.duplicate(true),
+		"encounters_by_archetype": encounters_by_archetype.duplicate(true),
+		"elite_kills_by_modifier": elite_kills_by_modifier.duplicate(true),
+		"elite_encounters_by_modifier": elite_encounters_by_modifier.duplicate(true),
+		"items_by_id": items_by_id.duplicate(true),
+		"events_started_by_type": events_started_by_type.duplicate(true),
+		"events_completed_by_type": events_completed_by_type.duplicate(true),
+		"damage_dealt_to_enemies": damage_dealt_to_enemies,
+	}
+
+
+func restore_progress(state: Dictionary) -> void:
+	if state.is_empty():
+		return
+	level = maxi(1, int(state.get("level", level)))
+	xp = maxi(0, int(state.get("xp", xp)))
+	xp_to_next = maxi(1, int(state.get("xp_to_next", xp_required_for_level(level))))
+	pending_level_ups = maxi(0, int(state.get("pending_level_ups", 0)))
+	kills = maxi(0, int(state.get("kills", kills)))
+	total_xp_collected = maxi(0, int(state.get("total_xp_collected", 0)))
+	items_collected = maxi(0, int(state.get("items_collected", 0)))
+	elites_defeated = maxi(0, int(state.get("elites_defeated", 0)))
+	events_completed = maxi(0, int(state.get("events_completed", 0)))
+	gems_collected = maxi(0, int(state.get("gems_collected", 0)))
+	objectives_completed = maxi(0, int(state.get("objectives_completed", 0)))
+	hazard_seconds = maxf(0.0, float(state.get("hazard_seconds", 0.0)))
+	for key in ["kills_by_archetype", "encounters_by_archetype",
+			"elite_kills_by_modifier", "elite_encounters_by_modifier",
+			"items_by_id", "events_started_by_type", "events_completed_by_type"]:
+		if state.get(key, {}) is Dictionary:
+			set(key, (state[key] as Dictionary).duplicate(true))
+	damage_dealt_to_enemies = maxf(0.0, float(state.get("damage_dealt_to_enemies", 0.0)))
+	_objective_baseline = {
+		"elites": elites_defeated, "events": events_completed,
+		"gems": gems_collected, "kills": kills, "items": items_collected,
+		"level": level, "hazard_seconds": hazard_seconds,
+	}
+	_update_objectives()
+	stats_changed.emit()
+
+
 func start_run() -> void:
 	_clear_field()
 	phase = Phase.PREPARATION
-	duration_seconds = float(maxi(10, int(terrain.get("duration_seconds", 300))))
+	duration_seconds = duration_override if duration_override > 0.0 else float(maxi(10, int(terrain.get("duration_seconds", 300))))
+	if mode_seed > 0:
+		_rng.seed = mode_seed
 	time_remaining = duration_seconds
 	elapsed = 0.0
 	level = 1
@@ -171,6 +258,7 @@ func start_run() -> void:
 	boss_damage_events = 0
 	dev_objective_used = false
 	dev_taint_reason = ""
+	_objective_baseline = {}
 	_reset_objectives()
 	elites_defeated = 0
 	events_completed = 0
@@ -183,7 +271,7 @@ func start_run() -> void:
 	events_completed_by_type = {}
 	damage_dealt_to_enemies = 0.0
 	active_event = {}
-	_next_event_at = maxf(55.0, duration_seconds * 0.22)
+	_next_event_at = clampf(duration_seconds * 0.35, 25.0, 70.0) if mode_id != "normal" else maxf(55.0, duration_seconds * 0.22)
 	_event_spawn_timer = 0.0
 	_event_kills = 0
 	_event_gems_collected = 0
@@ -263,23 +351,26 @@ func max_enemies() -> int:
 	var cap := int(terrain.get("max_enemies", 90))
 	if expert_mode:
 		cap += EXPERT_MAX_ENEMIES_BONUS
-	return cap
+	cap += clampi(int(modifier_effects.get("max_enemies_bonus", 0)), 0, 25)
+	return mini(cap, 160)
 
 
 ## Curva de dificuldade exposta para HUD/debug/testes.
 func difficulty_snapshot() -> Dictionary:
 	var p := progress()
-	var density := float(terrain.get("enemy_density", 1.0))
+	var density := float(terrain.get("enemy_density", 1.0)) * _effect("density_multiplier")
 	if expert_mode:
 		density *= EXPERT_DENSITY_MULTIPLIER
 	return {
 		"progress": p,
 		"expert_mode": expert_mode,
-		"spawn_interval": lerpf(1.15, 0.30, pow(p, 0.85)) / maxf(0.35, density),
-		"spawn_batch": 1 + int(floor(p * 3.0)),
-		"hp_multiplier": float(terrain.get("enemy_hp_multiplier", 1.0)) * (1.0 + 1.9 * pow(p, 1.15)) * (EXPERT_ENEMY_HP_MULTIPLIER if expert_mode else 1.0),
-		"damage_multiplier": float(terrain.get("enemy_damage_multiplier", 1.0)) * (1.0 + 0.75 * p) * (EXPERT_ENEMY_DAMAGE_MULTIPLIER if expert_mode else 1.0),
-		"speed_multiplier": float(terrain.get("enemy_speed_multiplier", 1.0)) * (1.0 + 0.28 * p) * (EXPERT_ENEMY_SPEED_MULTIPLIER if expert_mode else 1.0),
+		"mode_id": mode_id,
+		"mode_scale": mode_scale,
+		"spawn_interval": maxf(0.12, lerpf(1.15, 0.30, pow(p, 0.85)) / maxf(0.35, density)),
+		"spawn_batch": mini(5, 1 + int(floor(p * 3.0))),
+		"hp_multiplier": float(terrain.get("enemy_hp_multiplier", 1.0)) * (1.0 + 1.9 * pow(p, 1.15)) * (EXPERT_ENEMY_HP_MULTIPLIER if expert_mode else 1.0) * _effect("enemy_hp_multiplier") * mode_scale,
+		"damage_multiplier": float(terrain.get("enemy_damage_multiplier", 1.0)) * (1.0 + 0.75 * p) * (EXPERT_ENEMY_DAMAGE_MULTIPLIER if expert_mode else 1.0) * _effect("enemy_damage_multiplier") * (1.0 + (mode_scale - 1.0) * 0.6),
+		"speed_multiplier": float(terrain.get("enemy_speed_multiplier", 1.0)) * (1.0 + 0.28 * p) * (EXPERT_ENEMY_SPEED_MULTIPLIER if expert_mode else 1.0) * _effect("enemy_speed_multiplier"),
 		"max_enemies": max_enemies(),
 		"alive": alive_enemy_count(),
 	}
@@ -293,7 +384,7 @@ static func xp_required_for_level(for_level: int) -> int:
 func add_xp(amount: int) -> void:
 	if amount <= 0 or phase == Phase.DEFEATED:
 		return
-	var scaled := float(amount) * maxf(0.0, xp_gain_multiplier) + _xp_fraction
+	var scaled := float(amount) * maxf(0.0, xp_gain_multiplier) * _effect("xp_multiplier") + _xp_fraction
 	var granted := int(floor(scaled))
 	_xp_fraction = scaled - float(granted)
 	if granted <= 0:
@@ -378,14 +469,22 @@ func summon_boss_now() -> void:
 
 
 ## Prévia da invocação antecipada legítima para HUD/confirmação.
+func early_summon_min_seconds() -> float:
+	return early_summon_min_override if early_summon_min_override > 0.0 else EARLY_SUMMON_MIN_ELAPSED
+
+
+func reward_base_coins() -> int:
+	return reward_base_override if reward_base_override >= 0 else int(terrain.get("base_reward_coins", 100))
+
+
 func early_summon_preview() -> Dictionary:
 	var remaining_fraction := 0.0
 	if duration_seconds > 0.0:
 		remaining_fraction = clampf(time_remaining / duration_seconds, 0.0, 1.0)
-	var base_reward := int(terrain.get("base_reward_coins", 100))
+	var base_reward := reward_base_coins()
 	return {
-		"available": phase == Phase.PREPARATION and elapsed >= EARLY_SUMMON_MIN_ELAPSED,
-		"seconds_until_available": maxf(0.0, EARLY_SUMMON_MIN_ELAPSED - elapsed),
+		"available": phase == Phase.PREPARATION and elapsed >= early_summon_min_seconds(),
+		"seconds_until_available": maxf(0.0, early_summon_min_seconds() - elapsed),
 		"time_remaining": time_remaining,
 		"remaining_fraction": remaining_fraction,
 		"bonus_coins": int(round(float(base_reward) * EARLY_BONUS_FRACTION * remaining_fraction)),
@@ -406,7 +505,7 @@ func request_early_summon() -> bool:
 ## pela invocação antecipada. Moderada de propósito: build forte não
 ## trivializa, build fraca não encontra uma parede.
 func boss_level_scale() -> Dictionary:
-	var expected := int(terrain.get("expected_level", 7))
+	var expected := expected_level_override if expected_level_override > 0 else int(terrain.get("expected_level", 7))
 	var level_scale := clampf(
 		1.0 + LEVEL_SCALE_PER_LEVEL * float(level - expected),
 		LEVEL_SCALE_MIN, LEVEL_SCALE_MAX
@@ -423,7 +522,8 @@ func boss_level_scale() -> Dictionary:
 		"level_scale": level_scale,
 		"early_scale": early_scale,
 		"expert_scale": expert_scale,
-		"combined_scale": level_scale * early_scale * expert_scale,
+		"mode_scale": mode_scale,
+		"combined_scale": level_scale * early_scale * expert_scale * mode_scale,
 	}
 
 
@@ -433,7 +533,7 @@ func boss_level_scale() -> Dictionary:
 ## preparação ou HP removido do boss). Modo Expert soma +50% sobre o
 ## subtotal. run_coins do fallback de level up soma por fora, na arena.
 func calculate_reward(victory: bool, boss_hp_fraction: float = 1.0) -> Dictionary:
-	var base_reward := int(terrain.get("base_reward_coins", 100))
+	var base_reward := reward_base_coins()
 	var base_coins := 0
 	var bonus := 0
 	if victory:
@@ -449,10 +549,13 @@ func calculate_reward(victory: bool, boss_hp_fraction: float = 1.0) -> Dictionar
 			advance = 0.5 + 0.5 * clampf(1.0 - boss_hp_fraction, 0.0, 1.0)
 		base_coins = int(round(float(base_reward) * lerpf(0.15, 0.50, clampf(advance, 0.0, 1.0))))
 	var subtotal := base_coins + bonus + item_bonus_coins + objective_bonus_coins
+	var mode_bonus := int(round(float(subtotal) * clampf(_effect("reward_bonus_fraction", 0.0), 0.0, 0.35)))
+	subtotal += mode_bonus
 	var expert_bonus := int(round(float(subtotal) * EXPERT_REWARD_BONUS_FRACTION)) if expert_mode else 0
 	return {
 		"base_coins": base_coins,
 		"bonus_coins": bonus,
+		"mode_bonus_coins": mode_bonus,
 		"expert_bonus_coins": expert_bonus,
 		"item_bonus_coins": item_bonus_coins,
 		"objective_bonus_coins": objective_bonus_coins,
@@ -543,7 +646,8 @@ func alive_elite_count() -> int:
 
 
 func max_elites() -> int:
-	return 3 if expert_mode or str(terrain.get("id", "")) == "floresta_4" else 2
+	var cap := 3 if expert_mode or str(terrain.get("id", "")) == "floresta_4" else 2
+	return mini(5, cap + clampi(int(modifier_effects.get("elite_cap_bonus", 0)), 0, 2))
 
 
 func event_status_text() -> String:
@@ -641,13 +745,14 @@ func _spawn_one_enemy(options: Dictionary = {}) -> bool:
 	spawn_options.erase("pool_entry")
 	spawn_options.erase("position")
 	# Elite raro no spawn comum; eventos/dev podem forçar via options.
-	if not spawn_options.has("elite_modifier") and elapsed >= 55.0 and alive_elite_count() < max_elites():
+	var elite_start := 30.0 if _effect("elite_chance_multiplier") > 1.5 else 55.0
+	if not spawn_options.has("elite_modifier") and elapsed >= elite_start and alive_elite_count() < max_elites():
 		var terrain_index := 0
 		match str(terrain.get("id", "")):
 			"floresta_2": terrain_index = 1
 			"floresta_3": terrain_index = 2
 			"floresta_4": terrain_index = 3
-		var chance := 0.0035 + float(terrain_index) * 0.0015 + (0.0025 if expert_mode else 0.0)
+		var chance := (0.0035 + float(terrain_index) * 0.0015 + (0.0025 if expert_mode else 0.0)) * _effect("elite_chance_multiplier")
 		if _rng.randf() < chance:
 			spawn_options["elite_modifier"] = ELITE_MODIFIER_IDS[_rng.randi_range(0, ELITE_MODIFIER_IDS.size() - 1)]
 	return _spawn_enemy_at(pool_entry, spawn_pos, spawn_options)
@@ -1016,13 +1121,13 @@ func _reset_objectives() -> void:
 
 func objective_progress_for(objective: Dictionary) -> float:
 	match str(objective.get("type", "")):
-		"elites": return float(elites_defeated)
-		"events": return float(events_completed)
-		"gems": return float(gems_collected)
-		"kills": return float(kills)
-		"items": return float(items_collected)
-		"level": return float(level)
-		"hazard_seconds": return hazard_seconds
+		"elites": return float(elites_defeated - int(_objective_baseline.get("elites", 0)))
+		"events": return float(events_completed - int(_objective_baseline.get("events", 0)))
+		"gems": return float(gems_collected - int(_objective_baseline.get("gems", 0)))
+		"kills": return float(kills - int(_objective_baseline.get("kills", 0)))
+		"items": return float(items_collected - int(_objective_baseline.get("items", 0)))
+		"level": return float(level - int(_objective_baseline.get("level", 1)) + 1)
+		"hazard_seconds": return hazard_seconds - float(_objective_baseline.get("hazard_seconds", 0.0))
 		"early_summon": return 1.0 if summon_mode == "early" else 0.0
 		"no_boss_damage": return 1.0 if phase == Phase.VICTORY and boss_damage_events == 0 else 0.0
 	return 0.0

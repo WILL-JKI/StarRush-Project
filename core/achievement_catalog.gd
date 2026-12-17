@@ -38,6 +38,10 @@ const ACHIEVEMENTS: Array[Dictionary] = [
 	{"id": "rich", "name": "Cofre Cheio", "description": "Ganhe 1.000 moedas em runs.", "metric": "coins_earned", "target": 1000, "reward_coins": 40, "title": "", "icon": "◉"},
 	{"id": "tycoon", "name": "Magnata das Florestas", "description": "Ganhe 5.000 moedas em runs.", "metric": "coins_earned", "target": 5000, "reward_coins": 120, "title": "Magnata", "icon": "◉"},
 	{"id": "untouchable", "name": "Intocável", "description": "Vença um boss sem tomar dano durante a luta contra ele.", "metric": "no_damage_boss_victories", "target": 1, "reward_coins": 75, "title": "Intocável", "icon": "✦"},
+	{"id": "boss_rush_clear", "name": "Quatro Coroas", "description": "Complete o Boss Rush derrotando os 4 bosses em sequência.", "metric": "boss_rush_completions", "target": 1, "reward_coins": 150, "title": "Rei dos Bosses", "icon": "♛"},
+	{"id": "daily_clear", "name": "Ritual Diário", "description": "Vença um Desafio Diário.", "metric": "daily_completions", "target": 1, "reward_coins": 60, "title": "", "icon": "☀"},
+	{"id": "daily_regular", "name": "Cliente Fiel do Amanhecer", "description": "Resgate o bônus do Desafio Diário em 5 dias diferentes.", "metric": "daily_bonus_claims", "target": 5, "reward_coins": 120, "title": "Madrugador", "icon": "☀"},
+	{"id": "endless_cycle_5", "name": "Sem Linha de Chegada", "description": "Alcance o ciclo 5 do Endless.", "metric": "endless_best_cycle", "target": 5, "reward_coins": 120, "title": "Infinito", "icon": "∞"},
 	{"id": "marathon", "name": "Maratonista", "description": "Acumule 1 hora de runs concluídas.", "metric": "play_seconds", "target": 3600, "reward_coins": 60, "title": "Maratonista", "icon": "◷"},
 ]
 

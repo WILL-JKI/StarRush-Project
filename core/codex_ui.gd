@@ -299,6 +299,7 @@ func _build_stats() -> void:
 			int(stats.get("coins_earned", 0)), int(stats.get("coins_spent", 0)),
 			int(_meta.get("coins"))]],
 		["Maior nível", str(int(stats.get("highest_level", 0)))],
+		["Modos", _mode_records_text()],
 		["Build", "sinergias usadas %d/5 • evoluções usadas %d/3" % [
 			(stats.get("synergies_used", {}) as Dictionary).size(),
 			(stats.get("evolutions_used", {}) as Dictionary).size()]],
@@ -315,6 +316,21 @@ func _build_stats() -> void:
 	_add_counter_section("Abates por arquétipo", stats.get("kills_by_archetype", {}))
 	_add_counter_section("Elites por modificador", stats.get("elite_kills_by_modifier", {}))
 	_add_counter_section("Itens coletados", stats.get("items_by_id", {}))
+
+
+func _mode_records_text() -> String:
+	var records: Dictionary = _meta.get("mode_records") if _meta.get("mode_records") is Dictionary else {}
+	var rush: Dictionary = records.get("boss_rush", {}) if records.get("boss_rush", {}) is Dictionary else {}
+	var daily: Dictionary = records.get("daily", {}) if records.get("daily", {}) is Dictionary else {}
+	var endless: Dictionary = records.get("endless", {}) if records.get("endless", {}) is Dictionary else {}
+	return "Boss Rush %d conclusões (melhor %s) • Diário melhor %d pts em %s • Endless ciclo %d (%s)" % [
+		int(rush.get("completions", 0)),
+		_format_duration(float(rush.get("best_time_seconds", 0.0))) if float(rush.get("best_time_seconds", 0.0)) > 0.0 else "—",
+		int(daily.get("best_score", 0)),
+		str(daily.get("best_date", "—")) if not str(daily.get("best_date", "")).is_empty() else "—",
+		int(endless.get("best_cycle_reached", 0)),
+		_format_duration(float(endless.get("best_time_seconds", 0.0))),
+	]
 
 
 func _add_map_section(title: String, map: Variant, fields: Array) -> void:
@@ -352,8 +368,9 @@ func _build_history() -> void:
 		if not (entry is Dictionary):
 			continue
 		var card := _card()
-		_card_label(card, "%s — %s em %s" % [
+		_card_label(card, "%s [%s] — %s em %s" % [
 			"VITÓRIA ✓" if bool(entry.get("victory", false)) else "DERROTA",
+			str(entry.get("mode_name", "Normal")),
 			str(entry.get("terrain_name", entry.get("terrain_id", ""))),
 			str(entry.get("date_iso", "")).replace("T", " "),
 		], 16, Color(0.55, 1.0, 0.70) if bool(entry.get("victory", false)) else Color(1.0, 0.62, 0.55))
@@ -366,6 +383,20 @@ func _build_history() -> void:
 			" • Expert" if bool(entry.get("expert_mode", false)) else "",
 			" • invocação antecipada" if bool(entry.get("early_summon", false)) else "",
 		], 13)
+		var mode_detail := ""
+		if str(entry.get("mode_id", "normal")) == "daily":
+			mode_detail = "Seed %d • %s • %d pts%s" % [
+				int(entry.get("seed", 0)), str(entry.get("mode_date", "")),
+				int(entry.get("score", 0)),
+				" • bônus diário +%d" % int(entry.get("daily_bonus_coins", 0)) if int(entry.get("daily_bonus_coins", 0)) > 0 else "",
+			]
+		elif str(entry.get("mode_id", "normal")) == "endless":
+			mode_detail = "Ciclo %d • bosses derrotados %d" % [
+				int(entry.get("cycle", 0)), int(entry.get("bosses_defeated", 0))]
+		elif str(entry.get("mode_id", "normal")) == "boss_rush":
+			mode_detail = "Bosses derrotados %d/4" % int(entry.get("bosses_defeated", 0))
+		if not mode_detail.is_empty():
+			_card_label(card, mode_detail, 12, Color(0.75, 0.90, 1.0))
 		var build := str(entry.get("build_summary", ""))
 		if not build.is_empty():
 			_card_label(card, build, 12, Color(0.75, 0.84, 0.98))
