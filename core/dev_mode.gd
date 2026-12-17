@@ -216,10 +216,12 @@ func _build_ui() -> void:
 	_boss_section.add_child(boss_lbl)
 
 	var p2_btn := Button.new()
-	p2_btn.text = "Forçar Fase 2 (10% HP)"
+	p2_btn.text = "Forçar Fase 2"
 	p2_btn.pressed.connect(func():
 		var b := _get_boss()
-		if b != null and b.has_method("take_damage") and "current_hp" in b and "max_hp" in b:
+		if b != null and b.has_method("force_phase_two"):
+			b.call("force_phase_two")
+		elif b != null and b.has_method("take_damage") and "current_hp" in b and "max_hp" in b:
 			var cur := float(b.get("current_hp"))
 			var target := float(b.get("max_hp")) * 0.10
 			if cur > target:
@@ -240,7 +242,9 @@ func _build_ui() -> void:
 	kill_boss_btn.text = "Derrotar Boss"
 	kill_boss_btn.pressed.connect(func():
 		var b := _get_boss()
-		if b != null and b.has_method("take_damage") and "max_hp" in b:
+		if b != null and b.has_method("defeat_boss"):
+			b.call("defeat_boss")
+		elif b != null and b.has_method("take_damage") and "max_hp" in b:
 			b.take_damage(float(b.get("max_hp")) * 2.0)
 	)
 	_boss_section.add_child(kill_boss_btn)

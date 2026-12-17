@@ -166,9 +166,9 @@ color = Color(0.55, 0.94, 1, 0.85)
 anchors_preset = 5
 anchor_left = 0.5
 anchor_right = 0.5
-offset_left = -280.0
+offset_left = -230.0
 offset_top = 18.0
-offset_right = 280.0
+offset_right = 330.0
 offset_bottom = 96.0
 grow_horizontal = 2
 mouse_filter = 2
@@ -199,7 +199,7 @@ horizontal_alignment = 1
 [node name="PlayerPanel" type="PanelContainer" parent="HUD" unique_id=1387762375]
 offset_left = 20.0
 offset_top = 18.0
-offset_right = 430.0
+offset_right = 380.0
 offset_bottom = 118.0
 mouse_filter = 2
 
@@ -221,9 +221,9 @@ show_percentage = false
 
 [node name="ControlsLabel" type="Label" parent="HUD/PlayerPanel/VBox" unique_id=1583384824]
 layout_mode = 2
-theme_override_font_sizes/font_size = 12
-text = "WASD: Mover | Clique Shift: Dash | Segurar Shift: Correr
-Espaço: Pular / Pulo Duplo / Wall Jump | Clique Esq.: Disparo | Scroll: Zoom | R: Reiniciar"
+theme_override_font_sizes/font_size = 11
+text = "WASD mover | Shift dash/correr | Espaço pular
+Clique atirar | Scroll zoom | R reiniciar"
 
 [node name="ResultLabel" type="Label" parent="HUD" unique_id=1234292760]
 visible = false

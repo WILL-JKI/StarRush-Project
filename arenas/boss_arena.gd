@@ -5,6 +5,7 @@ const BossCatalog := preload("res://bosses/boss_catalog.gd")
 @onready var player: CharacterBody3D = $Player
 @onready var boss_title: Label = $HUD/BossBarPanel/VBox/BossTitle
 @onready var boss_hp_bar: ProgressBar = $HUD/BossBarPanel/VBox/BossHPBar
+@onready var boss_vbox: VBoxContainer = $HUD/BossBarPanel/VBox
 @onready var boss_state_label: Label = $HUD/BossBarPanel/VBox/BossStateLabel
 @onready var player_hp_bar: ProgressBar = $HUD/PlayerPanel/VBox/PlayerHPBar
 @onready var result_label: Label = $HUD/ResultLabel
@@ -14,9 +15,12 @@ var _boss_config: Dictionary = {}
 var _player_spawn: Vector3 = Vector3(0.0, 0.05, 22.0)
 var _banner_timer: float = 0.0
 var _solid_footprints: Array[Rect2] = []
+var _boss_bars_container: VBoxContainer
+var _boss_bar_rows: Array[Dictionary] = []
 
 
 func _ready() -> void:
+	_build_boss_bars_container()
 	_build_perimeter_monoliths()
 	_build_test_obstacles()
 	_build_grass_patches()
@@ -58,9 +62,12 @@ func _spawn_selected_boss() -> void:
 	boss.position = _boss_config.get("spawn_position", Vector3.ZERO)
 	add_child(boss)
 
-	if hp_multiplier > 0.0 and not is_equal_approx(hp_multiplier, 1.0) and "max_hp" in boss and "current_hp" in boss:
-		boss.set("max_hp", float(boss.get("max_hp")) * hp_multiplier)
-		boss.set("current_hp", boss.get("max_hp"))
+	if hp_multiplier > 0.0 and not is_equal_approx(hp_multiplier, 1.0):
+		if boss.has_method("apply_health_multiplier"):
+			boss.call("apply_health_multiplier", hp_multiplier)
+		elif "max_hp" in boss and "current_hp" in boss:
+			boss.set("max_hp", float(boss.get("max_hp")) * hp_multiplier)
+			boss.set("current_hp", boss.get("max_hp"))
 
 
 func _connect_boss_signals() -> void:
@@ -68,6 +75,8 @@ func _connect_boss_signals() -> void:
 		return
 	if boss.has_signal("health_changed"):
 		boss.health_changed.connect(_on_boss_health_changed)
+	if boss.has_signal("health_bars_changed"):
+		boss.health_bars_changed.connect(_on_boss_health_bars_changed)
 	if boss.has_signal("state_changed"):
 		boss.state_changed.connect(_on_boss_state_changed)
 	if boss.has_signal("phase_changed"):
@@ -81,8 +90,7 @@ func _sync_boss_hud() -> void:
 	boss_title.modulate = Color.WHITE
 	var initial_state := str(_boss_config.get("initial_state_label", ""))
 	boss_state_label.text = "Fase: " + initial_state if not initial_state.is_empty() else "Fase: —"
-	if boss != null and "current_hp" in boss and "max_hp" in boss:
-		_on_boss_health_changed(float(boss.get("current_hp")), float(boss.get("max_hp")))
+	_refresh_boss_bars()
 
 
 func _process(delta: float) -> void:
@@ -107,6 +115,8 @@ func _restart_encounter() -> void:
 
 	player.global_position = _player_spawn
 	player.velocity = Vector3.ZERO
+	if player.has_method("clear_root"):
+		player.call("clear_root")
 	if player.has_method("reset_health"):
 		player.reset_health()
 	if boss != null and boss.has_method("reset_boss"):
@@ -136,6 +146,87 @@ func _on_boss_phase_changed(phase: int) -> void:
 func _on_boss_health_changed(current_hp: float, max_hp: float) -> void:
 	boss_hp_bar.max_value = max_hp
 	boss_hp_bar.value = current_hp
+	_refresh_boss_bars()
+
+
+func _on_boss_health_bars_changed() -> void:
+	_refresh_boss_bars()
+
+
+func _build_boss_bars_container() -> void:
+	boss_hp_bar.visible = false
+	_boss_bars_container = VBoxContainer.new()
+	_boss_bars_container.name = "BossHealthBars"
+	_boss_bars_container.add_theme_constant_override("separation", 4)
+	boss_vbox.add_child(_boss_bars_container)
+	boss_vbox.move_child(_boss_bars_container, 1)
+
+
+func _boss_health_bars_data() -> Array:
+	if boss != null and boss.has_method("get_health_bars"):
+		var bars = boss.call("get_health_bars")
+		if bars is Array and not bars.is_empty():
+			return bars
+	if boss != null and "current_hp" in boss and "max_hp" in boss:
+		return [{
+			"label": "",
+			"current": float(boss.get("current_hp")),
+			"max": float(boss.get("max_hp")),
+			"color": Color(0.88, 0.18, 0.15),
+			"visible": true,
+		}]
+	return []
+
+
+func _refresh_boss_bars() -> void:
+	if _boss_bars_container == null:
+		return
+	var bars := _boss_health_bars_data()
+	while _boss_bar_rows.size() < bars.size():
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 8)
+		var label := Label.new()
+		label.custom_minimum_size = Vector2(92, 0)
+		label.add_theme_font_size_override("font_size", 13)
+		label.add_theme_color_override("font_color", Color.WHITE)
+		label.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.8))
+		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		row.add_child(label)
+		var bar := ProgressBar.new()
+		bar.custom_minimum_size = Vector2(0, 20)
+		bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		bar.show_percentage = false
+		row.add_child(bar)
+		_boss_bars_container.add_child(row)
+		_boss_bar_rows.append({"row": row, "label": label, "bar": bar})
+	for i in range(_boss_bar_rows.size()):
+		var row_data := _boss_bar_rows[i]
+		var row: HBoxContainer = row_data["row"]
+		if i >= bars.size():
+			row.visible = false
+			continue
+		var data: Dictionary = bars[i]
+		row.visible = bool(data.get("visible", true))
+		var label: Label = row_data["label"]
+		label.text = str(data.get("label", ""))
+		label.visible = not label.text.is_empty()
+		var bar: ProgressBar = row_data["bar"]
+		bar.max_value = maxf(1.0, float(data.get("max", 1.0)))
+		bar.value = clampf(float(data.get("current", 0.0)), 0.0, bar.max_value)
+		var fill := StyleBoxFlat.new()
+		fill.bg_color = data.get("color", Color(0.88, 0.18, 0.15))
+		fill.corner_radius_top_left = 4
+		fill.corner_radius_top_right = 4
+		fill.corner_radius_bottom_right = 4
+		fill.corner_radius_bottom_left = 4
+		bar.add_theme_stylebox_override("fill", fill)
+		var bg := StyleBoxFlat.new()
+		bg.bg_color = Color(0.08, 0.09, 0.13, 0.85)
+		bg.corner_radius_top_left = 4
+		bg.corner_radius_top_right = 4
+		bg.corner_radius_bottom_right = 4
+		bg.corner_radius_bottom_left = 4
+		bar.add_theme_stylebox_override("background", bg)
 
 
 func _on_boss_state_changed(state_name: String) -> void:

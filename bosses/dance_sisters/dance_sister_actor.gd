@@ -128,11 +128,13 @@ func _process(delta: float) -> void:
 			blade_rot = Vector3(-1.45, 0.0, 0.05)
 			off_arm_rot = Vector3(-0.8, 0.0, 0.9)
 			skirt_scale = Vector3(1.12, 0.92, 1.12)
-		"throw":
+		"throw", "cast":
+			bob = sin(_time * 3.4) * 0.09 + 0.10
 			lean = -0.06
-			torso_pitch = -0.08
+			torso_pitch = -0.14
 			blade_rot = Vector3(-2.35, 0.0, -0.7)
-			off_arm_rot = Vector3(0.45, 0.0, 0.8)
+			off_arm_rot = Vector3(-1.65, 0.0, 1.35)
+			skirt_scale = Vector3(1.10, 0.94, 1.10)
 		"leap":
 			bob += 0.08
 			torso_pitch = -0.22
@@ -159,7 +161,7 @@ func _process(delta: float) -> void:
 			off_arm_rot = Vector3(-0.35, 0.0, 1.25)
 			skirt_scale = Vector3(1.08, 0.94, 1.08)
 		"defeated":
-			bob = -0.28
+			bob = -0.58
 			torso_pitch = 0.72
 			head_pitch = 0.45
 			blade_rot = Vector3(1.05, 0.0, -0.2)

@@ -2,6 +2,7 @@ extends CharacterBody3D
 
 signal hp_changed(current_hp: float, max_hp: float)
 signal player_defeated
+signal root_changed(active: bool, progress: int, required: int)
 
 const PlayerHealth := preload("res://characters/shared/player_health.gd")
 const PlayerCameraRig := preload("res://characters/shared/player_camera_rig.gd")
@@ -57,6 +58,11 @@ var _wall_jump_lock_timer: float = 0.0
 var _last_wall_normal: Vector3 = Vector3.ZERO
 var _is_sprinting: bool = false
 var _air_jumps_left: int = 1
+var _root_timer: float = 0.0
+var _root_escape_progress: int = 0
+var _root_escape_required: int = 3
+var _root_ring: MeshInstance3D
+var _root_label: Label3D
 
 
 # Delegated component properties. These preserve the public/dynamic API used
@@ -181,11 +187,62 @@ func _ready() -> void:
 	health.defeated.connect(_on_health_defeated)
 	# As ações de input são definidas no InputMap do project.godot.
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	_build_root_feedback()
 	hp_changed.emit(current_hp, max_hp)
 
 
 func reset_health() -> void:
+	clear_root()
 	health.reset_health()
+
+
+## Prisão temporária (ex.: runas da Serena). O movimento fica preso, mas a
+## câmera e o disparo continuam livres. Apertar dash/pulo/movimento
+## `escape_inputs` vezes quebra a prisão; dash usado para soltar não desloca.
+func apply_root(duration: float = 1.8, escape_inputs: int = 3) -> void:
+	if fly_mode or duration <= 0.0:
+		return
+	_root_timer = maxf(_root_timer, duration)
+	_root_escape_required = maxi(1, escape_inputs)
+	_root_escape_progress = 0
+	_dash_timer = 0.0
+	velocity.x = 0.0
+	velocity.z = 0.0
+	_update_root_feedback()
+	root_changed.emit(true, _root_escape_progress, _root_escape_required)
+
+
+func clear_root() -> void:
+	var was_rooted := _root_timer > 0.0
+	_root_timer = 0.0
+	_root_escape_progress = 0
+	_update_root_feedback()
+	if was_rooted:
+		root_changed.emit(false, 0, _root_escape_required)
+
+
+func is_rooted() -> bool:
+	return _root_timer > 0.0
+
+
+func root_escape_progress() -> int:
+	return _root_escape_progress
+
+
+func root_escape_required() -> int:
+	return _root_escape_required
+
+
+func register_root_escape_input() -> bool:
+	if _root_timer <= 0.0:
+		return false
+	_root_escape_progress += 1
+	_update_root_feedback()
+	root_changed.emit(true, _root_escape_progress, _root_escape_required)
+	if _root_escape_progress >= _root_escape_required:
+		clear_root()
+		return true
+	return false
 
 
 func take_damage(amount: float, source_pos: Vector3 = Vector3.ZERO) -> void:
@@ -203,8 +260,40 @@ func _physics_process(delta: float) -> void:
 	var direction := Vector3(input_vector.x, 0.0, input_vector.y).rotated(Vector3.UP, camera_rig.get_yaw())
 
 	if fly_mode:
+		if _root_timer > 0.0:
+			clear_root()
 		_process_fly_movement(direction, delta)
 		return
+
+	if _root_timer > 0.0:
+		_root_timer = maxf(0.0, _root_timer - delta)
+		var escape_pressed := (
+			Input.is_action_just_pressed("dash")
+			or Input.is_action_just_pressed("jump")
+			or Input.is_action_just_pressed("move_left")
+			or Input.is_action_just_pressed("move_right")
+			or Input.is_action_just_pressed("move_forward")
+			or Input.is_action_just_pressed("move_back")
+		)
+		if escape_pressed:
+			register_root_escape_input()
+		if _root_timer > 0.0:
+			if not is_on_floor():
+				velocity.y -= gravity * delta
+			else:
+				velocity.y = minf(velocity.y, 0.0)
+			velocity.x = 0.0
+			velocity.z = 0.0
+			_dash_timer = 0.0
+			_is_sprinting = false
+			if Input.is_action_pressed("primary_attack") and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+				weapon.try_fire(self, camera_rig.camera, visual)
+			move_and_slide()
+			player_visual.update_movement_particles(delta, is_on_floor(), velocity, 0.0, sprint_speed)
+			player_visual.update_locomotion(velocity, move_speed, is_on_floor())
+			_update_root_feedback()
+			return
+		clear_root()
 
 	var on_floor := is_on_floor()
 	if on_floor:
@@ -319,6 +408,54 @@ func _start_dash(move_dir: Vector3) -> void:
 		var facing := player_visual.get_facing()
 		_dash_direction = Vector3(sin(facing), 0.0, cos(facing)).normalized()
 	player_visual.start_dash_particles(_dash_direction)
+
+
+func _build_root_feedback() -> void:
+	_root_ring = MeshInstance3D.new()
+	_root_ring.name = "RootRuneRing"
+	var torus := TorusMesh.new()
+	torus.inner_radius = 0.82
+	torus.outer_radius = 1.0
+	torus.rings = 36
+	torus.ring_segments = 8
+	_root_ring.mesh = torus
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(1.0, 0.35, 0.72, 0.9)
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.emission_enabled = true
+	mat.emission = Color(1.0, 0.25, 0.65)
+	mat.emission_energy_multiplier = 2.2
+	_root_ring.material_override = mat
+	_root_ring.position = Vector3(0.0, 0.12, 0.0)
+	_root_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(_root_ring)
+
+	_root_label = Label3D.new()
+	_root_label.name = "RootLabel"
+	_root_label.position = Vector3(0.0, 2.65, 0.0)
+	_root_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	_root_label.no_depth_test = true
+	_root_label.font_size = 42
+	_root_label.pixel_size = 0.008
+	_root_label.modulate = Color(1.0, 0.55, 0.85)
+	_root_label.outline_size = 8
+	_root_label.outline_modulate = Color(0.08, 0.02, 0.12, 0.9)
+	add_child(_root_label)
+	_update_root_feedback()
+
+
+func _update_root_feedback() -> void:
+	var active := _root_timer > 0.0
+	if _root_ring != null:
+		_root_ring.visible = active
+		if active:
+			var pulse := 1.0 + sin(Time.get_ticks_msec() * 0.012) * 0.06
+			_root_ring.scale = Vector3.ONE * pulse
+	if _root_label != null:
+		_root_label.visible = active
+		if active:
+			_root_label.text = "PRESO! Shift/Espaço/WASD %d/%d" % [_root_escape_progress, _root_escape_required]
 
 
 func _on_health_hp_changed(new_current_hp: float, new_max_hp: float) -> void:
