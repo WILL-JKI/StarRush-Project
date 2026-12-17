@@ -1,6 +1,8 @@
 extends CanvasLayer
 
-var selected_boss_id: String = "destroyer_serpent"
+const BossCatalog := preload("res://bosses/boss_catalog.gd")
+
+var selected_boss_id: String = BossCatalog.DEFAULT_BOSS_ID
 var boss_hp_multiplier: float = 1.0
 
 var _panel: PanelContainer
@@ -25,7 +27,7 @@ func _ready() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_F1:
+	if event.is_action_pressed("toggle_dev_mode"):
 		toggle_panel()
 		get_viewport().set_input_as_handled()
 
@@ -92,9 +94,13 @@ func _get_player() -> Node3D:
 
 
 func _get_boss() -> Node:
-	if get_tree().current_scene == null:
+	var boss := get_tree().get_first_node_in_group("boss")
+	if boss == null:
 		return null
-	return get_tree().current_scene.get_node_or_null("DestroyerSerpent")
+	var current_scene := get_tree().current_scene
+	if current_scene != null and not current_scene.is_ancestor_of(boss):
+		return null
+	return boss
 
 
 func _go_to_scene(scene_path: String) -> void:
@@ -213,7 +219,7 @@ func _build_ui() -> void:
 	p2_btn.text = "Forçar Fase 2 (10% HP)"
 	p2_btn.pressed.connect(func():
 		var b := _get_boss()
-		if b != null and b.has_method("take_damage"):
+		if b != null and b.has_method("take_damage") and "current_hp" in b and "max_hp" in b:
 			var cur := float(b.get("current_hp"))
 			var target := float(b.get("max_hp")) * 0.10
 			if cur > target:
@@ -234,7 +240,7 @@ func _build_ui() -> void:
 	kill_boss_btn.text = "Derrotar Boss"
 	kill_boss_btn.pressed.connect(func():
 		var b := _get_boss()
-		if b != null and b.has_method("take_damage"):
+		if b != null and b.has_method("take_damage") and "max_hp" in b:
 			b.take_damage(float(b.get("max_hp")) * 2.0)
 	)
 	_boss_section.add_child(kill_boss_btn)

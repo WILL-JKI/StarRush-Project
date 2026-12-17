@@ -69,14 +69,7 @@ var _footstep_timer: float = 0.12
 func _ready() -> void:
 	add_to_group("player")
 	current_hp = max_hp
-	_register_action("move_left", [KEY_A, KEY_LEFT])
-	_register_action("move_right", [KEY_D, KEY_RIGHT])
-	_register_action("move_forward", [KEY_W, KEY_UP])
-	_register_action("move_back", [KEY_S, KEY_DOWN])
-	_register_action("jump", [KEY_SPACE])
-	_register_action("dash", [KEY_SHIFT])
-	_register_action("fly_down", [KEY_CTRL, KEY_C])
-	_register_mouse_action("primary_attack", MOUSE_BUTTON_LEFT)
+	# As ações de input são definidas no InputMap do project.godot.
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	_apply_stencil_outline()
 	hp_changed.emit(current_hp, max_hp)
@@ -102,25 +95,6 @@ func take_damage(amount: float, source_pos: Vector3 = Vector3.ZERO) -> void:
 
 	if current_hp <= 0.0:
 		player_defeated.emit()
-
-
-func _register_action(action_name: String, keycodes: Array[int]) -> void:
-	if not InputMap.has_action(action_name):
-		InputMap.add_action(action_name)
-	for keycode in keycodes:
-		var event := InputEventKey.new()
-		event.physical_keycode = keycode
-		if not InputMap.action_has_event(action_name, event):
-			InputMap.action_add_event(action_name, event)
-
-
-func _register_mouse_action(action_name: String, button_index: MouseButton) -> void:
-	if not InputMap.has_action(action_name):
-		InputMap.add_action(action_name)
-	var event := InputEventMouseButton.new()
-	event.button_index = button_index
-	if not InputMap.action_has_event(action_name, event):
-		InputMap.action_add_event(action_name, event)
 
 
 func _physics_process(delta: float) -> void:

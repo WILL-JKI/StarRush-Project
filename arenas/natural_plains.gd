@@ -26,7 +26,7 @@ func _ready() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if _near_return_portal and event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_E:
+	if _near_return_portal and event.is_action_pressed("interact"):
 		get_viewport().set_input_as_handled()
 		get_tree().change_scene_to_file("res://arenas/debug_hub.tscn")
 

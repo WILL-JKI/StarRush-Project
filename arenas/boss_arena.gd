@@ -1,13 +1,16 @@
 extends Node3D
 
+const BossCatalog := preload("res://bosses/boss_catalog.gd")
+
 @onready var player: CharacterBody3D = $Player
-@onready var boss: DestroyerSerpent = $DestroyerSerpent
 @onready var boss_title: Label = $HUD/BossBarPanel/VBox/BossTitle
 @onready var boss_hp_bar: ProgressBar = $HUD/BossBarPanel/VBox/BossHPBar
 @onready var boss_state_label: Label = $HUD/BossBarPanel/VBox/BossStateLabel
 @onready var player_hp_bar: ProgressBar = $HUD/PlayerPanel/VBox/PlayerHPBar
 @onready var result_label: Label = $HUD/ResultLabel
 
+var boss: Node3D
+var _boss_config: Dictionary = {}
 var _player_spawn: Vector3 = Vector3(0.0, 0.05, 22.0)
 var _banner_timer: float = 0.0
 var _solid_footprints: Array[Rect2] = []
@@ -19,26 +22,67 @@ func _ready() -> void:
 	_build_grass_patches()
 	_player_spawn = player.global_position
 
-	var dev := get_node_or_null("/root/DevMode")
-	if dev != null:
-		var mult := float(dev.get("boss_hp_multiplier"))
-		if mult > 0.0 and not is_equal_approx(mult, 1.0):
-			boss.max_hp *= mult
-			boss.current_hp = boss.max_hp
-
-	boss.health_changed.connect(_on_boss_health_changed)
-	boss.state_changed.connect(_on_boss_state_changed)
-	boss.phase_changed.connect(_on_boss_phase_changed)
-	boss.defeated.connect(_on_boss_defeated)
+	_spawn_selected_boss()
+	_connect_boss_signals()
 
 	if player.has_signal("hp_changed"):
 		player.hp_changed.connect(_on_player_hp_changed)
 	if player.has_signal("player_defeated"):
 		player.player_defeated.connect(_on_player_defeated)
 
-	_on_boss_health_changed(boss.current_hp, boss.max_hp)
+	_sync_boss_hud()
 	_on_player_hp_changed(player.current_hp, player.max_hp)
 	result_label.visible = false
+
+
+func _spawn_selected_boss() -> void:
+	var selected_boss_id := BossCatalog.DEFAULT_BOSS_ID
+	var hp_multiplier := 1.0
+	var dev := get_node_or_null("/root/DevMode")
+	if dev != null:
+		selected_boss_id = str(dev.get("selected_boss_id"))
+		hp_multiplier = float(dev.get("boss_hp_multiplier"))
+
+	_boss_config = BossCatalog.get_boss(selected_boss_id)
+	var scene_path := str(_boss_config.get("scene_path", ""))
+	var boss_scene := load(scene_path) as PackedScene
+	if boss_scene == null:
+		push_error("Boss Arena: cena de boss inválida para '%s': %s" % [selected_boss_id, scene_path])
+		return
+
+	boss = boss_scene.instantiate() as Node3D
+	if boss == null:
+		push_error("Boss Arena: a cena do boss '%s' precisa ter um nó raiz Node3D." % selected_boss_id)
+		return
+
+	boss.position = _boss_config.get("spawn_position", Vector3.ZERO)
+	add_child(boss)
+
+	if hp_multiplier > 0.0 and not is_equal_approx(hp_multiplier, 1.0) and "max_hp" in boss and "current_hp" in boss:
+		boss.set("max_hp", float(boss.get("max_hp")) * hp_multiplier)
+		boss.set("current_hp", boss.get("max_hp"))
+
+
+func _connect_boss_signals() -> void:
+	if boss == null:
+		return
+	if boss.has_signal("health_changed"):
+		boss.health_changed.connect(_on_boss_health_changed)
+	if boss.has_signal("state_changed"):
+		boss.state_changed.connect(_on_boss_state_changed)
+	if boss.has_signal("phase_changed"):
+		boss.phase_changed.connect(_on_boss_phase_changed)
+	if boss.has_signal("defeated"):
+		boss.defeated.connect(_on_boss_defeated)
+
+
+func _sync_boss_hud() -> void:
+	boss_title.text = str(_boss_config.get("hud_title", _boss_config.get("display_name", "BOSS")))
+	boss_title.modulate = Color.WHITE
+	var initial_state := str(_boss_config.get("initial_state_label", ""))
+	boss_state_label.text = "Fase: " + initial_state if not initial_state.is_empty() else "Fase: —"
+	if boss != null and "current_hp" in boss and "max_hp" in boss:
+		_on_boss_health_changed(float(boss.get("current_hp")), float(boss.get("max_hp")))
 
 
 func _process(delta: float) -> void:
@@ -49,7 +93,7 @@ func _process(delta: float) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_R:
+	if event.is_action_pressed("restart_encounter"):
 		_restart_encounter()
 
 
@@ -62,21 +106,27 @@ func _restart_encounter() -> void:
 	player.velocity = Vector3.ZERO
 	if player.has_method("reset_health"):
 		player.reset_health()
-	boss.reset_boss()
+	if boss != null and boss.has_method("reset_boss"):
+		boss.reset_boss()
+	_sync_boss_hud()
 	_banner_timer = 0.0
 	result_label.visible = false
 
 
 func _on_boss_phase_changed(phase: int) -> void:
 	if phase >= 2:
-		boss_title.text = "THE DESTROYER  //  FASE 2: COLOSSAL"
+		var phase2_title := str(_boss_config.get("phase2_hud_title", ""))
+		if not phase2_title.is_empty():
+			boss_title.text = phase2_title
 		boss_title.modulate = Color(1.0, 0.35, 0.65)
-		result_label.text = "FASE 2!\nO DESTROYER DOBROU DE TAMANHO!"
-		result_label.modulate = Color(1.0, 0.35, 0.65)
-		result_label.visible = true
-		_banner_timer = 2.4
+		var phase2_banner := str(_boss_config.get("phase2_banner", ""))
+		if not phase2_banner.is_empty():
+			result_label.text = phase2_banner
+			result_label.modulate = Color(1.0, 0.35, 0.65)
+			result_label.visible = true
+			_banner_timer = 2.4
 	else:
-		boss_title.text = "THE DESTROYER  //  SERPENTE METÁLICA"
+		boss_title.text = str(_boss_config.get("hud_title", _boss_config.get("display_name", "BOSS")))
 		boss_title.modulate = Color.WHITE
 
 
@@ -91,7 +141,10 @@ func _on_boss_state_changed(state_name: String) -> void:
 
 func _on_boss_defeated() -> void:
 	_banner_timer = 0.0
-	result_label.text = "DESTROYER DERROTADO!\nPressione [R] para enfrentar novamente"
+	result_label.text = str(_boss_config.get(
+		"defeated_banner",
+		"BOSS DERROTADO!\nPressione [R] para enfrentar novamente"
+	))
 	result_label.modulate = Color(0.45, 0.95, 1.0)
 	result_label.visible = true
 

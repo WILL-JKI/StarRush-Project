@@ -1,5 +1,7 @@
 extends Node3D
 
+const BossCatalog := preload("res://bosses/boss_catalog.gd")
+
 @onready var player: CharacterBody3D = $Player
 @onready var prompt_label: Label = $HUD/PromptLabel
 @onready var boss_config_panel: PanelContainer = $HUD/BossConfigPanel
@@ -19,8 +21,19 @@ func _ready() -> void:
 	boss_config_panel.visible = false
 
 	boss_select.clear()
-	boss_select.add_item("The Destroyer (Serpente Metálica)")
-	boss_select.set_item_metadata(0, "destroyer_serpent")
+	var selected_boss_id := BossCatalog.DEFAULT_BOSS_ID
+	var dev := get_node_or_null("/root/DevMode")
+	if dev != null:
+		selected_boss_id = str(dev.get("selected_boss_id"))
+	var selected_index := 0
+	for boss in BossCatalog.get_all():
+		var idx := boss_select.item_count
+		boss_select.add_item(str(boss.get("display_name", boss.get("id", "Boss"))))
+		boss_select.set_item_metadata(idx, str(boss.get("id", BossCatalog.DEFAULT_BOSS_ID)))
+		if str(boss.get("id", "")) == selected_boss_id:
+			selected_index = idx
+	if boss_select.item_count > 0:
+		boss_select.select(selected_index)
 
 	hp_mult_option.clear()
 	for entry in [
@@ -41,7 +54,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 		return
 
-	if not _active_portal.is_empty() and event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_E:
+	if not _active_portal.is_empty() and event.is_action_pressed("interact"):
 		get_viewport().set_input_as_handled()
 		_activate_portal(_active_portal)
 
