@@ -72,6 +72,14 @@ func _ready() -> void:
 		)
 	_refresh_tutorial()
 	_refresh_prompts()
+	var localization := get_node_or_null("/root/Localization")
+	if localization != null and localization.has_signal("language_changed"):
+		localization.language_changed.connect(func(_locale: String):
+			_refresh_prompts()
+			_refresh_tutorial()
+			_refresh_binding_rows()
+			_refresh_settings_controls()
+		)
 	var input_manager := get_node_or_null("/root/InputManager")
 	if input_manager != null and input_manager.has_signal("device_changed"):
 		input_manager.device_changed.connect(func(_device: String):
@@ -1040,6 +1048,15 @@ func _build_settings_box() -> VBoxContainer:
 	rows.add_theme_constant_override("separation", 7)
 	scroll.add_child(rows)
 
+	rows.add_child(_section_label("IDIOMA"))
+	_add_language_option(rows)
+	var language_hint := Label.new()
+	language_hint.name = "LanguageHint"
+	language_hint.text = "Automático usa o idioma do sistema (português ou inglês)."
+	language_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	language_hint.add_theme_font_size_override("font_size", 12)
+	language_hint.add_theme_color_override("font_color", Color(0.75, 0.82, 0.90))
+	rows.add_child(language_hint)
 	rows.add_child(_section_label("ÁUDIO"))
 	_add_slider(rows, "master_volume", "Volume geral", 0.0, 1.0, 0.05, true)
 	_add_slider(rows, "sfx_volume", "Efeitos (SFX)", 0.0, 1.0, 0.05, true)
@@ -1121,6 +1138,30 @@ func _setting_row(parent: VBoxContainer, label_text: String) -> HBoxContainer:
 	row.add_child(label)
 	parent.add_child(row)
 	return row
+
+
+func _add_language_option(parent: VBoxContainer) -> void:
+	var row := _setting_row(parent, "Idioma")
+	var option := OptionButton.new()
+	option.name = "Setting_language_mode"
+	option.custom_minimum_size = Vector2(190, 32)
+	for text in ["Automático", "Português", "English"]:
+		option.add_item(text)
+	row.add_child(option)
+	_settings_controls["language_mode"] = {"control": option, "kind": "language"}
+	option.item_selected.connect(func(index: int):
+		if _syncing_settings:
+			return
+		var mode: String = ["auto", "pt", "en"][clampi(index, 0, 2)]
+		var localization := get_node_or_null("/root/Localization")
+		if localization != null:
+			localization.call("set_language_mode", mode)
+		else:
+			var settings := _settings()
+			if settings != null:
+				settings.call("set_value", "language_mode", mode)
+		_play_ui("ui_click")
+	)
 
 
 func _add_slider(parent: VBoxContainer, key: String, label_text: String,
@@ -1210,7 +1251,11 @@ func _refresh_settings_controls() -> void:
 			check.set_pressed_no_signal(bool(settings.call("get_bool", key)))
 			check.text = "Ligado" if check.button_pressed else "Desligado"
 		elif control is OptionButton:
-			(control as OptionButton).select(int(settings.call("get_int", key)))
+			if str(entry.get("kind", "")) == "language":
+				var mode := str(settings.call("get_value", key))
+				(control as OptionButton).select(maxi(0, ["auto", "pt", "en"].find(mode)))
+			else:
+				(control as OptionButton).select(int(settings.call("get_int", key)))
 	_syncing_settings = false
 	_refresh_binding_rows()
 

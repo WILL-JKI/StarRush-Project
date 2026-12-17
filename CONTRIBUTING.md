@@ -78,3 +78,11 @@ O executável do Windows ainda não é assinado digitalmente; o SmartScreen pode
 - Runs de debug não podem creditar moedas, conclusão, recordes, estatísticas ou conquistas.
 - Ao alterar balanceamento, documente os valores e o motivo no `README.md`/`AGENTS.md` quando forem regras visíveis ao jogador.
 - Rode a validação local antes de abrir PR e descreva o playtest humano ainda necessário.
+
+## Localização (PT/EN)
+
+- A preferência fica em `GameSettings.language_mode` (`auto`/`pt`/`en`, configurações v3), nunca no save de progresso. O autoload `Localization` (`core/localization.gd`) resolve `auto` pelo locale do sistema, emite `language_changed` e retraduz a UI já aberta e a futura.
+- **String nova**: adicione uma chave estável em `KEYED_TEXT` de `core/localization_catalog.gd` com `pt` e `en` lado a lado e use `Localization.t("minha.chave", {"nome": valor})` (interpolação `{nome}`); plural simples usa chaves `.one`/`.other` com `Localization.plural("minha.chave", n)`.
+- **Texto de catálogo/UI antiga em PT**: adicione a tradução em `SOURCE_EN` (chave = texto-fonte PT exato). Não traduza ids internos, chaves de save nem nomes próprios; títulos descritivos são traduzíveis.
+- **Novo idioma**: adicione o locale em `SUPPORTED_LOCALES`/`LANGUAGE_MODES`, uma coluna em cada entrada de `KEYED_TEXT`, o mapa de compatibilidade correspondente e a opção no seletor de Configurações; atualize `resolve_locale()` e o validador.
+- O painel DevMode (F1) fica em português de propósito. Ao adicionar texto, confira o layout em inglês em 1280×720 e com escala de HUD alta, e rode `python3 tools/validate_project.py` (ele cobra paridade pt/en das chaves estáveis).

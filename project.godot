@@ -23,6 +23,7 @@ boot_splash/show_image=false
 
 _mcp_game_helper="*res://addons/godot_ai/runtime/game_helper.gd"
 GameSettings="*res://core/game_settings.gd"
+Localization="*res://core/localization.gd"
 InputManager="*res://core/input_manager.gd"
 AudioManager="*res://core/audio_manager.gd"
 PolishOverlay="*res://core/polish_overlay.gd"

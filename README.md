@@ -179,11 +179,15 @@ Teclado/mouse e controle funcionam **juntos**, e os prompts na tela (HUD, tutori
 
 Em **Configurações (F2) > Remapear**, clique numa ação e aperte a nova tecla/botão/eixo (Esc/B cancela a captura). Cada ação tem binding primário de teclado/mouse e de gamepad, além de alternates fixos (setas, D-pad, `P`...). Se a nova entrada já for de outra ação do mesmo contexto, elas **trocam** de lugar; pausa, confirmar e cancelar são protegidas e nunca ficam sem botão. Dá para restaurar os controles padrão sem mexer no resto das configurações. Vibração (dano, boss, vitória) tem intensidade própria e pode ser desligada. Conectar um controle avisa na tela; desconectar o que está em uso pausa a arena com segurança.
 
+## Idioma (português/inglês)
+
+Em **Configurações (F2) > Idioma**, escolha **Automático**, **Português** ou **English**. Automático usa o idioma do sistema (português vira PT; inglês e demais idiomas viram EN). A troca é imediata, inclusive com menus abertos, e fica salva nas configurações — não no save de progresso. Hub, HUD, cartas, loja, códice, conquistas, pausa, ajuda, tutorial e nomes/descrições de terrenos, bosses, inimigos, itens e modificadores são traduzidos; nomes próprios (Tsuba, Yuna, Bram, Aurelia, Serena, Vesper) são preservados e títulos descritivos são traduzidos (ex.: Rei Geleia → Slime King). O painel DevMode (**F1**) permanece em português por ser ferramenta interna de debug. Texto sem tradução cai para o português.
+
 ## Áudio, configurações, pausa e tutorial
 
 O jogo tem **áudio 100% procedural**, sem arquivos de som: efeitos sintetizados em runtime (tiro, acertos, mortes, XP, level up, compra, dash, elites/eventos, boss, vitória/derrota) com limites anti-spam, e música ambiente em loop que muda entre hub, preparação e boss, com tom levemente diferente por terreno.
 
-**Esc/P** (ou **Start**) pausa de verdade na arena (continuar, configurações, ajuda, reiniciar ou voltar ao hub) e abre o menu no hub. **F2** abre as configurações: volumes geral/SFX/música e mute, sensibilidade do mouse, inverter Y, deadzone/curva/sensibilidade do gamepad, mira assistida, vibração, remapeamento de controles, tremor de câmera, intensidade de flashes, hitstop, números de dano, tamanho do HUD/fontes, telegraphs em alto contraste, qualidade de partículas, tela cheia, resolução e VSync — tudo aplicado na hora, persistido separado do save de progresso e com botão de restaurar padrões. **H** abre a ajuda com objetivo, controles e leitura de combate.
+**Esc/P** (ou **Start**) pausa de verdade na arena (continuar, configurações, ajuda, reiniciar ou voltar ao hub) e abre o menu no hub. **F2** abre as configurações: idioma automático/português/inglês, volumes geral/SFX/música e mute, sensibilidade do mouse, inverter Y, deadzone/curva/sensibilidade do gamepad, mira assistida, vibração, remapeamento de controles, tremor de câmera, intensidade de flashes, hitstop, números de dano, tamanho do HUD/fontes, telegraphs em alto contraste, qualidade de partículas, tela cheia, resolução e VSync — tudo aplicado na hora, persistido separado do save de progresso e com botão de restaurar padrões. **H** abre a ajuda com objetivo, controles e leitura de combate.
 
 Na primeira vez, um **tutorial contextual** curto acompanha os primeiros passos (mover/câmera, terrenos/loja, atirar/dash, XP, cartas e invocação do boss com **B**), avançando pelas suas ações sem bloquear o jogo; dá para pular com **Ctrl+Enter** e rever depois pela ajuda.
 
@@ -232,6 +236,8 @@ res://
 │   └── tsuba/                  # Cena e modelos da Tsuba
 ├── core/
 │   ├── game_settings.gd        # Configurações/acessibilidade/controles persistentes
+│   ├── localization.gd         # Autoload de idioma PT/EN (auto/pt/en, troca imediata)
+│   ├── localization_catalog.gd # Chaves estáveis + mapa PT->EN das superfícies existentes
 │   ├── input_manager.gd        # Dispositivo atual, prompts, vibração e hot-plug
 │   ├── audio_manager.gd        # SFX e música procedurais
 │   ├── polish_overlay.gd       # Pausa, configurações, ajuda, tutorial e feedback

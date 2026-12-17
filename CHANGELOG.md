@@ -9,6 +9,7 @@ Todas as mudanças relevantes do StarRush são registradas aqui. O projeto ainda
 - Presets de exportação para Windows Desktop e Linux x86_64, com PCK embutido.
 - Workflows de validação headless e exportação manual no GitHub Actions.
 - Metadados de aplicação, versão visível no hub, ícone próprio e documentação de build/release.
+- Localização português/inglês com modo automático pelo idioma do sistema, troca imediata nas configurações e fallback para português; painel DevMode permanece em português.
 
 ## [0.2.0-alpha] - 2026-12-17
 
