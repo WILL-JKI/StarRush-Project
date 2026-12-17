@@ -37,6 +37,9 @@ func try_fire(body: CharacterBody3D, camera: Camera3D, visual_root: Node3D) -> b
 	body.get_parent().add_child(bolt)
 	bolt.setup(spawn_pos, aim_target, attack_damage, projectile_speed)
 
+	var audio := get_node_or_null("/root/AudioManager")
+	if audio != null:
+		audio.call("play_sfx", "shoot", randf_range(0.94, 1.06))
 	var flat_aim := Vector3(aim_target.x - spawn_pos.x, 0.0, aim_target.z - spawn_pos.z)
 	if flat_aim.length_squared() > 0.01 and body.velocity.length_squared() < 0.25:
 		visual_root.rotation.y = atan2(flat_aim.x, flat_aim.z)

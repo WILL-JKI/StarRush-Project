@@ -185,6 +185,10 @@ func _ready() -> void:
 	_apply_pending_delegated()
 	health.hp_changed.connect(_on_health_hp_changed)
 	health.defeated.connect(_on_health_defeated)
+	if health.has_signal("damaged"):
+		health.damaged.connect(_on_health_damaged)
+	if health.has_signal("healed"):
+		health.healed.connect(_on_health_healed)
 	# As ações de input são definidas no InputMap do project.godot.
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	_build_root_feedback()
@@ -412,6 +416,35 @@ func _start_dash(move_dir: Vector3) -> void:
 		var facing := player_visual.get_facing()
 		_dash_direction = Vector3(sin(facing), 0.0, cos(facing)).normalized()
 	player_visual.start_dash_particles(_dash_direction)
+	var audio := get_node_or_null("/root/AudioManager")
+	if audio != null:
+		audio.call("play_sfx", "dash", randf_range(0.95, 1.05))
+
+
+func _on_health_damaged(amount: float, shield_absorbed: float) -> void:
+	var audio := get_node_or_null("/root/AudioManager")
+	var polish := get_node_or_null("/root/PolishOverlay")
+	if amount <= 0.0 and shield_absorbed > 0.0:
+		if audio != null:
+			audio.call("play_sfx", "shield_hit")
+		if polish != null:
+			polish.call("burst", global_position + Vector3.UP * 1.2, Color(0.45, 0.85, 1.0), 0.7)
+		return
+	if audio != null:
+		audio.call("play_sfx", "player_hurt")
+	if polish != null:
+		polish.call("flash", Color(1.0, 0.18, 0.12), clampf(0.18 + amount / 90.0, 0.18, 0.5))
+		polish.call("shake", clampf(0.18 + amount / 70.0, 0.18, 0.65))
+		polish.call("burst", global_position + Vector3.UP * 1.2, Color(1.0, 0.35, 0.28), 0.8)
+
+
+func _on_health_healed(_amount: float) -> void:
+	var audio := get_node_or_null("/root/AudioManager")
+	if audio != null:
+		audio.call("play_sfx", "heal")
+	var polish := get_node_or_null("/root/PolishOverlay")
+	if polish != null:
+		polish.call("burst", global_position + Vector3.UP * 1.1, Color(0.45, 1.0, 0.55), 0.8)
 
 
 func _build_root_feedback() -> void:

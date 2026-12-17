@@ -769,6 +769,17 @@ func _obtain_enemy() -> RunEnemy:
 
 
 func _on_enemy_died(enemy: RunEnemy) -> void:
+	var audio := get_node_or_null("/root/AudioManager")
+	if audio != null:
+		audio.call("play_sfx", "enemy_death", 0.72 if enemy.is_elite else randf_range(0.92, 1.12))
+	var polish := get_node_or_null("/root/PolishOverlay")
+	if polish != null:
+		polish.call("burst", enemy.global_position + Vector3.UP * 0.8,
+			Color(1.0, 0.82, 0.30) if enemy.is_elite else Color(0.55, 1.0, 0.65),
+			1.5 if enemy.is_elite else 0.8)
+		if enemy.is_elite:
+			polish.call("hitstop", 0.055, 0.08)
+			polish.call("shake", 0.28)
 	if enemy.death_awards:
 		kills += 1
 		_drop_xp(enemy.xp_value, enemy.global_position)
@@ -874,6 +885,12 @@ func _obtain_gem() -> XpGem:
 
 
 func _on_gem_collected(gem: XpGem) -> void:
+	var audio := get_node_or_null("/root/AudioManager")
+	if audio != null:
+		audio.call("play_sfx", "xp", clampf(0.92 + float(gem.value) * 0.025, 0.92, 1.35))
+	var polish := get_node_or_null("/root/PolishOverlay")
+	if polish != null and _player != null:
+		polish.call("burst", _player.global_position + Vector3.UP * 1.0, Color(0.45, 1.0, 0.55), 0.45)
 	if not active_event.is_empty() and str(active_event.get("id", "")) == "gem_rain":
 		_event_gems_collected += 1
 		if _event_gems_collected >= int(active_event.get("goal", 8)):
@@ -1037,6 +1054,13 @@ func _obtain_item() -> RunItem:
 
 func _on_item_collected(item: RunItem) -> void:
 	items_collected += 1
+	var audio := get_node_or_null("/root/AudioManager")
+	if audio != null:
+		audio.call("play_sfx", "item")
+	var polish := get_node_or_null("/root/PolishOverlay")
+	if polish != null and _player != null:
+		polish.call("burst", _player.global_position + Vector3.UP * 1.1, Color(0.55, 0.92, 1.0), 1.0)
+		polish.call("flash", Color(0.35, 0.85, 1.0), 0.14)
 	var id := item.item_id
 	var message := ""
 	match id:

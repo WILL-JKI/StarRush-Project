@@ -21,6 +21,9 @@ var _expert_check: CheckBox
 
 
 func _ready() -> void:
+	var audio := get_node_or_null("/root/AudioManager")
+	if audio != null:
+		audio.call("set_music_context", "hub", 0)
 	_build_portals()
 	_build_debug_obstacles()
 	_build_target_dummy()
@@ -145,6 +148,26 @@ func _build_meta_row() -> void:
 	)
 	row.add_child(shop_btn)
 
+	var settings_btn := Button.new()
+	settings_btn.name = "OpenSettings"
+	settings_btn.text = "Configurações [F2]"
+	settings_btn.pressed.connect(func():
+		var polish := get_node_or_null("/root/PolishOverlay")
+		if polish != null:
+			polish.call("open_settings", false)
+	)
+	row.add_child(settings_btn)
+
+	var help_btn := Button.new()
+	help_btn.name = "OpenHelp"
+	help_btn.text = "Ajuda [H]"
+	help_btn.pressed.connect(func():
+		var polish := get_node_or_null("/root/PolishOverlay")
+		if polish != null:
+			polish.call("open_help", false)
+	)
+	row.add_child(help_btn)
+
 
 func _refresh_meta_row() -> void:
 	var meta := get_node_or_null("/root/MetaProgression")
@@ -237,6 +260,9 @@ func _on_terrain_card_pressed(terrain_id: String) -> void:
 	if dev == null:
 		return
 	if bool(dev.call("select_terrain", terrain_id)):
+		var audio := get_node_or_null("/root/AudioManager")
+		if audio != null:
+			audio.call("play_sfx", "choice")
 		hp_mult_option.select(1)
 		_refresh_terrain_selection()
 		return
@@ -299,6 +325,9 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _activate_portal(portal: Dictionary) -> void:
+	var audio := get_node_or_null("/root/AudioManager")
+	if audio != null:
+		audio.call("play_sfx", "ui_click")
 	if portal.get("opens_boss_config", false):
 		_refresh_terrain_selection()
 		boss_config_panel.visible = true

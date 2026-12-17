@@ -537,7 +537,7 @@ func _on_orbit_blade_area_entered(area: Area3D) -> void:
 		return
 	_orbit_hit_cooldowns[key] = 0.45
 	var damage := (18.0 + 8.0 * float(stack_count("orbit_blades") - 1)) * ability_damage_multiplier("orbit_blades")
-	target.call("take_damage", damage, area.global_position, target_data["segment"])
+	_apply_ability_damage(target, damage, area.global_position, target_data["segment"])
 
 
 func _build_nova_visual() -> void:
@@ -602,7 +602,7 @@ func _fire_nova() -> void:
 		if _is_blocked_by_cover(center, area.global_position):
 			continue
 		damaged_refs[key] = true
-		target.call("take_damage", damage, area.global_position, data["segment"])
+		_apply_ability_damage(target, damage, area.global_position, data["segment"])
 
 
 func _tick_missiles(delta: float) -> void:
@@ -724,7 +724,7 @@ func _explode_missile(index: int, apply_damage: bool) -> void:
 		if _is_blocked_by_cover(center, target_area.global_position):
 			continue
 		damaged_refs[key] = true
-		target.call("take_damage", damage, center, data["segment"])
+		_apply_ability_damage(target, damage, center, data["segment"])
 
 
 func _clear_missiles() -> void:
@@ -774,7 +774,7 @@ func _fire_chain_lightning() -> int:
 		hit_pos.y = maxf(hit_pos.y, 0.9)
 		_spawn_chain_visual(from_pos, hit_pos)
 		var falloff := 1.0 if stack_count("evolution_chain_lightning") > 0 else pow(0.85, float(hits))
-		target.call("take_damage", base_damage * falloff, hit_pos, data["segment"])
+		_apply_ability_damage(target, base_damage * falloff, hit_pos, data["segment"])
 		hits += 1
 		from_pos = hit_pos
 		current = _nearest_target_area_from(hit_pos, 8.5, hit_refs)
@@ -960,7 +960,7 @@ func _impact_meteor(index: int) -> void:
 		if _is_blocked_by_cover(blast_center, target_area.global_position):
 			continue
 		damaged_refs[key] = true
-		target.call("take_damage", damage, blast_center, data["segment"])
+		_apply_ability_damage(target, damage, blast_center, data["segment"])
 
 
 func _clear_meteors() -> void:
@@ -1010,7 +1010,7 @@ func _damage_targets_in_radius(
 		damaged[key] = true
 		var hit_pos := area.global_position
 		hit_pos.y = maxf(hit_pos.y, 0.85)
-		target.call("take_damage", damage, hit_pos, segment)
+		_apply_ability_damage(target, damage, hit_pos, segment)
 		if slow_factor > 0.0 and target.has_method("apply_slow"):
 			target.call("apply_slow", slow_factor, slow_duration)
 		if not freeze_once_ids.is_empty() and target.has_method("freeze"):
@@ -1252,7 +1252,7 @@ func _fire_drone(index: int) -> bool:
 	_spawn_chain_visual(origin, hit_pos, Color(0.35, 0.95, 1.0, 0.9))
 	var damage := (16.0 + 7.0 * float(stack_count("drone_companion") - 1)) \
 		* ability_damage_multiplier("drone_companion")
-	(data["target"] as Node).call("take_damage", damage, origin, data["segment"])
+	_apply_ability_damage(data["target"] as Node, damage, origin, data["segment"])
 	return true
 
 
@@ -1345,6 +1345,22 @@ func _clear_thorn_patches() -> void:
 
 
 # ------------------------------------------------------------------- alvos
+
+## Dano de habilidade com feedback centralizado (item 11): número agregado
+## com cap e som anti-spam no PolishOverlay/AudioManager.
+func _apply_ability_damage(target: Node, damage: float, hit_pos: Vector3, segment: Variant) -> void:
+	if target == null or not is_instance_valid(target) or not target.has_method("take_damage"):
+		return
+	target.call("take_damage", damage, hit_pos, segment)
+	var audio := get_node_or_null("/root/AudioManager")
+	if audio != null:
+		audio.call("play_sfx", "hit", randf_range(0.90, 1.10), -6.0)
+	var polish := get_node_or_null("/root/PolishOverlay")
+	if polish != null:
+		var is_boss := target.is_in_group("boss")
+		polish.call("damage_number", hit_pos, damage,
+			Color(1.0, 0.82, 0.35) if is_boss else Color(0.75, 0.94, 1.0), is_boss)
+
 
 func _target_areas() -> Array[Area3D]:
 	var result: Array[Area3D] = []
