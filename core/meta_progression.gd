@@ -171,6 +171,18 @@ func _apply_data(data: Dictionary) -> void:
 	unlocked_terrain_ids = _string_array(merged.get("unlocked_terrain_ids", []))
 	if not unlocked_terrain_ids.has(TerrainCatalog.DEFAULT_TERRAIN_ID):
 		unlocked_terrain_ids.push_front(TerrainCatalog.DEFAULT_TERRAIN_ID)
+	# Terreno concluído implica ele e o próximo desbloqueados. Saves antigos
+	# (v1 sem a lista) ou editados à mão não podem travar a progressão.
+	for terrain_id in completed_terrain_ids:
+		if not TerrainCatalog.has_terrain(terrain_id):
+			continue
+		if not unlocked_terrain_ids.has(terrain_id):
+			unlocked_terrain_ids.append(terrain_id)
+		var next_id := TerrainCatalog.get_next_terrain_id(terrain_id)
+		if not next_id.is_empty() \
+				and bool(TerrainCatalog.get_terrain(next_id).get("available", true)) \
+				and not unlocked_terrain_ids.has(next_id):
+			unlocked_terrain_ids.append(next_id)
 	purchases = _string_array(merged.get("purchases", []))
 	selected_character_id = str(merged.get("selected_character_id", ShopCatalogScript.DEFAULT_CHARACTER_ID))
 	if not ShopCatalogScript.has_character(selected_character_id) or not is_character_unlocked(selected_character_id):

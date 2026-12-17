@@ -65,7 +65,8 @@ func deactivate() -> void:
 	active = false
 	visible = false
 	set_physics_process(false)
-	global_position = Vector3(0.0, -50.0, 0.0)
+	if is_inside_tree():
+		global_position = Vector3(0.0, -50.0, 0.0)
 
 
 func _physics_process(delta: float) -> void:

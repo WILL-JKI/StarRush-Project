@@ -221,7 +221,8 @@ func deactivate() -> void:
 	if _hurtbox != null:
 		_hurtbox.set_deferred("monitoring", false)
 		_hurtbox.set_deferred("monitorable", false)
-	global_position = Vector3(0.0, -50.0, 0.0)
+	if is_inside_tree():
+		global_position = Vector3(0.0, -50.0, 0.0)
 
 
 func set_separation(value: Vector3) -> void:
