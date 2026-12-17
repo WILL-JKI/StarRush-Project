@@ -47,7 +47,9 @@ Depois de 45s de preparação, **B** arma a invocação antecipada mostrando bô
 
 ### Upgrades da run
 
-O pool mistura status e habilidades automáticas, com raridades (comum/incomum/raro/épico) e limite de stacks por carta; o HUD mostra um resumo da build. Status: dano, cadência, velocidade, vida máxima, velocidade do projétil, magnetismo de XP, recarga do dash, regeneração, armadura e ganho de XP. Habilidades: **Lâminas Orbitais** ao redor da Tsuba, **Pulso Nova** periódico em área e **Míssil Buscador** que persegue o inimigo próximo — todas ferem monstros e bosses e escalam com stacks. A build é só da run: reiniciar com **R** limpa os upgrades e restaura os stats base do personagem. Habilidades compradas na loja (**Corrente Elétrica** e **Chuva de Meteoros**) entram nesse pool de cartas; sem comprar, nunca aparecem.
+O pool mistura status e habilidades automáticas, com raridades (comum/incomum/raro/épico/especial), limite de stacks por carta e tags visíveis nas cartas (`#gelo`, `#elétrico`, `#dash`...); o HUD mostra a build e as sinergias ativas. Status: dano, cadência, velocidade, vida máxima, velocidade do projétil, magnetismo de XP, recarga do dash, regeneração, armadura e ganho de XP. Habilidades do pool base: **Lâminas Orbitais**, **Pulso Nova**, **Míssil Buscador** e **Campo Glacial** (zonas que ferem e desaceleram monstros; bosses tomam o dano, mas não a lentidão). Habilidades compradas na loja (**Corrente Elétrica**, **Chuva de Meteoros**, **Drone Companheiro** e **Espinhos do Dash**) entram nesse pool; sem comprar, nunca aparecem. Todas ferem monstros e bosses e escalam com stacks.
+
+**Sinergias** recompensam montar conjuntos: Circuito Fechado (Corrente + Cadência), Terreno Hostil (Gelo + área), Passo Cortante (Espinhos + recarga do dash), Esquadrão Orbital (Drone + Lâminas) e Bombardeio Coordenado (Míssil + Meteoros). **Evoluções** aparecem como carta especial garantida quando a habilidade está no máximo e o parceiro certo foi pego: Corona de Lâminas, Tempestade Perfeita e Zero Absoluto. A build é só da run: reiniciar com **R** limpa upgrades, sinergias, evoluções e banimentos e restaura os stats base do personagem.
 
 ## Loja fora da run e save
 
@@ -60,6 +62,10 @@ No painel de terrenos do hub, **Abrir Loja** mostra saldo, personagem e estatís
 | Chuva de Meteoros (habilidade) | 240 | Entra no pool: meteoros telegrafados em área (exige concluir a Floresta 1) |
 | Modo Expert (opção) | 250 | Horda mais densa/forte, boss +25% HP, recompensa +50% (exige concluir a Floresta 1) |
 | Troca de Boss (opção) | 600 | Em terreno concluído, enfrentar outro boss com recompensa normal (exige concluir a Floresta 1) |
+| Bram, o Baluarte (personagem) | 450 | Tanque: +25% vida, +10% dano, escudo inicial de 25 por run; mais lento (exige concluir a Floresta 2) |
+| Drone Companheiro (habilidade) | 260 | Entra no pool: drone orbital que atira; stacks 3/5 adicionam drones (exige concluir a Floresta 1) |
+| Espinhos do Dash (habilidade) | 220 | Entra no pool: dash deixa trilha que fere e desacelera monstros (exige concluir a Floresta 1) |
+| Mesa de Estratégia (opção) | 320 | Por run: 2 rerolls de cartas **[Q]** e 1 banimento **[Shift+1/2/3]** no level up (exige concluir a Floresta 1) |
 
 A loja vende desbloqueios horizontais, não status permanente. O **Modo Expert** liga/desliga no hub ou na loja e aparece no HUD e no resultado. A **Troca de Boss** nunca conclui nem desbloqueia terreno pela primeira vez. Tudo persiste em `user://starrush_save.json` (JSON versionado, com backup `.bak` e recuperação de arquivo corrompido); o **F1** tem dar moedas de teste e resetar o save com confirmação.
 
@@ -81,6 +87,7 @@ As ações ficam no **InputMap** do `project.godot` (`Project Settings > Input M
 | `fly_down` | `Ctrl` ou `C` | Descer no modo voo do Modo Dev |
 | — | Mouse / scroll | Girar a câmera / zoom |
 | — | `ESC` | Alternar captura do mouse e fechar painéis |
+| — | `Q` / `Shift+1/2/3` | No level up com Mesa de Estratégia: reroll das cartas / banir uma carta da run |
 
 ## Modo Dev (F1)
 
@@ -92,7 +99,7 @@ O autoload `DevMode` (`core/dev_mode.gd`) abre um painel de debug com:
 - controles do boss atual (forçar fase 2, resetar e derrotar), encontrados pelo grupo `"boss"`;
 - terreno atual/desbloqueados/concluídos e botões para desbloquear/concluir na sessão (teste, sem gravar) ou restaurar o progresso do save;
 - save/loja: saldo, compras, personagem, expert, estatísticas, dar +500 moedas (teste) e resetar o save com confirmação;
-- controles da run: timer −60s/10s, spawnar o boss agora (debug, sem bônus), invocar antecipado legítimo (com bônus), limpar/spawnar monstros (arquétipos/elite/eventos/item), dar XP, upgrades e leitura de escala/último resultado;
+- controles da run: timer −60s/10s, spawnar o boss agora (debug, sem bônus), invocar antecipado legítimo (com bônus), limpar/spawnar monstros (arquétipos/elite/eventos/item), dar XP, upgrades, sinergias/evoluções/estratégia de teste e leitura de escala/último resultado;
 - teleporte rápido entre hub, Boss Arena, planície natural e arena inicial.
 
 ## Estrutura do projeto

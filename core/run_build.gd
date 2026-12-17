@@ -34,6 +34,18 @@ var _chain_timer: float = 1.4
 var _chain_visuals: Array[Dictionary] = []
 var _meteor_timer: float = 2.0
 var _meteors: Array[Dictionary] = []
+# Item 10: novas habilidades, sinergias/evoluções e Mesa de Estratégia.
+var strategy_unlocked: bool = false
+var rerolls_left: int = 0
+var bans_left: int = 0
+var banned_upgrade_ids: Array = []
+var _frost_timer: float = 1.0
+var _frost_zones: Array[Dictionary] = []
+var _drone_timer: float = 0.8
+var _drones: Array[Dictionary] = []
+var _drone_angle: float = 0.0
+var _thorn_patches: Array[Dictionary] = []
+var _last_thorn_pos: Vector3 = Vector3(9999.0, 0.0, 9999.0)
 
 
 func _ready() -> void:
@@ -57,37 +69,138 @@ func setup(player: CharacterBody3D, run_manager: Node, character: Dictionary = {
 	_refresh_orbit_blades()
 
 
+func set_strategy_options(unlocked: bool) -> void:
+	strategy_unlocked = unlocked
+	rerolls_left = 2 if unlocked else 0
+	bans_left = 1 if unlocked else 0
+	banned_upgrade_ids.clear()
+
+
 func reset_build() -> void:
 	stacks.clear()
 	run_coins = 0
+	rerolls_left = 2 if strategy_unlocked else 0
+	bans_left = 1 if strategy_unlocked else 0
+	banned_upgrade_ids.clear()
 	_orbit_hit_cooldowns.clear()
 	_nova_timer = 1.2
 	_missile_timer = 1.0
 	_chain_timer = 1.4
 	_meteor_timer = 2.0
+	_frost_timer = 1.0
+	_drone_timer = 0.8
+	_last_thorn_pos = Vector3(9999.0, 0.0, 9999.0)
 	_clear_missiles()
 	_clear_chain_visuals()
 	_clear_meteors()
+	_clear_frost_zones()
+	_clear_thorn_patches()
 	if _nova_visual != null:
 		_nova_visual.visible = false
 	_apply_stats(false)
 	_refresh_orbit_blades()
+	_refresh_drones()
+	_apply_character_passive()
 	build_changed.emit()
+
+
+func _apply_character_passive() -> void:
+	if str(character_config.get("passive_id", "")) != "bulwark_shield" or _player == null:
+		return
+	var health := _player.get_node_or_null("Health")
+	if health != null and health.has_method("grant_shield"):
+		# Escudo inicial do Bram: dura a run até ser consumido. Idempotente
+		# para reset de teste não empilhar escudo além dos 25 iniciais.
+		var missing := maxf(0.0, 25.0 - float(health.get("shield_hp")))
+		if missing > 0.0:
+			health.call("grant_shield", missing, 9999.0)
 
 
 func stack_count(upgrade_id: String) -> int:
 	return int(stacks.get(upgrade_id, 0))
 
 
-func draw_offers(count: int = 3) -> Array[Dictionary]:
-	return UpgradeCatalogScript.draw_offers(stacks, count, rng, unlocked_upgrade_ids)
+func draw_offers(count: int = 3, excluded_ids: Array = []) -> Array[Dictionary]:
+	var excluded: Array = banned_upgrade_ids.duplicate()
+	for upgrade_id in excluded_ids:
+		if not excluded.has(upgrade_id):
+			excluded.append(upgrade_id)
+	var offers := UpgradeCatalogScript.draw_offers(
+		stacks, count, rng, unlocked_upgrade_ids, excluded
+	)
+	for offer in offers:
+		offer["synergy_hint"] = UpgradeCatalogScript.synergy_hint_for(
+			str(offer.get("id", "")), stacks
+		)
+	return offers
 
 
 func can_apply(upgrade_id: String) -> bool:
 	var upgrade := UpgradeCatalogScript.get_upgrade(upgrade_id)
 	return not upgrade.is_empty() and UpgradeCatalogScript.is_available(
-		upgrade, stacks, unlocked_upgrade_ids
+		upgrade, stacks, unlocked_upgrade_ids, banned_upgrade_ids
 	)
+
+
+func active_synergies() -> Array[Dictionary]:
+	return UpgradeCatalogScript.active_synergies(stacks)
+
+
+func has_synergy(synergy_id: String) -> bool:
+	for synergy in active_synergies():
+		if str(synergy.get("id", "")) == synergy_id:
+			return true
+	return false
+
+
+func synergy_names() -> Array[String]:
+	var names: Array[String] = []
+	for synergy in active_synergies():
+		names.append(str(synergy.get("name", "")))
+	return names
+
+
+## Mesa de Estratégia: troca as 3 cartas, evitando repetir as atuais quando
+## o pool permite. Não consome level up pendente.
+func reroll_offers(current_offers: Array[Dictionary]) -> Dictionary:
+	if rerolls_left <= 0:
+		return {"ok": false, "offers": current_offers, "rerolls_left": rerolls_left, "bans_left": bans_left}
+	var current_ids: Array = []
+	for offer in current_offers:
+		current_ids.append(str(offer.get("id", "")))
+	rerolls_left -= 1
+	var offers := draw_offers(3, current_ids)
+	build_changed.emit()
+	return {"ok": true, "offers": offers, "rerolls_left": rerolls_left, "bans_left": bans_left}
+
+
+## Bane uma carta pelo resto da run e sorteia uma substituta para o slot.
+func ban_offer(upgrade_id: String, current_offers: Array[Dictionary]) -> Dictionary:
+	if bans_left <= 0 or upgrade_id.is_empty() or banned_upgrade_ids.has(upgrade_id):
+		return {"ok": false, "offers": current_offers, "rerolls_left": rerolls_left, "bans_left": bans_left}
+	var found := false
+	var remaining_ids: Array = []
+	for offer in current_offers:
+		if str(offer.get("id", "")) == upgrade_id:
+			found = true
+		else:
+			remaining_ids.append(str(offer.get("id", "")))
+	if not found:
+		return {"ok": false, "offers": current_offers, "rerolls_left": rerolls_left, "bans_left": bans_left}
+	bans_left -= 1
+	banned_upgrade_ids.append(upgrade_id)
+	var replacement := draw_offers(1, remaining_ids)
+	var offers: Array[Dictionary] = []
+	var replacement_index := 0
+	for offer in current_offers:
+		if str(offer.get("id", "")) == upgrade_id:
+			if replacement_index < replacement.size():
+				offers.append(replacement[replacement_index])
+				replacement_index += 1
+		else:
+			offers.append(offer)
+	build_changed.emit()
+	return {"ok": true, "offers": offers, "rerolls_left": rerolls_left, "bans_left": bans_left}
 
 
 func apply_upgrade(upgrade_id: String) -> bool:
@@ -103,6 +216,7 @@ func apply_upgrade(upgrade_id: String) -> bool:
 	elif upgrade_id == "fallback_coins":
 		run_coins += int(upgrade.get("value", 10.0))
 	_refresh_orbit_blades()
+	_refresh_drones()
 	build_changed.emit()
 	return true
 
@@ -124,9 +238,57 @@ func dev_apply_all_upgrades() -> int:
 	return applied
 
 
+func _dev_grant_upgrade_stacks(upgrade_id: String, target_stacks: int) -> int:
+	var upgrade := UpgradeCatalogScript.get_upgrade(upgrade_id)
+	if upgrade.is_empty():
+		return 0
+	var unlock_id := str(upgrade.get("unlock_id", ""))
+	if not unlock_id.is_empty() and not unlocked_upgrade_ids.has(unlock_id):
+		unlocked_upgrade_ids.append(unlock_id)
+	if banned_upgrade_ids.has(upgrade_id):
+		banned_upgrade_ids.erase(upgrade_id)
+	var applied := 0
+	while stack_count(upgrade_id) < target_stacks and apply_upgrade(upgrade_id):
+		applied += 1
+	return applied
+
+
+## F1: monta os requisitos de uma sinergia (desbloqueio só na sessão).
+func dev_apply_synergy(synergy_id: String) -> bool:
+	var synergy := UpgradeCatalogScript.get_synergy(synergy_id)
+	if synergy.is_empty():
+		return false
+	var requirements: Dictionary = synergy.get("requirements", {})
+	for required_id in requirements:
+		_dev_grant_upgrade_stacks(str(required_id), int(requirements[required_id]))
+	var any_of: Array = synergy.get("any_of", [])
+	if not any_of.is_empty():
+		var has_any := false
+		for candidate in any_of:
+			if stack_count(str(candidate)) > 0:
+				has_any = true
+		if not has_any:
+			_dev_grant_upgrade_stacks(str(any_of[0]), 1)
+	return has_synergy(synergy_id)
+
+
+## F1: deixa uma evolução elegível para aparecer na próxima escolha.
+func dev_prepare_evolution(evolution_id: String) -> bool:
+	var evolution := UpgradeCatalogScript.get_upgrade(evolution_id)
+	if evolution.is_empty() or str(evolution.get("category", "")) != "evolução":
+		return false
+	var prerequisites: Dictionary = evolution.get("prerequisites", {})
+	for required_id in prerequisites:
+		_dev_grant_upgrade_stacks(str(required_id), int(prerequisites[required_id]))
+	return can_apply(evolution_id)
+
+
 func summary_text() -> String:
 	if stacks.is_empty():
-		return "Build: nenhuma melhoria ainda"
+		var empty_text := "Build: nenhuma melhoria ainda"
+		if strategy_unlocked:
+			empty_text += "\nEstratégia: %d rerolls • %d banimento" % [rerolls_left, bans_left]
+		return empty_text
 	var parts: Array[String] = []
 	for upgrade in UpgradeCatalogScript.get_all():
 		var count := stack_count(str(upgrade.get("id", "")))
@@ -134,11 +296,56 @@ func summary_text() -> String:
 			parts.append("%s ×%d" % [str(upgrade.get("name", "")), count])
 	if run_coins > 0:
 		parts.append("Moedas ×%d" % run_coins)
-	return "Build: " + " • ".join(parts)
+	var text := "Build: " + " • ".join(parts)
+	var names := synergy_names()
+	if not names.is_empty():
+		text += "\nSinergias: " + " • ".join(names)
+	if strategy_unlocked:
+		text += "\nEstratégia: %d rerolls • %d banimento" % [rerolls_left, bans_left]
+	return text
 
 
 func damage_multiplier() -> float:
 	return 1.0 + 0.12 * float(stack_count("damage"))
+
+
+## Multiplicador total de uma habilidade: dano da build × sinergias × evolução.
+func ability_damage_multiplier(ability_id: String) -> float:
+	var multiplier := damage_multiplier()
+	match ability_id:
+		"orbit_blades":
+			if has_synergy("orbital_squadron"):
+				multiplier *= 1.20
+			if stack_count("evolution_orbit_blades") > 0:
+				multiplier *= 1.60
+		"nova_pulse":
+			if has_synergy("hostile_terrain"):
+				multiplier *= 1.20
+		"seeker_missile":
+			if has_synergy("bombardment"):
+				multiplier *= 1.25
+		"chain_lightning":
+			if has_synergy("closed_circuit"):
+				multiplier *= 1.25
+			if stack_count("evolution_chain_lightning") > 0:
+				multiplier *= 1.50
+		"meteor_rain":
+			if has_synergy("hostile_terrain"):
+				multiplier *= 1.20
+			if has_synergy("bombardment"):
+				multiplier *= 1.25
+		"frost_field":
+			if has_synergy("hostile_terrain"):
+				multiplier *= 1.20
+			if stack_count("evolution_frost_field") > 0:
+				multiplier *= 1.70
+		"drone_companion":
+			if has_synergy("orbital_squadron"):
+				multiplier *= 1.20
+		"dash_thorns":
+			if has_synergy("cutting_step"):
+				multiplier *= 1.40
+	return multiplier
 
 
 func _capture_base_stats() -> void:
@@ -181,9 +388,10 @@ func _apply_stats(preserve_hp_ratio: bool) -> void:
 	var move_mult := 1.0 + 0.06 * float(stack_count("move_speed"))
 	_player.set("move_speed", float(_base["move_speed"]) * move_mult)
 	_player.set("sprint_speed", float(_base["sprint_speed"]) * move_mult)
+	var dash_synergy := 0.90 if has_synergy("cutting_step") else 1.0
 	_player.set(
 		"dash_cooldown",
-		float(_base["dash_cooldown"]) * pow(0.88, float(stack_count("dash_recharge")))
+		float(_base["dash_cooldown"]) * pow(0.88, float(stack_count("dash_recharge"))) * dash_synergy
 	)
 	var weapon := _player.get_node_or_null("Weapon")
 	if weapon != null:
@@ -240,14 +448,15 @@ func _physics_process(delta: float) -> void:
 	_tick_missiles(delta)
 	_tick_chain_lightning(delta)
 	_tick_meteors(delta)
+	_tick_frost_field(delta)
+	_tick_drones(delta)
+	_tick_dash_thorns(delta)
 
 
 # ---------------------------------------------------------------- habilidades
 
 func _refresh_orbit_blades() -> void:
-	var wanted := 0
-	if stack_count("orbit_blades") > 0:
-		wanted = mini(6, 1 + stack_count("orbit_blades"))
+	var wanted := _orbit_blade_count()
 	while _orbit_blades.size() < wanted:
 		var area := Area3D.new()
 		area.name = "OrbitBlade"
@@ -272,28 +481,49 @@ func _refresh_orbit_blades() -> void:
 		area.add_child(visual)
 		add_child(area)
 		area.area_entered.connect(_on_orbit_blade_area_entered)
-		_orbit_blades.append({"area": area})
+		_orbit_blades.append({"area": area, "visual": visual, "material": mat})
+	var evolved := stack_count("evolution_orbit_blades") > 0
 	for i in range(_orbit_blades.size()):
 		var area: Area3D = _orbit_blades[i]["area"]
 		var active := i < wanted
 		area.visible = active
 		area.set_deferred("monitoring", active)
+		var visual: MeshInstance3D = _orbit_blades[i].get("visual")
+		if visual != null:
+			visual.scale = Vector3.ONE * (1.45 if evolved else 1.0)
+		var mat: StandardMaterial3D = _orbit_blades[i].get("material")
+		if mat != null:
+			mat.albedo_color = Color(1.0, 0.78, 0.25) if evolved else Color(0.55, 0.95, 1.0)
+			mat.emission = Color(1.0, 0.62, 0.12) if evolved else Color(0.3, 0.85, 1.0)
+
+
+func _orbit_blade_count() -> int:
+	if stack_count("orbit_blades") <= 0:
+		return 0
+	var count := mini(6, 1 + stack_count("orbit_blades"))
+	if stack_count("evolution_orbit_blades") > 0:
+		count += 2
+	return count
+
+
+func _orbit_radius() -> float:
+	return 3.35 if stack_count("evolution_orbit_blades") > 0 else 2.65
 
 
 func _tick_orbit_blades(delta: float) -> void:
 	if stack_count("orbit_blades") <= 0:
 		return
-	_orbit_angle += delta * 2.9
+	_orbit_angle += delta * (3.5 if has_synergy("orbital_squadron") else 2.9)
 	for key in _orbit_hit_cooldowns.keys():
 		_orbit_hit_cooldowns[key] = float(_orbit_hit_cooldowns[key]) - delta
 		if float(_orbit_hit_cooldowns[key]) <= 0.0:
 			_orbit_hit_cooldowns.erase(key)
 	var center := _player.global_position + Vector3(0.0, 1.0, 0.0)
-	var active_count := mini(6, 1 + stack_count("orbit_blades"))
+	var active_count := _orbit_blade_count()
 	for i in range(active_count):
 		var angle := _orbit_angle + TAU * float(i) / float(active_count)
 		var area: Area3D = _orbit_blades[i]["area"]
-		area.global_position = center + Vector3(cos(angle) * 2.65, sin(_orbit_angle * 2.0 + float(i)) * 0.12, sin(angle) * 2.65)
+		area.global_position = center + Vector3(cos(angle) * _orbit_radius(), sin(_orbit_angle * 2.0 + float(i)) * 0.12, sin(angle) * _orbit_radius())
 		area.rotation.y = -angle
 
 
@@ -306,7 +536,7 @@ func _on_orbit_blade_area_entered(area: Area3D) -> void:
 	if _orbit_hit_cooldowns.has(key):
 		return
 	_orbit_hit_cooldowns[key] = 0.45
-	var damage := (18.0 + 8.0 * float(stack_count("orbit_blades") - 1)) * damage_multiplier()
+	var damage := (18.0 + 8.0 * float(stack_count("orbit_blades") - 1)) * ability_damage_multiplier("orbit_blades")
 	target.call("take_damage", damage, area.global_position, target_data["segment"])
 
 
@@ -357,7 +587,7 @@ func _fire_nova() -> void:
 	_nova_visual.global_position = Vector3(center.x, 0.18, center.z)
 	_nova_visual_age = 0.0
 	_nova_visual.visible = true
-	var damage := (28.0 + 14.0 * float(stack_count("nova_pulse") - 1)) * damage_multiplier()
+	var damage := (28.0 + 14.0 * float(stack_count("nova_pulse") - 1)) * ability_damage_multiplier("nova_pulse")
 	var damaged_refs: Dictionary = {}
 	for area in _target_areas():
 		if area.global_position.distance_to(center) > _nova_radius() + 0.8:
@@ -479,7 +709,7 @@ func _explode_missile(index: int, apply_damage: bool) -> void:
 	area.queue_free()
 	if not apply_damage:
 		return
-	var damage := (42.0 + 20.0 * float(stack_count("seeker_missile") - 1)) * damage_multiplier()
+	var damage := (42.0 + 20.0 * float(stack_count("seeker_missile") - 1)) * ability_damage_multiplier("seeker_missile")
 	var damaged_refs: Dictionary = {}
 	for target_area in _target_areas():
 		if target_area.global_position.distance_to(center) > 2.4:
@@ -515,7 +745,7 @@ func _tick_chain_lightning(delta: float) -> void:
 	_chain_timer -= delta
 	if _chain_timer > 0.0:
 		return
-	_chain_timer = maxf(1.8, 3.2 - 0.25 * float(stack_count("chain_lightning") - 1))
+	_chain_timer = maxf(1.5, 3.2 - 0.25 * float(stack_count("chain_lightning") - 1)) * (0.85 if has_synergy("closed_circuit") else 1.0) * (0.80 if stack_count("evolution_chain_lightning") > 0 else 1.0)
 	_fire_chain_lightning()
 
 
@@ -525,8 +755,8 @@ func _fire_chain_lightning() -> int:
 	var first := _nearest_target_area(16.0)
 	if first == null:
 		return 0
-	var max_targets := mini(6, 2 + stack_count("chain_lightning"))
-	var base_damage := (30.0 + 12.0 * float(stack_count("chain_lightning") - 1)) * damage_multiplier()
+	var max_targets := mini(8, 2 + stack_count("chain_lightning") + (2 if stack_count("evolution_chain_lightning") > 0 else 0))
+	var base_damage := (30.0 + 12.0 * float(stack_count("chain_lightning") - 1)) * ability_damage_multiplier("chain_lightning")
 	var hit_refs: Dictionary = {}
 	var from_pos := _player.global_position + Vector3(0.0, 1.5, 0.0)
 	var current: Area3D = first
@@ -543,7 +773,8 @@ func _fire_chain_lightning() -> int:
 		var hit_pos := current.global_position
 		hit_pos.y = maxf(hit_pos.y, 0.9)
 		_spawn_chain_visual(from_pos, hit_pos)
-		target.call("take_damage", base_damage * pow(0.85, float(hits)), hit_pos, data["segment"])
+		var falloff := 1.0 if stack_count("evolution_chain_lightning") > 0 else pow(0.85, float(hits))
+		target.call("take_damage", base_damage * falloff, hit_pos, data["segment"])
 		hits += 1
 		from_pos = hit_pos
 		current = _nearest_target_area_from(hit_pos, 8.5, hit_refs)
@@ -566,7 +797,7 @@ func _nearest_target_area_from(origin: Vector3, max_distance: float, exclude_ref
 	return best
 
 
-func _spawn_chain_visual(from_pos: Vector3, to_pos: Vector3) -> void:
+func _spawn_chain_visual(from_pos: Vector3, to_pos: Vector3, color: Color = Color(0.65, 0.9, 1.0, 0.9)) -> void:
 	var length := from_pos.distance_to(to_pos)
 	if length < 0.1:
 		return
@@ -576,11 +807,11 @@ func _spawn_chain_visual(from_pos: Vector3, to_pos: Vector3) -> void:
 	box.size = Vector3(0.07, 0.07, length)
 	visual.mesh = box
 	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(0.65, 0.9, 1.0, 0.9)
+	mat.albedo_color = color
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	mat.emission_enabled = true
-	mat.emission = Color(0.4, 0.8, 1.0)
+	mat.emission = Color(color.r, color.g, color.b)
 	mat.emission_energy_multiplier = 3.0
 	visual.material_override = mat
 	visual.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -712,7 +943,7 @@ func _impact_meteor(index: int) -> void:
 		if is_instance_valid(node):
 			node.queue_free()
 	_meteors.remove_at(index)
-	var damage := (55.0 + 22.0 * float(stack_count("meteor_rain") - 1)) * damage_multiplier()
+	var damage := (55.0 + 22.0 * float(stack_count("meteor_rain") - 1)) * ability_damage_multiplier("meteor_rain")
 	var blast_center := center + Vector3(0.0, 0.8, 0.0)
 	var damaged_refs: Dictionary = {}
 	for target_area in _target_areas():
@@ -739,6 +970,378 @@ func _clear_meteors() -> void:
 			if is_instance_valid(node):
 				node.queue_free()
 	_meteors.clear()
+
+
+
+# -------------------------------------- novas habilidades (item 10)
+# Campo Glacial é do pool base; Drone/Espinhos são comprados na loja.
+# Zonas usam hit_pos no centro do alvo: são dano em área, então o escudeiro
+# não bloqueia pela frente. O drone atira de uma posição, logo cobertura e
+# escudo frontal importam.
+
+func _flat_distance(a: Vector3, b: Vector3) -> float:
+	return Vector2(a.x - b.x, a.z - b.z).length()
+
+
+func _damage_targets_in_radius(
+	center: Vector3,
+	radius: float,
+	damage: float,
+	slow_factor: float = 0.0,
+	slow_duration: float = 0.0,
+	freeze_once_ids: Dictionary = {}
+) -> int:
+	var damaged: Dictionary = {}
+	var hits := 0
+	for area in _target_areas():
+		if _flat_distance(area.global_position, center) > radius + 0.45:
+			continue
+		var data := _damage_data_for_area(area)
+		if data.is_empty():
+			continue
+		var target: Node = data["target"]
+		var segment: Node = data["segment"]
+		var key := "%d:%d" % [
+			target.get_instance_id(),
+			segment.get_instance_id() if segment != null else 0,
+		]
+		if damaged.has(key):
+			continue
+		damaged[key] = true
+		var hit_pos := area.global_position
+		hit_pos.y = maxf(hit_pos.y, 0.85)
+		target.call("take_damage", damage, hit_pos, segment)
+		if slow_factor > 0.0 and target.has_method("apply_slow"):
+			target.call("apply_slow", slow_factor, slow_duration)
+		if not freeze_once_ids.is_empty() and target.has_method("freeze"):
+			var target_key := target.get_instance_id()
+			if not freeze_once_ids.has(target_key):
+				freeze_once_ids[target_key] = true
+				target.call("freeze", 0.35)
+		hits += 1
+	return hits
+
+
+func _make_disc_visual(radius: float, color: Color, name: String) -> MeshInstance3D:
+	var visual := MeshInstance3D.new()
+	visual.name = name
+	var cylinder := CylinderMesh.new()
+	cylinder.top_radius = radius
+	cylinder.bottom_radius = radius
+	cylinder.height = 0.08
+	cylinder.radial_segments = 36
+	visual.mesh = cylinder
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = color
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.emission_enabled = true
+	mat.emission = Color(color.r, color.g, color.b)
+	mat.emission_energy_multiplier = 1.7
+	visual.material_override = mat
+	visual.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(visual)
+	return visual
+
+
+func _tick_frost_field(delta: float) -> void:
+	_update_frost_zones(delta)
+	if stack_count("frost_field") <= 0:
+		return
+	_frost_timer -= delta
+	if _frost_timer > 0.0:
+		return
+	_frost_timer = maxf(2.2, 3.6 - 0.28 * float(stack_count("frost_field") - 1))
+	_spawn_frost_zone()
+
+
+func _frost_radius() -> float:
+	var radius := 3.2 + 0.35 * float(maxi(0, stack_count("frost_field") - 1))
+	if stack_count("evolution_frost_field") > 0:
+		radius += 1.2
+	return radius
+
+
+func _spawn_frost_zone() -> bool:
+	if stack_count("frost_field") <= 0:
+		return false
+	var center := _player.global_position
+	var target_area := _nearest_target_area(30.0)
+	if target_area != null:
+		center = target_area.global_position
+	center.y = 0.0
+	center.x = clampf(center.x, -64.0, 64.0)
+	center.z = clampf(center.z, -64.0, 64.0)
+	while _frost_zones.size() >= 4:
+		var oldest: Dictionary = _frost_zones.pop_front()
+		var old_node: Node = oldest.get("node")
+		if is_instance_valid(old_node):
+			old_node.queue_free()
+	var evolved := stack_count("evolution_frost_field") > 0
+	var radius := _frost_radius()
+	var visual := _make_disc_visual(
+		radius,
+		Color(0.45, 0.9, 1.0, 0.34 if not evolved else 0.48),
+		"FrostFieldZone"
+	)
+	visual.global_position = center + Vector3(0.0, 0.10, 0.0)
+	# Cristais simples marcam a borda e diferenciam a evolução.
+	for i in range(6):
+		var crystal := MeshInstance3D.new()
+		var prism := PrismMesh.new()
+		prism.size = Vector3(0.28, 0.95 if evolved else 0.65, 0.28)
+		crystal.mesh = prism
+		var crystal_mat := StandardMaterial3D.new()
+		crystal_mat.albedo_color = Color(0.75, 0.97, 1.0)
+		crystal_mat.emission_enabled = true
+		crystal_mat.emission = Color(0.35, 0.85, 1.0)
+		crystal_mat.emission_energy_multiplier = 2.2
+		crystal.material_override = crystal_mat
+		crystal.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var angle := TAU * float(i) / 6.0
+		crystal.position = Vector3(cos(angle) * radius * 0.82, 0.42, sin(angle) * radius * 0.82)
+		crystal.rotation.z = 0.25
+		visual.add_child(crystal)
+	_frost_zones.append({
+		"node": visual,
+		"center": center,
+		"radius": radius,
+		"age": 0.0,
+		"duration": 4.0 + 0.5 * float(stack_count("frost_field") - 1),
+		"tick_timer": 0.0,
+		"frozen_ids": {},
+	})
+	return true
+
+
+func _update_frost_zones(delta: float) -> void:
+	for i in range(_frost_zones.size() - 1, -1, -1):
+		var zone := _frost_zones[i]
+		zone["age"] = float(zone["age"]) + delta
+		zone["tick_timer"] = float(zone["tick_timer"]) - delta
+		var node: MeshInstance3D = zone["node"]
+		if is_instance_valid(node):
+			node.rotation.y += delta * 0.35
+		if float(zone["tick_timer"]) <= 0.0:
+			zone["tick_timer"] = 0.5
+			var evolved := stack_count("evolution_frost_field") > 0
+			var damage := (9.0 + 5.0 * float(stack_count("frost_field") - 1)) \
+				* ability_damage_multiplier("frost_field")
+			var slow := 0.65 if evolved else minf(0.55, 0.32 + 0.05 * float(stack_count("frost_field") - 1))
+			_damage_targets_in_radius(
+				zone["center"],
+				float(zone["radius"]),
+				damage,
+				slow,
+				0.75,
+				zone["frozen_ids"] if evolved else {}
+			)
+		if float(zone["age"]) >= float(zone["duration"]):
+			if is_instance_valid(node):
+				node.queue_free()
+			_frost_zones.remove_at(i)
+
+
+func _clear_frost_zones() -> void:
+	for zone in _frost_zones:
+		var node: Node = zone.get("node")
+		if is_instance_valid(node):
+			node.queue_free()
+	_frost_zones.clear()
+
+
+func _drone_count() -> int:
+	if stack_count("drone_companion") <= 0:
+		return 0
+	return 1 + (1 if stack_count("drone_companion") >= 3 else 0) \
+		+ (1 if stack_count("drone_companion") >= 5 else 0)
+
+
+func _refresh_drones() -> void:
+	var wanted := _drone_count()
+	while _drones.size() < wanted:
+		var root := Node3D.new()
+		root.name = "DroneCompanion"
+		var body := MeshInstance3D.new()
+		var sphere := SphereMesh.new()
+		sphere.radius = 0.34
+		sphere.height = 0.68
+		sphere.radial_segments = 12
+		sphere.rings = 6
+		body.mesh = sphere
+		var mat := StandardMaterial3D.new()
+		mat.albedo_color = Color(0.25, 0.85, 0.95)
+		mat.emission_enabled = true
+		mat.emission = Color(0.1, 0.75, 0.9)
+		mat.emission_energy_multiplier = 2.4
+		body.material_override = mat
+		body.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(body)
+		for side in [-1.0, 1.0]:
+			var rotor := MeshInstance3D.new()
+			var box := BoxMesh.new()
+			box.size = Vector3(0.72, 0.05, 0.14)
+			rotor.mesh = box
+			rotor.material_override = mat
+			rotor.position = Vector3(side * 0.48, 0.34, 0.0)
+			rotor.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			root.add_child(rotor)
+		var eye := MeshInstance3D.new()
+		var eye_sphere := SphereMesh.new()
+		eye_sphere.radius = 0.13
+		eye_sphere.height = 0.26
+		eye.mesh = eye_sphere
+		var eye_mat := StandardMaterial3D.new()
+		eye_mat.albedo_color = Color(1.0, 0.75, 0.25)
+		eye_mat.emission_enabled = true
+		eye_mat.emission = Color(1.0, 0.62, 0.1)
+		eye_mat.emission_energy_multiplier = 3.0
+		eye.material_override = eye_mat
+		eye.position = Vector3(0.0, 0.02, 0.31)
+		root.add_child(eye)
+		add_child(root)
+		_drones.append({"node": root})
+	for i in range(_drones.size()):
+		(_drones[i]["node"] as Node3D).visible = i < wanted
+
+
+func _tick_drones(delta: float) -> void:
+	if stack_count("drone_companion") <= 0:
+		return
+	_refresh_drones()
+	_drone_angle += delta * 1.7
+	var count := _drone_count()
+	for i in range(count):
+		var angle := _drone_angle + TAU * float(i) / float(maxi(1, count))
+		var node: Node3D = _drones[i]["node"]
+		node.global_position = _player.global_position + Vector3(
+			cos(angle) * 2.1,
+			2.25 + sin(_drone_angle * 2.0 + float(i)) * 0.16,
+			sin(angle) * 2.1
+		)
+		node.rotation.y = -angle
+	_drone_timer -= delta
+	if _drone_timer > 0.0:
+		return
+	_drone_timer = maxf(0.65, 1.15 - 0.10 * float(stack_count("drone_companion") - 1))
+	for i in range(count):
+		_fire_drone(i)
+
+
+func _fire_drone(index: int) -> bool:
+	if index < 0 or index >= _drones.size():
+		return false
+	var node: Node3D = _drones[index]["node"]
+	var origin := node.global_position
+	var best: Area3D = null
+	var best_dist := 24.0
+	for area in _target_areas():
+		if _damage_data_for_area(area).is_empty():
+			continue
+		var target_pos := area.global_position
+		target_pos.y = maxf(target_pos.y, 0.85)
+		var dist := origin.distance_to(target_pos)
+		if dist < best_dist and not _is_blocked_by_cover(origin, target_pos):
+			best_dist = dist
+			best = area
+	if best == null:
+		return false
+	var data := _damage_data_for_area(best)
+	var hit_pos := best.global_position
+	hit_pos.y = maxf(hit_pos.y, 0.85)
+	_spawn_chain_visual(origin, hit_pos, Color(0.35, 0.95, 1.0, 0.9))
+	var damage := (16.0 + 7.0 * float(stack_count("drone_companion") - 1)) \
+		* ability_damage_multiplier("drone_companion")
+	(data["target"] as Node).call("take_damage", damage, origin, data["segment"])
+	return true
+
+
+func _tick_dash_thorns(delta: float) -> void:
+	_update_thorn_patches(delta)
+	if stack_count("dash_thorns") <= 0 or _player == null:
+		return
+	var dashing := false
+	if _player.has_method("is_dashing"):
+		dashing = bool(_player.call("is_dashing"))
+	if not dashing:
+		_last_thorn_pos = Vector3(9999.0, 0.0, 9999.0)
+		return
+	var pos := _player.global_position
+	pos.y = 0.0
+	if _flat_distance(pos, _last_thorn_pos) >= 1.15:
+		_spawn_thorn_patch(pos)
+
+
+func _spawn_thorn_patch(center: Vector3) -> bool:
+	if stack_count("dash_thorns") <= 0:
+		return false
+	center.y = 0.0
+	center.x = clampf(center.x, -64.0, 64.0)
+	center.z = clampf(center.z, -64.0, 64.0)
+	while _thorn_patches.size() >= 24:
+		var oldest: Dictionary = _thorn_patches.pop_front()
+		var old_node: Node = oldest.get("node")
+		if is_instance_valid(old_node):
+			old_node.queue_free()
+	var visual := _make_disc_visual(1.35, Color(0.35, 0.95, 0.35, 0.30), "DashThornPatch")
+	visual.global_position = center + Vector3(0.0, 0.09, 0.0)
+	for i in range(5):
+		var spike := MeshInstance3D.new()
+		var cone := CylinderMesh.new()
+		cone.top_radius = 0.0
+		cone.bottom_radius = 0.16
+		cone.height = 0.85
+		cone.radial_segments = 7
+		spike.mesh = cone
+		var mat := StandardMaterial3D.new()
+		mat.albedo_color = Color(0.45, 1.0, 0.42)
+		mat.emission_enabled = true
+		mat.emission = Color(0.2, 0.9, 0.25)
+		mat.emission_energy_multiplier = 1.9
+		spike.material_override = mat
+		spike.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var angle := TAU * float(i) / 5.0
+		spike.position = Vector3(cos(angle) * 0.72, 0.42, sin(angle) * 0.72)
+		spike.rotation.z = cos(angle) * 0.35
+		spike.rotation.x = -sin(angle) * 0.35
+		visual.add_child(spike)
+	var duration := 2.8 + 0.4 * float(stack_count("dash_thorns") - 1)
+	if has_synergy("cutting_step"):
+		duration *= 1.35
+	_thorn_patches.append({
+		"node": visual,
+		"center": center,
+		"age": 0.0,
+		"duration": duration,
+		"tick_timer": 0.0,
+	})
+	_last_thorn_pos = center
+	return true
+
+
+func _update_thorn_patches(delta: float) -> void:
+	for i in range(_thorn_patches.size() - 1, -1, -1):
+		var patch := _thorn_patches[i]
+		patch["age"] = float(patch["age"]) + delta
+		patch["tick_timer"] = float(patch["tick_timer"]) - delta
+		if float(patch["tick_timer"]) <= 0.0:
+			patch["tick_timer"] = 0.45
+			var damage := (14.0 + 7.0 * float(stack_count("dash_thorns") - 1)) \
+				* ability_damage_multiplier("dash_thorns")
+			_damage_targets_in_radius(patch["center"], 1.35, damage, 0.20, 0.55)
+		if float(patch["age"]) >= float(patch["duration"]):
+			var node: Node = patch.get("node")
+			if is_instance_valid(node):
+				node.queue_free()
+			_thorn_patches.remove_at(i)
+
+
+func _clear_thorn_patches() -> void:
+	for patch in _thorn_patches:
+		var node: Node = patch.get("node")
+		if is_instance_valid(node):
+			node.queue_free()
+	_thorn_patches.clear()
 
 
 # ------------------------------------------------------------------- alvos

@@ -13,7 +13,7 @@ class_name ShopCatalog
 ## - Preços calibrados pelas recompensas: Floresta 1 paga 100, Floresta 2
 ##   paga 180, Floresta 3 paga 260 (+ bônus de invocação antecipada/expert,
 ##   e derrota paga parcial). Ou seja: a primeira habilidade sai em ~2 runs
-##   da Floresta 1; personagem/expert pedem progredir; troca de boss é meta
+##   da Floresta 1; personagem/expert/estratégia pedem progredir; troca de boss é meta
 ##   de longo prazo.
 ##
 ## Para adicionar item: nova entrada em ITEMS com id único. Para personagem
@@ -51,6 +51,22 @@ const CHARACTERS: Array[Dictionary] = [
 		"outline_color": Color(0.85, 0.25, 0.75, 1.0),
 		"accessory_color": Color(1.0, 0.45, 0.9),
 		"accessory": "comet_shard",
+	},
+	{
+		"id": "bram",
+		"name": "Bram, o Baluarte",
+		"description": "Guardião lento e pesado que transforma posicionamento em sobrevivência. Bate mais forte, mas demora para reposicionar.",
+		"passive": "Passiva: +25% vida máxima, +10% dano, começa cada run com escudo de 25; -8% velocidade e disparo 8% mais lento.",
+		"passive_id": "bulwark_shield",
+		"scene_path": "res://characters/tsuba/tsuba.tscn",
+		"price": 450,
+		"stat_multipliers": {
+			"move_speed": 0.92, "sprint_speed": 0.92, "dash_cooldown": 1.0,
+			"attack_damage": 1.10, "attack_cooldown": 1.08, "max_hp": 1.25,
+		},
+		"outline_color": Color(0.95, 0.55, 0.12, 1.0),
+		"accessory_color": Color(1.0, 0.68, 0.22),
+		"accessory": "bulwark_shield",
 	},
 ]
 
@@ -103,6 +119,46 @@ const ITEMS: Array[Dictionary] = [
 		"price": 600,
 		"character_id": "",
 		"unlock_id": "boss_swap",
+		"requires_completed_terrain": "floresta_1",
+	},
+	{
+		"id": "character_bram",
+		"category": "personagens",
+		"name": "Bram, o Baluarte",
+		"description": "Novo personagem tanque: +25% vida, +10% dano e escudo inicial de 25 por run; mais lento. Exige concluir a Floresta 2.",
+		"price": 450,
+		"character_id": "bram",
+		"unlock_id": "",
+		"requires_completed_terrain": "floresta_2",
+	},
+	{
+		"id": "ability_drone_companion",
+		"category": "habilidades",
+		"name": "Drone Companheiro",
+		"description": "Desbloqueia a habilidade no pool do level up: drone orbital que atira no inimigo próximo; stacks altos adicionam drones.",
+		"price": 260,
+		"character_id": "",
+		"unlock_id": "shop_drone_companion",
+		"requires_completed_terrain": "floresta_1",
+	},
+	{
+		"id": "ability_dash_thorns",
+		"category": "habilidades",
+		"name": "Espinhos do Dash",
+		"description": "Desbloqueia a habilidade no pool do level up: o dash deixa trilha de espinhos que fere e desacelera monstros.",
+		"price": 220,
+		"character_id": "",
+		"unlock_id": "shop_dash_thorns",
+		"requires_completed_terrain": "floresta_1",
+	},
+	{
+		"id": "option_strategy_table",
+		"category": "opcoes",
+		"name": "Mesa de Estratégia",
+		"description": "Opção horizontal permanente: em cada run, 2 rerolls de cartas [Q] e 1 banimento de carta no level up. Não concede status.",
+		"price": 320,
+		"character_id": "",
+		"unlock_id": "strategy_table",
 		"requires_completed_terrain": "floresta_1",
 	},
 ]

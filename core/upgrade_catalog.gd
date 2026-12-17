@@ -97,19 +97,89 @@ const UPGRADES: Array[Dictionary] = [
 		"id": "seeker_missile", "name": "Míssil Buscador", "category": "habilidade",
 		"rarity": "épico", "max_stacks": 5, "ability": "seeker_missile",
 		"description": "Lança periodicamente um míssil que persegue o inimigo mais próximo e explode.",
-		"tags": ["habilidade", "projétil", "dano"], "unlock_id": "", "prerequisites": {},
+		"tags": ["habilidade", "fogo", "projétil", "dano"], "unlock_id": "", "prerequisites": {},
 	},
 	{
 		"id": "chain_lightning", "name": "Corrente Elétrica", "category": "habilidade",
 		"rarity": "épico", "max_stacks": 5, "ability": "chain_lightning",
 		"description": "Um raio atinge o inimigo próximo e salta para os vizinhos. Mais stacks = mais saltos e dano. (Desbloqueada na loja.)",
-		"tags": ["habilidade", "raio", "dano", "loja"], "unlock_id": "shop_chain_lightning", "prerequisites": {},
+		"tags": ["habilidade", "elétrico", "raio", "dano", "loja"], "unlock_id": "shop_chain_lightning", "prerequisites": {},
 	},
 	{
 		"id": "meteor_rain", "name": "Chuva de Meteoros", "category": "habilidade",
 		"rarity": "épico", "max_stacks": 5, "ability": "meteor_rain",
 		"description": "Meteoros telegrafados caem sobre os inimigos em área. Mais stacks = mais meteoros e dano. (Desbloqueada na loja.)",
-		"tags": ["habilidade", "área", "dano", "loja"], "unlock_id": "shop_meteor_rain", "prerequisites": {},
+		"tags": ["habilidade", "fogo", "área", "dano", "loja"], "unlock_id": "shop_meteor_rain", "prerequisites": {},
+	},
+	{
+		"id": "frost_field", "name": "Campo Glacial", "category": "habilidade",
+		"rarity": "raro", "max_stacks": 5, "ability": "frost_field",
+		"description": "Zonas de gelo surgem sob os inimigos, causando dano periódico e desacelerando monstros. Bosses tomam o dano, mas não são desacelerados.",
+		"tags": ["habilidade", "gelo", "área", "controle"], "unlock_id": "", "prerequisites": {},
+	},
+	{
+		"id": "drone_companion", "name": "Drone Companheiro", "category": "habilidade",
+		"rarity": "épico", "max_stacks": 5, "ability": "drone_companion",
+		"description": "Um drone orbita você e atira no inimigo próximo. Stacks 3 e 5 adicionam drones. (Desbloqueada na loja.)",
+		"tags": ["habilidade", "tecnologia", "projétil", "dano", "loja"], "unlock_id": "shop_drone_companion", "prerequisites": {},
+	},
+	{
+		"id": "dash_thorns", "name": "Espinhos do Dash", "category": "habilidade",
+		"rarity": "raro", "max_stacks": 5, "ability": "dash_thorns",
+		"description": "Seu dash deixa uma trilha de espinhos que fere e desacelera monstros. (Desbloqueada na loja.)",
+		"tags": ["habilidade", "natureza", "mobilidade", "dash", "controle", "loja"], "unlock_id": "shop_dash_thorns", "prerequisites": {},
+	},
+	{
+		"id": "evolution_orbit_blades", "name": "EVOLUÇÃO: Corona de Lâminas", "category": "evolução",
+		"rarity": "especial", "max_stacks": 1, "ability": "orbit_blades", "evolution_of": "orbit_blades",
+		"description": "Lâminas Orbitais evoluem: +2 lâminas, raio maior e +60% de dano.",
+		"requirement_text": "Requer Lâminas Orbitais ×5 + Dash Recarregado ×3",
+		"tags": ["evolução", "lâmina", "área", "mobilidade"], "unlock_id": "", "prerequisites": {"orbit_blades": 5, "dash_recharge": 3},
+	},
+	{
+		"id": "evolution_chain_lightning", "name": "EVOLUÇÃO: Tempestade Perfeita", "category": "evolução",
+		"rarity": "especial", "max_stacks": 1, "ability": "chain_lightning", "evolution_of": "chain_lightning",
+		"description": "Corrente Elétrica evolui: +2 saltos, sem perda de dano por salto e +50% de dano.",
+		"requirement_text": "Requer Corrente Elétrica ×5 + Cadência Orbital ×3",
+		"tags": ["evolução", "elétrico", "raio", "cadência"], "unlock_id": "", "prerequisites": {"chain_lightning": 5, "cadence": 3},
+	},
+	{
+		"id": "evolution_frost_field", "name": "EVOLUÇÃO: Zero Absoluto", "category": "evolução",
+		"rarity": "especial", "max_stacks": 1, "ability": "frost_field", "evolution_of": "frost_field",
+		"description": "Campo Glacial evolui: zonas maiores, +70% de dano, lentidão mais forte e congelamento breve de monstros.",
+		"requirement_text": "Requer Campo Glacial ×5 + Ímã de Poeira Estelar ×3",
+		"tags": ["evolução", "gelo", "área", "controle"], "unlock_id": "", "prerequisites": {"frost_field": 5, "magnet": 3},
+	},
+]
+
+## Sinergias são bônus de conjunto legíveis. `requirements` aceita stacks
+## mínimos; `any_of` exige pelo menos um dos ids com stack >= 1. O RunBuild
+## aplica os multiplicadores e o HUD/cartas mostram nome e progresso.
+const SYNERGIES: Array[Dictionary] = [
+	{
+		"id": "closed_circuit", "name": "Circuito Fechado", "tags": ["elétrico", "cadência"],
+		"description": "Corrente Elétrica causa +25% de dano e recarrega 15% mais rápido.",
+		"requirements": {"chain_lightning": 1, "cadence": 2}, "any_of": [],
+	},
+	{
+		"id": "hostile_terrain", "name": "Terreno Hostil", "tags": ["área", "controle"],
+		"description": "Campo Glacial, Pulso Nova e Chuva de Meteoros causam +20% de dano.",
+		"requirements": {"frost_field": 1}, "any_of": ["nova_pulse", "meteor_rain"],
+	},
+	{
+		"id": "cutting_step", "name": "Passo Cortante", "tags": ["mobilidade", "dash"],
+		"description": "Espinhos do Dash causam +40% de dano, duram mais e o dash recarrega 10% mais rápido.",
+		"requirements": {"dash_thorns": 1, "dash_recharge": 2}, "any_of": [],
+	},
+	{
+		"id": "orbital_squadron", "name": "Esquadrão Orbital", "tags": ["tecnologia", "área"],
+		"description": "Drone Companheiro e Lâminas Orbitais causam +20% de dano; lâminas giram mais rápido.",
+		"requirements": {"drone_companion": 1, "orbit_blades": 1}, "any_of": [],
+	},
+	{
+		"id": "bombardment", "name": "Bombardeio Coordenado", "tags": ["fogo", "projétil", "área"],
+		"description": "Míssil Buscador e Chuva de Meteoros causam +25% de dano.",
+		"requirements": {"seeker_missile": 1, "meteor_rain": 1}, "any_of": [],
 	},
 ]
 
@@ -150,9 +220,12 @@ static func has_upgrade(upgrade_id: String) -> bool:
 static func is_available(
 	upgrade: Dictionary,
 	stacks: Dictionary,
-	unlocked_ids: Array = []
+	unlocked_ids: Array = [],
+	excluded_ids: Array = []
 ) -> bool:
 	var upgrade_id := str(upgrade.get("id", ""))
+	if excluded_ids.has(upgrade_id):
+		return false
 	if int(stacks.get(upgrade_id, 0)) >= int(upgrade.get("max_stacks", 1)):
 		return false
 	var unlock_id := str(upgrade.get("unlock_id", ""))
@@ -165,6 +238,62 @@ static func is_available(
 	return true
 
 
+static func get_synergies() -> Array[Dictionary]:
+	return SYNERGIES.duplicate(true)
+
+
+static func get_synergy(synergy_id: String) -> Dictionary:
+	for synergy in SYNERGIES:
+		if str(synergy.get("id", "")) == synergy_id:
+			return synergy.duplicate(true)
+	return {}
+
+
+static func is_synergy_active(synergy: Dictionary, stacks: Dictionary) -> bool:
+	var requirements: Dictionary = synergy.get("requirements", {})
+	for required_id in requirements:
+		if int(stacks.get(str(required_id), 0)) < int(requirements[required_id]):
+			return false
+	var any_of: Array = synergy.get("any_of", [])
+	if not any_of.is_empty():
+		var found := false
+		for candidate in any_of:
+			if int(stacks.get(str(candidate), 0)) > 0:
+				found = true
+				break
+		if not found:
+			return false
+	return true
+
+
+static func active_synergies(stacks: Dictionary) -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	for synergy in SYNERGIES:
+		if is_synergy_active(synergy, stacks):
+			result.append(synergy.duplicate(true))
+	return result
+
+
+## Texto curto para a carta: sinergia que esta escolha ativa ou aproxima.
+static func synergy_hint_for(upgrade_id: String, stacks: Dictionary) -> String:
+	var before: Array[String] = []
+	for synergy in active_synergies(stacks):
+		before.append(str(synergy.get("id", "")))
+	var after_stacks := stacks.duplicate(true)
+	after_stacks[upgrade_id] = int(after_stacks.get(upgrade_id, 0)) + 1
+	for synergy in active_synergies(after_stacks):
+		if not before.has(str(synergy.get("id", ""))):
+			return "Ativa sinergia: %s" % str(synergy.get("name", ""))
+	for synergy in SYNERGIES:
+		if before.has(str(synergy.get("id", ""))):
+			continue
+		var requirements: Dictionary = synergy.get("requirements", {})
+		var any_of: Array = synergy.get("any_of", [])
+		if requirements.has(upgrade_id) or any_of.has(upgrade_id):
+			return "Sinergia: %s" % str(synergy.get("name", ""))
+	return ""
+
+
 ## Sorteia até `count` cartas distintas, ponderadas por raridade e
 ## respeitando max_stacks/pré-requisitos/desbloqueios. Se o pool acabar,
 ## completa com fallbacks repetíveis (cura/moedas).
@@ -172,16 +301,30 @@ static func draw_offers(
 	stacks: Dictionary,
 	count: int = 3,
 	rng: RandomNumberGenerator = null,
-	unlocked_ids: Array = []
+	unlocked_ids: Array = [],
+	excluded_ids: Array = []
 ) -> Array[Dictionary]:
 	var random := rng if rng != null else RandomNumberGenerator.new()
 	if rng == null:
 		random.randomize()
 	var pool: Array[Dictionary] = []
 	for upgrade in UPGRADES:
-		if is_available(upgrade, stacks, unlocked_ids):
+		if is_available(upgrade, stacks, unlocked_ids, excluded_ids):
 			pool.append(upgrade.duplicate(true))
 	var offers: Array[Dictionary] = []
+	# Evolução elegível é recompensa de build montada: entra garantida como
+	# uma das cartas (uma por oferta), em vez de depender de sorteio raro.
+	var evolutions: Array[Dictionary] = []
+	for upgrade in pool:
+		if str(upgrade.get("category", "")) == "evolução":
+			evolutions.append(upgrade)
+	if count > 0 and not evolutions.is_empty():
+		var evolution: Dictionary = evolutions[random.randi_range(0, evolutions.size() - 1)]
+		offers.append(evolution)
+		pool.erase(evolution)
+		# Outras evoluções esperam a próxima escolha para não monopolizar a tela.
+		for other in evolutions:
+			pool.erase(other)
 	while offers.size() < count and not pool.is_empty():
 		var total := 0.0
 		for upgrade in pool:

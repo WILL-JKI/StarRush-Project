@@ -611,6 +611,15 @@ func _build_ui() -> void:
 		{"label": "Aplicar Upgrade Aleatório", "action": "random_upgrade"},
 		{"label": "Aplicar Todos os Upgrades (1 stack)", "action": "all_upgrades"},
 		{"label": "Resetar Build", "action": "reset_build"},
+		{"label": "Ativar Sinergia: Circuito Fechado", "action": "synergy:closed_circuit"},
+		{"label": "Ativar Sinergia: Terreno Hostil", "action": "synergy:hostile_terrain"},
+		{"label": "Ativar Sinergia: Passo Cortante", "action": "synergy:cutting_step"},
+		{"label": "Ativar Sinergia: Esquadrão Orbital", "action": "synergy:orbital_squadron"},
+		{"label": "Ativar Sinergia: Bombardeio", "action": "synergy:bombardment"},
+		{"label": "Preparar Evolução: Corona de Lâminas", "action": "evolution:evolution_orbit_blades"},
+		{"label": "Preparar Evolução: Tempestade Perfeita", "action": "evolution:evolution_chain_lightning"},
+		{"label": "Preparar Evolução: Zero Absoluto", "action": "evolution:evolution_frost_field"},
+		{"label": "Dar Rerolls/Banimento (teste)", "action": "strategy_test"},
 		{"label": "Spawnar Atirador", "action": "arch:shooter"},
 		{"label": "Spawnar Investidor", "action": "arch:charger"},
 		{"label": "Spawnar Escudeiro", "action": "arch:shieldbearer"},
@@ -663,6 +672,10 @@ func _build_ui() -> void:
 					var build_reset := _get_run_build()
 					if build_reset != null:
 						build_reset.call("reset_build")
+				"strategy_test":
+					var build_strategy := _get_run_build()
+					if build_strategy != null:
+						build_strategy.call("set_strategy_options", true)
 				"elite":
 					manager.call("dev_spawn_elite")
 				"item":
@@ -673,6 +686,14 @@ func _build_ui() -> void:
 						manager.call("dev_spawn_archetype", action.trim_prefix("arch:"))
 					elif action.begins_with("event:"):
 						manager.call("dev_start_event", action.trim_prefix("event:"))
+					elif action.begins_with("synergy:"):
+						var build_synergy := _get_run_build()
+						if build_synergy != null:
+							build_synergy.call("dev_apply_synergy", action.trim_prefix("synergy:"))
+					elif action.begins_with("evolution:"):
+						var build_evolution := _get_run_build()
+						if build_evolution != null:
+							build_evolution.call("dev_prepare_evolution", action.trim_prefix("evolution:"))
 			_refresh_run_label()
 		)
 		_run_section.add_child(run_btn)

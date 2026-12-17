@@ -114,9 +114,14 @@ func _apply_character_visual() -> void:
 		return
 	_accessory = MeshInstance3D.new()
 	_accessory.name = "CharacterAccessory"
-	var prism := PrismMesh.new()
-	prism.size = Vector3(0.28, 0.62, 0.28)
-	_accessory.mesh = prism
+	if str(_character_config.get("accessory", "")) == "bulwark_shield":
+		var shield := BoxMesh.new()
+		shield.size = Vector3(0.72, 0.92, 0.16)
+		_accessory.mesh = shield
+	else:
+		var prism := PrismMesh.new()
+		prism.size = Vector3(0.28, 0.62, 0.28)
+		_accessory.mesh = prism
 	var mat := StandardMaterial3D.new()
 	var accent: Color = _character_config.get("accessory_color", Color(1.0, 0.45, 0.9))
 	mat.albedo_color = accent
@@ -238,6 +243,9 @@ func _start_run() -> void:
 	run_manager.expert_mode = _expert_mode
 	var meta := get_node_or_null("/root/MetaProgression")
 	run_build.unlocked_upgrade_ids = meta.call("unlocked_ability_ids") if meta != null else []
+	run_build.set_strategy_options(
+		bool(meta.call("strategy_table_unlocked")) if meta != null and meta.has_method("strategy_table_unlocked") else false
+	)
 	run_build.setup(player, run_manager, _character_config)
 	run_build.reset_build()
 	run_manager.start_run()
@@ -387,6 +395,8 @@ func _ensure_build_and_ui() -> void:
 		add_child(level_up_ui)
 		level_up_ui.choice_selected.connect(_on_level_up_choice)
 		level_up_ui.restart_requested.connect(_restart_encounter)
+		level_up_ui.reroll_requested.connect(_on_level_up_reroll)
+		level_up_ui.ban_requested.connect(_on_level_up_ban)
 
 
 func _try_open_level_up() -> void:
@@ -407,8 +417,36 @@ func _try_open_level_up() -> void:
 		run_build.draw_offers(3),
 		run_build.stacks,
 		run_manager.level,
-		run_manager.pending_level_ups
+		run_manager.pending_level_ups,
+		run_build.rerolls_left,
+		run_build.bans_left
 	)
+	_update_run_hud()
+
+
+func _on_level_up_reroll() -> void:
+	if not _level_up_open or run_build == null or level_up_ui == null:
+		return
+	var outcome := run_build.reroll_offers(level_up_ui.current_offers())
+	if bool(outcome.get("ok", false)):
+		level_up_ui.refresh_offers(
+			outcome.get("offers", []),
+			int(outcome.get("rerolls_left", 0)),
+			int(outcome.get("bans_left", 0))
+		)
+	_update_run_hud()
+
+
+func _on_level_up_ban(upgrade_id: String) -> void:
+	if not _level_up_open or run_build == null or level_up_ui == null:
+		return
+	var outcome := run_build.ban_offer(upgrade_id, level_up_ui.current_offers())
+	if bool(outcome.get("ok", false)):
+		level_up_ui.refresh_offers(
+			outcome.get("offers", []),
+			int(outcome.get("rerolls_left", 0)),
+			int(outcome.get("bans_left", 0))
+		)
 	_update_run_hud()
 
 
@@ -501,10 +539,19 @@ func _build_run_hud() -> void:
 	_build_label = Label.new()
 	_build_label.add_theme_font_size_override("font_size", 11)
 	_build_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_build_label.custom_minimum_size = Vector2(330.0, 72.0)
+	_build_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_build_label.clip_text = false
 	player_vbox.add_child(_build_label)
 	player_vbox.move_child(_build_label, 4)
-	$HUD/PlayerPanel.offset_right = 330.0
-	$HUD/PlayerPanel.offset_bottom = 168.0
+	$HUD/PlayerPanel.offset_right = 380.0
+	$HUD/PlayerPanel.offset_bottom = 238.0
+	var controls_label := $HUD/PlayerPanel/VBox/ControlsLabel as Label
+	if controls_label != null:
+		controls_label.custom_minimum_size.x = 330.0
+		controls_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		controls_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		controls_label.clip_text = false
 
 
 func _layout_top_hud() -> void:

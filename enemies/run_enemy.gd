@@ -115,6 +115,8 @@ var _ability_cooldown: float = 0.0
 var _charge_direction: Vector3 = Vector3.FORWARD
 var _strafe_sign: float = 1.0
 var _freeze_timer: float = 0.0
+var _slow_timer: float = 0.0
+var _slow_factor: float = 0.0
 var _buff_timer: float = 0.0
 var _since_damage: float = 99.0
 var _telegraph: MeshInstance3D
@@ -184,6 +186,8 @@ func configure(
 	_ability_cooldown = randf_range(1.0, 2.2)
 	_strafe_sign = -1.0 if randf() < 0.5 else 1.0
 	_freeze_timer = 0.0
+	_slow_timer = 0.0
+	_slow_factor = 0.0
 	_buff_timer = 0.0
 	_since_damage = 99.0
 	active = true
@@ -206,6 +210,8 @@ func deactivate() -> void:
 	event_id = ""
 	summoner_owner_id = 0
 	_freeze_timer = 0.0
+	_slow_timer = 0.0
+	_slow_factor = 0.0
 	if _telegraph != null:
 		_telegraph.visible = false
 	visible = false
@@ -222,6 +228,23 @@ func set_separation(value: Vector3) -> void:
 
 func freeze(duration: float) -> void:
 	_freeze_timer = maxf(_freeze_timer, duration)
+
+
+## Lentidão de habilidades (gelo/espinhos). Elites resistem a parte do efeito;
+## o fator guardado já é o efetivo para o HUD/testes lerem via slow_factor().
+func apply_slow(factor: float, duration: float) -> void:
+	if not active or dying or factor <= 0.0 or duration <= 0.0:
+		return
+	var effective := clampf(factor, 0.0, 0.75)
+	if is_elite:
+		effective *= 0.55
+	if effective >= _slow_factor or _slow_timer <= 0.0:
+		_slow_factor = effective
+	_slow_timer = maxf(_slow_timer, duration)
+
+
+func slow_factor() -> float:
+	return _slow_factor if _slow_timer > 0.0 else 0.0
 
 
 func apply_summoner_buff(duration: float = 0.6) -> void:
@@ -315,6 +338,9 @@ func _physics_process(delta: float) -> void:
 	_contact_cooldown = maxf(0.0, _contact_cooldown - delta)
 	_ability_cooldown = maxf(0.0, _ability_cooldown - delta)
 	_buff_timer = maxf(0.0, _buff_timer - delta)
+	_slow_timer = maxf(0.0, _slow_timer - delta)
+	if _slow_timer <= 0.0:
+		_slow_factor = 0.0
 	_since_damage += delta
 	if is_elite and elite_modifier == "regenerating" and _since_damage > 2.0 and current_hp > 0.0:
 		current_hp = minf(max_hp, current_hp + max_hp * 0.012 * delta)
@@ -329,7 +355,7 @@ func _physics_process(delta: float) -> void:
 	to_player.y = 0.0
 	var dist := to_player.length()
 	var dir := to_player / dist if dist > 0.05 else Vector3.FORWARD
-	var effective_speed := speed * (1.16 if _buff_timer > 0.0 else 1.0)
+	var effective_speed := speed * (1.16 if _buff_timer > 0.0 else 1.0) * (1.0 - slow_factor())
 	var move := _behavior_move(delta, dir, dist, effective_speed)
 	move += _separation
 	# Não atravessa o jogador: para na borda de contato (exceto investida).
