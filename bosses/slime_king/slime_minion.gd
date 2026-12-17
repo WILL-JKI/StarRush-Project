@@ -54,7 +54,8 @@ func deactivate() -> void:
 	visible = false
 	set_physics_process(false)
 	_set_hurtbox_enabled(false)
-	global_position = Vector3(0.0, -50.0, 0.0)
+	if is_inside_tree():
+		global_position = Vector3(0.0, -50.0, 0.0)
 
 
 func take_damage(amount: float, hit_pos: Vector3 = Vector3.ZERO, _hit_segment: Node3D = null) -> void:
