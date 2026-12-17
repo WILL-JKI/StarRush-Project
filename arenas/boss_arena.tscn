@@ -1,0 +1,247 @@
+[gd_scene format=3 uid="uid://dqmcibhfsnykh"]
+
+[ext_resource type="Script" uid="uid://kmkgt8mfxjua" path="res://arenas/boss_arena.gd" id="1_arena"]
+[ext_resource type="Shader" uid="uid://b4k6ic8gddmt3" path="res://arenas/shaders/boss_arena_floor.gdshader" id="2_shader"]
+[ext_resource type="PackedScene" uid="uid://b1ktsfb576bpv" path="res://characters/tsuba/tsuba.tscn" id="3_player"]
+[ext_resource type="PackedScene" path="res://bosses/destroyer_serpent/destroyer_serpent.tscn" id="4_boss"]
+[ext_resource type="Shader" uid="uid://bfmkbc33kpawb" path="res://arenas/shaders/boss_arena_sky.gdshader" id="5_sky"]
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_sky"]
+shader = ExtResource("5_sky")
+shader_parameter/zenith_color = Color(0.09, 0.16, 0.3, 1)
+shader_parameter/mid_sky_color = Color(0.18, 0.31, 0.52, 1)
+shader_parameter/horizon_color = Color(0.36, 0.54, 0.78, 1)
+shader_parameter/ground_color = Color(0.07, 0.1, 0.16, 1)
+shader_parameter/star_density = 110.0
+
+[sub_resource type="Sky" id="Sky_boss"]
+sky_material = SubResource("ShaderMaterial_sky")
+
+[sub_resource type="Environment" id="Environment_boss"]
+background_mode = 2
+background_color = Color(0.025, 0.035, 0.065, 1)
+sky = SubResource("Sky_boss")
+ambient_light_source = 3
+ambient_light_color = Color(0.62, 0.74, 0.94, 1)
+ambient_light_sky_contribution = 0.85
+ambient_light_energy = 1.45
+tonemap_mode = 3
+glow_enabled = true
+glow_intensity = 0.75
+glow_bloom = 0.22
+
+[sub_resource type="ParticleProcessMaterial" id="ParticleProcessMaterial_ambient"]
+emission_shape = 3
+emission_box_extents = Vector3(66, 5, 66)
+direction = Vector3(0, 1, 0)
+spread = 180.0
+initial_velocity_min = 0.025
+initial_velocity_max = 0.11
+gravity = Vector3(0, 0.015, 0)
+damping_min = 0.01
+damping_max = 0.04
+scale_min = 0.35
+scale_max = 0.9
+color = Color(0.6, 0.82, 1, 0.48)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_ambient_particle"]
+transparency = 1
+shading_mode = 0
+albedo_color = Color(0.62, 0.84, 1, 0.58)
+
+[sub_resource type="SphereMesh" id="SphereMesh_ambient_particle"]
+material = SubResource("StandardMaterial3D_ambient_particle")
+radius = 0.035
+height = 0.07
+
+[sub_resource type="BoxMesh" id="BoxMesh_floor"]
+size = Vector3(140, 1, 140)
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_floor"]
+render_priority = 0
+shader = ExtResource("2_shader")
+shader_parameter/base_color = Color(0.115, 0.155, 0.225, 1)
+shader_parameter/grid_color = Color(0.22, 0.36, 0.55, 1)
+shader_parameter/major_grid_color = Color(0.35, 0.68, 0.95, 1)
+shader_parameter/border_color = Color(0.95, 0.28, 0.22, 1)
+shader_parameter/arena_half_size = 70.0
+
+[sub_resource type="BoxShape3D" id="BoxShape_floor"]
+size = Vector3(140, 1, 140)
+
+[sub_resource type="BoxShape3D" id="BoxShape_wall_ns"]
+size = Vector3(142, 16, 2)
+
+[sub_resource type="BoxShape3D" id="BoxShape_wall_ew"]
+size = Vector3(2, 16, 142)
+
+[sub_resource type="StyleBoxFlat" id="StyleBox_boss_hp"]
+bg_color = Color(0.88, 0.18, 0.15, 1)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
+
+[sub_resource type="StyleBoxFlat" id="StyleBox_player_hp"]
+bg_color = Color(0.22, 0.78, 0.92, 1)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
+
+[node name="BossArena" type="Node3D" unique_id=880529688]
+script = ExtResource("1_arena")
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="." unique_id=1540735328]
+environment = SubResource("Environment_boss")
+
+[node name="DirectionalLight3D" type="DirectionalLight3D" parent="." unique_id=128620871]
+transform = Transform3D(0.8678192, 0.34944552, -0.3532388, 0, 0.71091354, 0.7032794, 0.4968801, -0.6103193, 0.61694443, 0, 0, 0)
+light_color = Color(0.96, 0.97, 1, 1)
+light_energy = 2.15
+shadow_enabled = true
+
+[node name="FillLight3D" type="DirectionalLight3D" parent="." unique_id=604561727]
+transform = Transform3D(-0.702713, -0.3285436, 0.6310733, 0, 0.8869949, 0.46177918, -0.7114734, 0.32449824, -0.6233029, 0, 0, 0)
+light_color = Color(0.58, 0.78, 1, 1)
+light_energy = 0.85
+
+[node name="AmbientParticles" type="GPUParticles3D" parent="." unique_id=1862239551]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 5, 0)
+amount = 72
+lifetime = 14.0
+preprocess = 4.0
+visibility_aabb = AABB(-75, -12, -75, 150, 30, 150)
+process_material = SubResource("ParticleProcessMaterial_ambient")
+draw_pass_1 = SubResource("SphereMesh_ambient_particle")
+
+[node name="Floor" type="StaticBody3D" parent="." unique_id=1975448585]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.5, 0)
+
+[node name="MeshInstance3D" type="MeshInstance3D" parent="Floor" unique_id=1749472661]
+mesh = SubResource("BoxMesh_floor")
+surface_material_override/0 = SubResource("ShaderMaterial_floor")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Floor" unique_id=13273501]
+shape = SubResource("BoxShape_floor")
+
+[node name="BoundaryWalls" type="StaticBody3D" parent="." unique_id=1657074375]
+
+[node name="North" type="CollisionShape3D" parent="BoundaryWalls" unique_id=808170573]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 7, -71)
+shape = SubResource("BoxShape_wall_ns")
+
+[node name="South" type="CollisionShape3D" parent="BoundaryWalls" unique_id=260690445]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 7, 71)
+shape = SubResource("BoxShape_wall_ns")
+
+[node name="East" type="CollisionShape3D" parent="BoundaryWalls" unique_id=466686663]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 71, 7, 0)
+shape = SubResource("BoxShape_wall_ew")
+
+[node name="West" type="CollisionShape3D" parent="BoundaryWalls" unique_id=1418432126]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -71, 7, 0)
+shape = SubResource("BoxShape_wall_ew")
+
+[node name="Player" parent="." unique_id=963084049 instance=ExtResource("3_player")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.05, 22)
+
+[node name="DestroyerSerpent" parent="." unique_id=1962603134 instance=ExtResource("4_boss")]
+
+[node name="HUD" type="CanvasLayer" parent="." unique_id=200746881]
+
+[node name="Crosshair" type="ColorRect" parent="HUD" unique_id=74960407]
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -3.0
+offset_top = -3.0
+offset_right = 3.0
+offset_bottom = 3.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+color = Color(0.55, 0.94, 1, 0.85)
+
+[node name="BossBarPanel" type="PanelContainer" parent="HUD" unique_id=942846302]
+anchors_preset = 5
+anchor_left = 0.5
+anchor_right = 0.5
+offset_left = -280.0
+offset_top = 18.0
+offset_right = 280.0
+offset_bottom = 96.0
+grow_horizontal = 2
+mouse_filter = 2
+
+[node name="VBox" type="VBoxContainer" parent="HUD/BossBarPanel" unique_id=1625697511]
+layout_mode = 2
+mouse_filter = 2
+
+[node name="BossTitle" type="Label" parent="HUD/BossBarPanel/VBox" unique_id=536373592]
+layout_mode = 2
+theme_override_font_sizes/font_size = 18
+text = "THE DESTROYER  //  SERPENTE METÁLICA"
+horizontal_alignment = 1
+
+[node name="BossHPBar" type="ProgressBar" parent="HUD/BossBarPanel/VBox" unique_id=2100526149]
+custom_minimum_size = Vector2(0, 22)
+layout_mode = 2
+theme_override_styles/fill = SubResource("StyleBox_boss_hp")
+value = 100.0
+show_percentage = false
+
+[node name="BossStateLabel" type="Label" parent="HUD/BossBarPanel/VBox" unique_id=897192018]
+layout_mode = 2
+theme_override_font_sizes/font_size = 13
+text = "Fase: Aproximação Subterrânea"
+horizontal_alignment = 1
+
+[node name="PlayerPanel" type="PanelContainer" parent="HUD" unique_id=1387762375]
+offset_left = 20.0
+offset_top = 18.0
+offset_right = 430.0
+offset_bottom = 118.0
+mouse_filter = 2
+
+[node name="VBox" type="VBoxContainer" parent="HUD/PlayerPanel" unique_id=1817877870]
+layout_mode = 2
+mouse_filter = 2
+
+[node name="PlayerTitle" type="Label" parent="HUD/PlayerPanel/VBox" unique_id=110159674]
+layout_mode = 2
+theme_override_font_sizes/font_size = 15
+text = "TSUBA"
+
+[node name="PlayerHPBar" type="ProgressBar" parent="HUD/PlayerPanel/VBox" unique_id=292946269]
+custom_minimum_size = Vector2(0, 16)
+layout_mode = 2
+theme_override_styles/fill = SubResource("StyleBox_player_hp")
+value = 100.0
+show_percentage = false
+
+[node name="ControlsLabel" type="Label" parent="HUD/PlayerPanel/VBox" unique_id=1583384824]
+layout_mode = 2
+theme_override_font_sizes/font_size = 12
+text = "WASD: Mover | Clique Shift: Dash | Segurar Shift: Correr
+Espaço: Pular / Pulo Duplo / Wall Jump | Clique Esq.: Disparo | Scroll: Zoom | R: Reiniciar"
+
+[node name="ResultLabel" type="Label" parent="HUD" unique_id=1234292760]
+visible = false
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -280.0
+offset_top = -120.0
+offset_right = 280.0
+offset_bottom = -40.0
+grow_horizontal = 2
+grow_vertical = 2
+theme_override_font_sizes/font_size = 26
+text = "DESTROYER DERROTADO!"
+horizontal_alignment = 1
+vertical_alignment = 1

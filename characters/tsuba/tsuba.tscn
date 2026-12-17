@@ -1,0 +1,81 @@
+[gd_scene format=3 uid="uid://b1ktsfb576bpv"]
+
+[ext_resource type="Script" uid="uid://c3tnr801ysffl" path="res://characters/shared/player_controller.gd" id="1_player"]
+[ext_resource type="PackedScene" uid="uid://bo0vgx6ybbsmr" path="res://characters/tsuba/models/Tsuba_rig.glb" id="2_model"]
+
+[sub_resource type="CapsuleShape3D" id="CapsuleShape_player"]
+radius = 0.38
+height = 1.8
+
+[sub_resource type="ParticleProcessMaterial" id="ParticleProcessMaterial_footsteps"]
+direction = Vector3(0, 1, 0)
+spread = 48.0
+initial_velocity_min = 0.45
+initial_velocity_max = 1.25
+gravity = Vector3(0, -4.2, 0)
+scale_min = 0.35
+scale_max = 0.8
+color = Color(0.45, 0.82, 1, 0.75)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_particle"]
+transparency = 1
+shading_mode = 0
+albedo_color = Color(0.38, 0.82, 1, 0.8)
+
+[sub_resource type="SphereMesh" id="SphereMesh_particle"]
+material = SubResource("StandardMaterial3D_particle")
+radius = 0.055
+height = 0.11
+
+[sub_resource type="ParticleProcessMaterial" id="ParticleProcessMaterial_dash"]
+direction = Vector3(0, 0, 1)
+spread = 18.0
+initial_velocity_min = 0.2
+initial_velocity_max = 0.8
+gravity = Vector3(0, 0, 0)
+scale_min = 0.3
+scale_max = 0.75
+color = Color(0.22, 0.86, 1, 0.9)
+
+[node name="Player" type="CharacterBody3D" unique_id=755377044]
+script = ExtResource("1_player")
+outline_color = Color(0.006104508, 0.066965304, 0, 1)
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="." unique_id=196227063]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.9, 0)
+shape = SubResource("CapsuleShape_player")
+
+[node name="Visual" type="Node3D" parent="." unique_id=1201496017]
+
+[node name="TsubaRig" parent="Visual" unique_id=1296452971 instance=ExtResource("2_model")]
+
+[node name="CameraPivot" type="Node3D" parent="." unique_id=1395078612]
+transform = Transform3D(1, 0, 0, 0, 0.96105546, 0.27635565, 0, -0.27635565, 0.96105546, 0, 1.35, 0)
+
+[node name="SpringArm3D" type="SpringArm3D" parent="CameraPivot" unique_id=1049675872]
+spring_length = 5.5
+margin = 0.2
+
+[node name="Camera3D" type="Camera3D" parent="CameraPivot/SpringArm3D" unique_id=206427453]
+current = true
+fov = 70.0
+
+[node name="FootstepParticles" type="GPUParticles3D" parent="." unique_id=1759453740]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.12, 0)
+emitting = false
+amount = 12
+lifetime = 0.32
+one_shot = true
+explosiveness = 0.88
+visibility_aabb = AABB(-4, -3, -4, 8, 7, 8)
+process_material = SubResource("ParticleProcessMaterial_footsteps")
+draw_pass_1 = SubResource("SphereMesh_particle")
+
+[node name="DashParticles" type="GPUParticles3D" parent="." unique_id=1097946032]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.82, 0)
+emitting = false
+amount = 28
+lifetime = 0.42
+visibility_aabb = AABB(-8, -5, -8, 16, 10, 16)
+process_material = SubResource("ParticleProcessMaterial_dash")
+draw_pass_1 = SubResource("SphereMesh_particle")

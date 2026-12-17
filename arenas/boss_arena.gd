@@ -1,0 +1,461 @@
+extends Node3D
+
+@onready var player: CharacterBody3D = $Player
+@onready var boss: DestroyerSerpent = $DestroyerSerpent
+@onready var boss_title: Label = $HUD/BossBarPanel/VBox/BossTitle
+@onready var boss_hp_bar: ProgressBar = $HUD/BossBarPanel/VBox/BossHPBar
+@onready var boss_state_label: Label = $HUD/BossBarPanel/VBox/BossStateLabel
+@onready var player_hp_bar: ProgressBar = $HUD/PlayerPanel/VBox/PlayerHPBar
+@onready var result_label: Label = $HUD/ResultLabel
+
+var _player_spawn: Vector3 = Vector3(0.0, 0.05, 22.0)
+var _banner_timer: float = 0.0
+var _solid_footprints: Array[Rect2] = []
+
+
+func _ready() -> void:
+	_build_perimeter_monoliths()
+	_build_test_obstacles()
+	_build_grass_patches()
+	_player_spawn = player.global_position
+
+	var dev := get_node_or_null("/root/DevMode")
+	if dev != null:
+		var mult := float(dev.get("boss_hp_multiplier"))
+		if mult > 0.0 and not is_equal_approx(mult, 1.0):
+			boss.max_hp *= mult
+			boss.current_hp = boss.max_hp
+
+	boss.health_changed.connect(_on_boss_health_changed)
+	boss.state_changed.connect(_on_boss_state_changed)
+	boss.phase_changed.connect(_on_boss_phase_changed)
+	boss.defeated.connect(_on_boss_defeated)
+
+	if player.has_signal("hp_changed"):
+		player.hp_changed.connect(_on_player_hp_changed)
+	if player.has_signal("player_defeated"):
+		player.player_defeated.connect(_on_player_defeated)
+
+	_on_boss_health_changed(boss.current_hp, boss.max_hp)
+	_on_player_hp_changed(player.current_hp, player.max_hp)
+	result_label.visible = false
+
+
+func _process(delta: float) -> void:
+	if _banner_timer > 0.0:
+		_banner_timer -= delta
+		if _banner_timer <= 0.0:
+			result_label.visible = false
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_R:
+		_restart_encounter()
+
+
+func _restart_encounter() -> void:
+	for child in get_children():
+		if child is SerpentProjectile or child is PlayerBolt:
+			child.queue_free()
+
+	player.global_position = _player_spawn
+	player.velocity = Vector3.ZERO
+	if player.has_method("reset_health"):
+		player.reset_health()
+	boss.reset_boss()
+	_banner_timer = 0.0
+	result_label.visible = false
+
+
+func _on_boss_phase_changed(phase: int) -> void:
+	if phase >= 2:
+		boss_title.text = "THE DESTROYER  //  FASE 2: COLOSSAL"
+		boss_title.modulate = Color(1.0, 0.35, 0.65)
+		result_label.text = "FASE 2!\nO DESTROYER DOBROU DE TAMANHO!"
+		result_label.modulate = Color(1.0, 0.35, 0.65)
+		result_label.visible = true
+		_banner_timer = 2.4
+	else:
+		boss_title.text = "THE DESTROYER  //  SERPENTE METÁLICA"
+		boss_title.modulate = Color.WHITE
+
+
+func _on_boss_health_changed(current_hp: float, max_hp: float) -> void:
+	boss_hp_bar.max_value = max_hp
+	boss_hp_bar.value = current_hp
+
+
+func _on_boss_state_changed(state_name: String) -> void:
+	boss_state_label.text = "Fase: " + state_name
+
+
+func _on_boss_defeated() -> void:
+	_banner_timer = 0.0
+	result_label.text = "DESTROYER DERROTADO!\nPressione [R] para enfrentar novamente"
+	result_label.modulate = Color(0.45, 0.95, 1.0)
+	result_label.visible = true
+
+
+func _on_player_hp_changed(current_hp: float, max_hp: float) -> void:
+	player_hp_bar.max_value = max_hp
+	player_hp_bar.value = current_hp
+
+
+func _on_player_defeated() -> void:
+	_banner_timer = 0.0
+	result_label.text = "TSUBA FOI ABATIDA!\nPressione [R] para reiniciar o combate"
+	result_label.modulate = Color(1.0, 0.35, 0.3)
+	result_label.visible = true
+
+
+func _build_perimeter_monoliths() -> void:
+	var monolith_mat := StandardMaterial3D.new()
+	monolith_mat.albedo_color = Color(0.16, 0.22, 0.32)
+	monolith_mat.metallic = 0.8
+	monolith_mat.roughness = 0.35
+
+	var beacon_mat := StandardMaterial3D.new()
+	beacon_mat.albedo_color = Color(0.25, 0.72, 1.0)
+	beacon_mat.emission_enabled = true
+	beacon_mat.emission = Color(0.2, 0.65, 1.0)
+	beacon_mat.emission_energy_multiplier = 2.6
+
+	var monolith_size := Vector3(2.4, 14.0, 2.4)
+	var beacon_mesh := BoxMesh.new()
+	beacon_mesh.size = Vector3(2.6, 0.9, 2.6)
+
+	var offsets := [
+		Vector3(-66, 7.0, -66), Vector3(0, 7.0, -66), Vector3(66, 7.0, -66),
+		Vector3(-66, 7.0, 0), Vector3(66, 7.0, 0),
+		Vector3(-66, 7.0, 66), Vector3(0, 7.0, 66), Vector3(66, 7.0, 66),
+	]
+	for pos in offsets:
+		_create_solid_box("Monolith", pos, monolith_size, monolith_mat)
+
+		var beacon := MeshInstance3D.new()
+		beacon.mesh = beacon_mesh
+		beacon.material_override = beacon_mat
+		beacon.position = Vector3(pos.x, 12.8, pos.z)
+		add_child(beacon)
+
+
+func _build_test_obstacles() -> void:
+	var wall_mat := StandardMaterial3D.new()
+	wall_mat.albedo_color = Color(0.22, 0.31, 0.44)
+	wall_mat.metallic = 0.45
+	wall_mat.roughness = 0.55
+
+	var platform_mat := StandardMaterial3D.new()
+	platform_mat.albedo_color = Color(0.26, 0.44, 0.56)
+	platform_mat.metallic = 0.35
+	platform_mat.roughness = 0.5
+
+	var cover_mat := StandardMaterial3D.new()
+	cover_mat.albedo_color = Color(0.75, 0.42, 0.24)
+	cover_mat.metallic = 0.25
+	cover_mat.roughness = 0.6
+
+	var container := Node3D.new()
+	container.name = "TestObstacles"
+	add_child(container)
+
+	var specs := [
+		# Par de paredes paralelas para testar Wall Jump encadeado
+		{"name": "WallJumpLeft", "pos": Vector3(-16.0, 5.5, 16.0), "size": Vector3(1.4, 11.0, 9.0), "mat": wall_mat},
+		{"name": "WallJumpRight", "pos": Vector3(-10.2, 5.5, 16.0), "size": Vector3(1.4, 11.0, 9.0), "mat": wall_mat},
+		# Degraus e parede alta à direita para testar corrida, pulo e wall jump
+		{"name": "StepBlock1", "pos": Vector3(13.0, 0.75, 16.0), "size": Vector3(3.5, 1.5, 3.5), "mat": platform_mat},
+		{"name": "StepBlock2", "pos": Vector3(16.8, 1.6, 16.0), "size": Vector3(3.5, 3.2, 3.5), "mat": platform_mat},
+		{"name": "StepBlock3", "pos": Vector3(20.6, 2.5, 16.0), "size": Vector3(3.5, 5.0, 3.5), "mat": platform_mat},
+		{"name": "TowerWall", "pos": Vector3(24.5, 5.5, 16.0), "size": Vector3(1.6, 11.0, 7.0), "mat": wall_mat},
+		# Coberturas e pilares táticos pela arena
+		{"name": "CoverNorth", "pos": Vector3(0.0, 1.4, -14.0), "size": Vector3(8.0, 2.8, 1.4), "mat": cover_mat},
+		{"name": "CoverWest", "pos": Vector3(-24.0, 1.4, -4.0), "size": Vector3(1.4, 2.8, 7.5), "mat": cover_mat},
+		{"name": "CoverEast", "pos": Vector3(24.0, 1.4, -6.0), "size": Vector3(1.4, 2.8, 7.5), "mat": cover_mat},
+		{"name": "PillarNW", "pos": Vector3(-22.0, 4.5, -24.0), "size": Vector3(3.2, 9.0, 3.2), "mat": wall_mat},
+		{"name": "PillarNE", "pos": Vector3(22.0, 4.5, -24.0), "size": Vector3(3.2, 9.0, 3.2), "mat": wall_mat},
+		{"name": "PillarSE", "pos": Vector3(18.0, 3.5, 32.0), "size": Vector3(3.0, 7.0, 3.0), "mat": wall_mat},
+	]
+	for spec in specs:
+		_create_solid_box(spec["name"], spec["pos"], spec["size"], spec["mat"], container)
+
+
+func _create_solid_box(box_name: String, pos: Vector3, box_size: Vector3, mat: Material, parent: Node = self) -> StaticBody3D:
+	var body := StaticBody3D.new()
+	body.name = box_name
+	body.position = pos
+
+	var mesh_inst := MeshInstance3D.new()
+	var box_mesh := BoxMesh.new()
+	box_mesh.size = box_size
+	mesh_inst.mesh = box_mesh
+	mesh_inst.material_override = mat
+	body.add_child(mesh_inst)
+
+	var col := CollisionShape3D.new()
+	var box_shape := BoxShape3D.new()
+	box_shape.size = box_size
+	col.shape = box_shape
+	body.add_child(col)
+
+	parent.add_child(body)
+	var pad := 0.45
+	_solid_footprints.append(Rect2(
+		pos.x - box_size.x * 0.5 - pad,
+		pos.z - box_size.z * 0.5 - pad,
+		box_size.x + pad * 2.0,
+		box_size.z + pad * 2.0
+	))
+	return body
+
+
+func _build_grass_patches() -> void:
+	var grass_shader := load("res://arenas/shaders/stylized_grass.gdshader") as Shader
+	var density_noise := FastNoiseLite.new()
+	density_noise.seed = 20261214
+	density_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	density_noise.frequency = 0.032
+	density_noise.fractal_type = FastNoiseLite.FRACTAL_FBM
+	density_noise.fractal_octaves = 3
+
+	var variant_noise := FastNoiseLite.new()
+	variant_noise.seed = 918273
+	variant_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	variant_noise.frequency = 0.068
+	variant_noise.fractal_octaves = 2
+
+	_apply_floor_grass_mask(density_noise)
+
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 20261215
+
+	# 4 buckets: 0 = ShortTurf, 1 = TallReed, 2 = StarFlora, 3 = Wildflower
+	var buckets: Array[Array] = [[], [], [], []]
+	var step := 1.4
+	var limit := 67.5
+	var x := -limit
+	while x <= limit:
+		var z := -limit
+		while z <= limit:
+			var px := clampf(x + rng.randf_range(-0.62, 0.62), -limit, limit)
+			var pz := clampf(z + rng.randf_range(-0.62, 0.62), -limit, limit)
+			if not _is_inside_solid(px, pz):
+				var density := _sample_grass_density(px, pz, density_noise)
+				var spawn_prob := _smoothstep(0.32, 0.66, density)
+				if rng.randf() < spawn_prob:
+					_add_grass_sample(buckets, px, pz, density, variant_noise, rng)
+					if density > 0.68 and rng.randf() < 0.55:
+						var ox := clampf(px + rng.randf_range(-0.45, 0.45), -limit, limit)
+						var oz := clampf(pz + rng.randf_range(-0.45, 0.45), -limit, limit)
+						if not _is_inside_solid(ox, oz):
+							_add_grass_sample(buckets, ox, oz, density, variant_noise, rng)
+			z += step
+		x += step
+
+	var variant_configs := [
+		{
+			"name": "ArenaGrass_ShortTurf",
+			"mesh": _create_grass_mesh(5, 0.54, 0.12, 0.22, false),
+			"root": Color(0.06, 0.22, 0.14),
+			"tip": Color(0.28, 0.74, 0.40),
+			"wind_strength": 0.14,
+		},
+		{
+			"name": "ArenaGrass_TallReed",
+			"mesh": _create_grass_mesh(3, 1.18, 0.085, 0.38, false),
+			"root": Color(0.11, 0.25, 0.12),
+			"tip": Color(0.52, 0.84, 0.34),
+			"wind_strength": 0.34,
+		},
+		{
+			"name": "ArenaGrass_StarFlora",
+			"mesh": _create_grass_mesh(4, 0.78, 0.10, 0.28, false),
+			"root": Color(0.06, 0.24, 0.24),
+			"tip": Color(0.24, 0.88, 0.74),
+			"wind_strength": 0.22,
+		},
+		{
+			"name": "ArenaGrass_Wildflower",
+			"mesh": _create_grass_mesh(3, 0.88, 0.09, 0.26, true),
+			"root": Color(0.08, 0.24, 0.15),
+			"tip": Color(0.34, 0.78, 0.42),
+			"flower": Color(1.0, 0.86, 0.36),
+			"wind_strength": 0.24,
+		},
+	]
+
+	var grass_container := Node3D.new()
+	grass_container.name = "ArenaGrass"
+	add_child(grass_container)
+
+	for i in range(variant_configs.size()):
+		var placements: Array = buckets[i]
+		if placements.is_empty():
+			continue
+		var cfg: Dictionary = variant_configs[i]
+		var mat := _make_grass_material(grass_shader, cfg)
+
+		var multi_mesh := MultiMesh.new()
+		multi_mesh.transform_format = MultiMesh.TRANSFORM_3D
+		multi_mesh.use_colors = true
+		multi_mesh.mesh = cfg["mesh"]
+		multi_mesh.instance_count = placements.size()
+
+		for idx in range(placements.size()):
+			multi_mesh.set_instance_transform(idx, placements[idx]["xform"])
+			multi_mesh.set_instance_color(idx, placements[idx]["tint"])
+
+		var mm_inst := MultiMeshInstance3D.new()
+		mm_inst.name = cfg["name"]
+		mm_inst.multimesh = multi_mesh
+		mm_inst.material_override = mat
+		mm_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		grass_container.add_child(mm_inst)
+
+
+func _add_grass_sample(buckets: Array[Array], px: float, pz: float, density: float, variant_noise: FastNoiseLite, rng: RandomNumberGenerator) -> void:
+	var v_val := (variant_noise.get_noise_2d(px, pz) + 1.0) * 0.5
+	var variant_idx := 0
+	if v_val > 0.66 and rng.randf() < 0.65:
+		variant_idx = 2
+	elif density > 0.58 and rng.randf() < 0.55:
+		variant_idx = 3 if rng.randf() < 0.28 else 1
+	elif rng.randf() < 0.15:
+		variant_idx = 1
+
+	var density_scale := lerpf(0.62, 1.18, _smoothstep(0.32, 0.88, density))
+	var h_scale := rng.randf_range(0.75, 1.18) * density_scale
+	var w_scale := rng.randf_range(0.82, 1.24)
+	var yaw := rng.randf_range(0.0, TAU)
+	var tilt := rng.randf_range(-0.14, 0.14)
+	var xform := Transform3D(Basis.from_euler(Vector3(tilt, yaw, 0.0)).scaled(Vector3(w_scale, h_scale, w_scale)), Vector3(px, -0.02, pz))
+	var tint := Color(rng.randf_range(0.82, 1.14), rng.randf_range(0.86, 1.15), rng.randf_range(0.78, 1.08))
+	buckets[variant_idx].append({"xform": xform, "tint": tint})
+
+
+func _sample_grass_density(world_x: float, world_z: float, density_noise: FastNoiseLite) -> float:
+	var n := clampf((density_noise.get_noise_2d(world_x, world_z) + 1.0) * 0.5, 0.0, 1.0)
+	var center_dist := Vector2(world_x, world_z).length()
+	var center_clear := _smoothstep(10.0, 23.0, center_dist)
+	var obs_dist := _nearest_solid_distance(world_x, world_z)
+	var obstacle_boost := 0.24 * (1.0 - clampf(obs_dist / 7.5, 0.0, 1.0))
+	var outer_boost := 0.14 * _smoothstep(44.0, 66.0, maxf(absf(world_x), absf(world_z)))
+	return clampf((n * 0.88 + obstacle_boost + outer_boost) * center_clear, 0.0, 1.0)
+
+
+func _apply_floor_grass_mask(density_noise: FastNoiseLite) -> void:
+	var floor_mesh := get_node_or_null("Floor/MeshInstance3D") as MeshInstance3D
+	if floor_mesh == null:
+		return
+	var floor_mat := floor_mesh.get_surface_override_material(0) as ShaderMaterial
+	if floor_mat == null:
+		return
+
+	var res := 140
+	var img := Image.create(res, res, false, Image.FORMAT_L8)
+	for py in range(res):
+		var wz := -70.0 + (py + 0.5)
+		for px in range(res):
+			var wx := -70.0 + (px + 0.5)
+			var d := _sample_grass_density(wx, wz, density_noise)
+			img.set_pixel(px, py, Color(d, d, d))
+	var tex := ImageTexture.create_from_image(img)
+	floor_mat.set_shader_parameter("grass_mask_tex", tex)
+
+
+func _make_grass_material(grass_shader: Shader, cfg: Dictionary) -> Material:
+	if grass_shader != null:
+		var sm := ShaderMaterial.new()
+		sm.shader = grass_shader
+		sm.set_shader_parameter("root_color", cfg["root"])
+		sm.set_shader_parameter("tip_color", cfg["tip"])
+		sm.set_shader_parameter("wind_strength", cfg["wind_strength"])
+		if cfg.has("flower"):
+			sm.set_shader_parameter("flower_color", cfg["flower"])
+		return sm
+	var fallback := StandardMaterial3D.new()
+	fallback.albedo_color = cfg["tip"]
+	fallback.cull_mode = BaseMaterial3D.CULL_DISABLED
+	return fallback
+
+
+func _smoothstep(edge0: float, edge1: float, x: float) -> float:
+	var t := clampf((x - edge0) / maxf(0.0001, edge1 - edge0), 0.0, 1.0)
+	return t * t * (3.0 - 2.0 * t)
+
+
+func _nearest_solid_distance(x: float, z: float) -> float:
+	var best := 999.0
+	var pt := Vector2(x, z)
+	for rect in _solid_footprints:
+		var clamped := Vector2(
+			clampf(pt.x, rect.position.x, rect.end.x),
+			clampf(pt.y, rect.position.y, rect.end.y)
+		)
+		best = minf(best, pt.distance_to(clamped))
+	return best
+
+
+func _is_inside_solid(x: float, z: float) -> bool:
+	var pt := Vector2(x, z)
+	for rect in _solid_footprints:
+		if rect.has_point(pt):
+			return true
+	return false
+
+
+func _create_grass_mesh(blade_count: int, height: float, base_width: float, max_lean: float, with_flowers: bool) -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var up_normal := Vector3(0.0, 1.0, 0.0)
+
+	for blade_idx in range(blade_count):
+		var angle := blade_idx * (TAU / float(blade_count)) * 0.5 + blade_idx * 0.35
+		var rot := Basis(Vector3.UP, angle)
+		var lean := max_lean * (0.7 + 0.3 * sin(blade_idx * 2.1))
+		var h := height * (0.86 + 0.24 * cos(blade_idx * 1.7))
+		var w0 := base_width
+		var w1 := base_width * 0.68
+		var w2 := base_width * 0.32
+		var offset := rot * Vector3(0.0, 0.0, 0.04 if blade_count > 3 else 0.0)
+
+		var b0l := offset + rot * Vector3(-w0, 0.0, 0.0)
+		var b0r := offset + rot * Vector3(w0, 0.0, 0.0)
+		var b1l := offset + rot * Vector3(-w1, h * 0.36, lean * 0.2)
+		var b1r := offset + rot * Vector3(w1, h * 0.36, lean * 0.2)
+		var b2l := offset + rot * Vector3(-w2, h * 0.72, lean * 0.58)
+		var b2r := offset + rot * Vector3(w2, h * 0.72, lean * 0.58)
+		var tip := offset + rot * Vector3(0.0, h, lean)
+
+		_add_grass_tri(st, up_normal, b0l, b0r, b1r, Vector2(0.0, 0.0), Vector2(1.0, 0.0), Vector2(1.0, 0.36))
+		_add_grass_tri(st, up_normal, b0l, b1r, b1l, Vector2(0.0, 0.0), Vector2(1.0, 0.36), Vector2(0.0, 0.36))
+		_add_grass_tri(st, up_normal, b1l, b1r, b2r, Vector2(0.0, 0.36), Vector2(1.0, 0.36), Vector2(1.0, 0.72))
+		_add_grass_tri(st, up_normal, b1l, b2r, b2l, Vector2(0.0, 0.36), Vector2(1.0, 0.72), Vector2(0.0, 0.72))
+		_add_grass_tri(st, up_normal, b2l, b2r, tip, Vector2(0.0, 0.72), Vector2(1.0, 0.72), Vector2(0.5, 1.0))
+
+		if with_flowers and blade_idx < 2:
+			var f_size := 0.075
+			var f_top := tip + Vector3(0.0, f_size, 0.0)
+			var f_bot := tip - Vector3(0.0, f_size * 0.7, 0.0)
+			var f_a := tip + rot * Vector3(-f_size, 0.0, 0.0)
+			var f_b := tip + rot * Vector3(f_size, 0.0, 0.0)
+			var f_c := tip + rot * Vector3(0.0, 0.0, -f_size)
+			var f_d := tip + rot * Vector3(0.0, 0.0, f_size)
+			_add_grass_tri(st, up_normal, f_a, f_b, f_top, Vector2(2.0, 1.0), Vector2(2.0, 1.0), Vector2(2.0, 1.0))
+			_add_grass_tri(st, up_normal, f_b, f_a, f_bot, Vector2(2.0, 0.95), Vector2(2.0, 0.95), Vector2(2.0, 0.95))
+			_add_grass_tri(st, up_normal, f_c, f_d, f_top, Vector2(2.0, 1.0), Vector2(2.0, 1.0), Vector2(2.0, 1.0))
+			_add_grass_tri(st, up_normal, f_d, f_c, f_bot, Vector2(2.0, 0.95), Vector2(2.0, 0.95), Vector2(2.0, 0.95))
+
+	return st.commit()
+
+
+func _add_grass_tri(st: SurfaceTool, normal: Vector3, a: Vector3, b: Vector3, c: Vector3, uva: Vector2, uvb: Vector2, uvc: Vector2) -> void:
+	st.set_normal(normal)
+	st.set_uv(uva)
+	st.add_vertex(a)
+	st.set_normal(normal)
+	st.set_uv(uvb)
+	st.add_vertex(b)
+	st.set_normal(normal)
+	st.set_uv(uvc)
+	st.add_vertex(c)

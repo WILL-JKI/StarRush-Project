@@ -1,0 +1,87 @@
+# AGENTS.md — Star Rush
+
+Guia de contexto e convenções para agentes de IA que trabalham neste projeto Godot 4.
+
+## Visão Geral
+- **Projeto**: `StarRush` — protótipo de jogo 3D no estilo **Boss Rush**.
+- **Engine**: Godot `4.8` (`Mobile` renderer, `D3D12` no Windows, física `Jolt Physics`).
+- **Cena principal (`run/main_scene`)**: `res://arenas/debug_hub.tscn`.
+- **Addons/Autoloads** (`project.godot`): `res://addons/godot_ai/plugin.cfg`, `res://addons/godot_omni/plugin.cfg`, `_mcp_game_helper`, e `DevMode` (`res://core/dev_mode.gd`).
+
+---
+
+## Estrutura de Pastas
+
+O projeto usa **organização por entidade/funcionalidade** (evite recriar pastas genéricas `scenes/`, `scripts/` ou `models/` na raiz):
+
+```text
+res://
+├── addons/                     # Plugins do editor (não mover)
+├── arenas/                     # Arenas de combate e protótipos de cenário
+│   ├── arena.tscn              # Arena simples inicial (movimentação básica)
+│   ├── debug_hub.tscn          # Cena principal de debug com obstáculos, alvo e portais
+│   ├── boss_arena.tscn         # Arena ampla (140x140m) com obstáculos e combate contra boss
+│   ├── natural_plains.tscn     # Cenário natural de teste visual (relevos, rochas, grama)
+│   └── shaders/
+│       ├── boss_arena_floor.gdshader
+│       ├── boss_arena_sky.gdshader
+│       ├── natural_terrain.gdshader
+│       └── stylized_grass.gdshader
+├── core/
+│   └── dev_mode.gd             # Autoload global do Modo Dev [F1] (voo, god mode, atributos, teleporte)
+├── bosses/                     # Chefes do Boss Rush (1 subpasta por boss)
+│   └── destroyer_serpent/
+│       ├── destroyer_serpent.tscn
+│       ├── destroyer_serpent.gd
+│       ├── serpent_projectile.gd
+│       └── shaders/
+│           └── boss_core.gdshader
+├── characters/                 # Personagens jogáveis e controlador compartilhado
+│   ├── shared/
+│   │   ├── player_controller.gd
+│   │   └── player_bolt.gd
+│   └── tsuba/
+│       ├── tsuba.tscn
+│       ├── models/             # Modelo ativo (Tsuba_rig.glb) e texturas extraídas
+│       └── source/             # Modelo original sem rig (Tsuba.glb) e backup (.bak)
+└── project.godot
+```
+
+---
+
+## Sistemas e Contratos Importantes
+
+### Jogador (`characters/shared/player_controller.gd`)
+- O nó raiz do jogador entra no grupo `"player"` em `_ready()` e implementa `take_damage(amount, source_pos)` e `reset_health()`.
+- **Controles registrados via `InputMap`**:
+  - Movimento: `WASD` / setas (`move_left`, `move_right`, `move_forward`, `move_back`)
+  - Pulo, Pulo Duplo e Wall Jump: `Espaço` (`jump`) — inclui *wall slide*, janela *wall coyote* e `max_air_jumps = 1`
+  - Dash / Corrida: `Shift` (`dash`) — toque aciona dash com invulnerabilidade; manter pressionado ativa corrida (`sprint_speed`, usando animação `"run"` quando existir no `AnimationPlayer`)
+  - Disparo básico: `Clique Esquerdo` (`primary_attack`) — instancia `PlayerBolt` (`player_bolt.gd`) mirando via raycast da câmera
+  - Câmera: mouse capturado (`ESC` alterna captura) e zoom no scroll
+- **Contorno da personagem**: aplicado dinamicamente em `_apply_stencil_outline()` duplicando os `BaseMaterial3D` da malha com `BaseMaterial3D.STENCIL_MODE_OUTLINE` (mantém o contorno apenas na silhueta externa, sem linhas internas).
+- **Animações de `Tsuba_rig.glb`**: `jump`, `walk`, `run`, `clap`.
+
+### Boss (`bosses/destroyer_serpent/destroyer_serpent.gd`)
+- Construído proceduralmente com formas geométricas (`MeshInstance3D`) e materiais compartilhados + `boss_core.gdshader`.
+- Cada segmento possui uma `Area3D` no grupo `"boss_hurtbox"` com metadados `boss_ref` e `segment_node` para receber dano de projéteis do jogador e aplicar dano de contato no grupo `"player"`.
+- Movimento em 3D baseado em histórico de trajetória (`_path_points`) com espaçamento dinâmico entre segmentos.
+- **Estados**: `UNDERGROUND_APPROACH` (com anel de alerta no chão `TelegraphRing`), `AERIAL_ARC`, `COIL_SWEEP` (disparando `SerpentProjectile`), `SKY_LASER` (sobe no céu, mira seguindo o jogador e dispara raio laser contínuo), `ENCIRCLE_TRAP` (cerca o jogador e dispara rajadas em anel), `MULTI_BREACH_SLAM` (sequência de botes rápidos), `METEOR_BARRAGE` (passagem aérea com barragem de projéteis), `PHASE_TRANSITION` e `DEFEATED`.
+- **Fase 2**: ao atingir `<= 10%` do HP máximo na Fase 1, o boss entra em `PHASE_TRANSITION`, recarrega o HP até 100%, dobra de tamanho (`scale` e espaçamento dos segmentos) e intensifica o visual/ritmo de combate.
+- **Sinais**: `health_changed(current_hp, max_hp)`, `state_changed(state_name)`, `phase_changed(phase)`, `defeated`.
+
+### Obstáculos e Projéteis
+- `PlayerBolt` e `SerpentProjectile` são destruídos ao colidir com `StaticBody3D` (paredes e obstáculos sólidos de `boss_arena.gd` servem como cobertura real além de teste de *wall jump*).
+
+---
+
+## Boas Práticas para Alterações
+
+1. **Ao mover assets (`.glb`, texturas, `.gd`)**: mova sempre junto os arquivos `.import` e `.uid` correspondentes, atualize `source_file=` nos `.import` e rode `godot --headless --import` para atualizar `.godot/imported/`.
+2. **Compatibilidade de Renderer**: o projeto usa `renderer/rendering_method="mobile"`. Evite recursos exclusivos de `Forward+` em shaders e materiais.
+3. **Orientação `look_at` em 3D**: ao orientar segmentos que mergulham verticalmente, use sempre guarda de vetor `up` (ver `_safe_look_at` em `destroyer_serpent.gd`) para evitar erros quando a direção se alinha a `Vector3.UP`.
+4. **Validação rápida via CLI (Windows)**:
+   ```powershell
+   godot --headless --path . --log-file <caminho_log> --quit-after 3
+   ```
+   Verifique se o código de saída é `0` e se não há `ERROR:` ou `SCRIPT ERROR:` no log.

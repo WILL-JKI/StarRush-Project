@@ -1,0 +1,85 @@
+[gd_scene load_steps=6 format=3]
+
+[ext_resource type="Script" path="res://arenas/natural_plains.gd" id="1_plains"]
+[ext_resource type="PackedScene" path="res://characters/tsuba/tsuba.tscn" id="2_player"]
+
+[sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_day"]
+sky_top_color = Color(0.24, 0.54, 0.88, 1)
+sky_horizon_color = Color(0.68, 0.84, 0.96, 1)
+ground_bottom_color = Color(0.18, 0.26, 0.16, 1)
+ground_horizon_color = Color(0.54, 0.7, 0.72, 1)
+sun_angle_max = 28.0
+
+[sub_resource type="Sky" id="Sky_day"]
+sky_material = SubResource("ProceduralSkyMaterial_day")
+
+[sub_resource type="Environment" id="Environment_day"]
+background_mode = 2
+sky = SubResource("Sky_day")
+ambient_light_source = 3
+ambient_light_sky_contribution = 0.85
+ambient_light_energy = 1.2
+tonemap_mode = 3
+glow_enabled = true
+glow_intensity = 0.45
+
+[node name="NaturalPlains" type="Node3D"]
+script = ExtResource("1_plains")
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("Environment_day")
+
+[node name="DirectionalLight3D" type="DirectionalLight3D" parent="."]
+rotation = Vector3(-0.75, -0.6, 0)
+light_color = Color(1, 0.96, 0.88, 1)
+light_energy = 2.1
+shadow_enabled = true
+
+[node name="FillLight3D" type="DirectionalLight3D" parent="."]
+rotation = Vector3(-0.4, 2.4, 0)
+light_color = Color(0.68, 0.84, 1, 1)
+light_energy = 0.65
+
+[node name="Player" parent="." instance=ExtResource("2_player")]
+position = Vector3(0, 1, 6)
+
+[node name="HUD" type="CanvasLayer" parent="."]
+
+[node name="InfoPanel" type="PanelContainer" parent="HUD"]
+offset_left = 18.0
+offset_top = 16.0
+offset_right = 410.0
+offset_bottom = 86.0
+mouse_filter = 2
+
+[node name="VBox" type="VBoxContainer" parent="HUD/InfoPanel"]
+layout_mode = 2
+mouse_filter = 2
+
+[node name="Title" type="Label" parent="HUD/InfoPanel/VBox"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 15
+text = "PLANÍCIE NATURAL  //  TESTE VISUAL"
+
+[node name="Controls" type="Label" parent="HUD/InfoPanel/VBox"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 12
+text = "F1: Modo Dev (Voo ajuda a explorar o terreno) | E: Voltar ao Hub"
+
+[node name="PromptLabel" type="Label" parent="HUD"]
+visible = false
+anchors_preset = 7
+anchor_left = 0.5
+anchor_top = 1.0
+anchor_right = 0.5
+anchor_bottom = 1.0
+offset_left = -260.0
+offset_top = -90.0
+offset_right = 260.0
+offset_bottom = -48.0
+grow_horizontal = 2
+grow_vertical = 0
+theme_override_font_sizes/font_size = 20
+text = "Pressione [E] — Voltar ao Hub de Debug"
+horizontal_alignment = 1
+vertical_alignment = 1

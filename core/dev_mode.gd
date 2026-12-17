@@ -1,0 +1,278 @@
+extends CanvasLayer
+
+var selected_boss_id: String = "destroyer_serpent"
+var boss_hp_multiplier: float = 1.0
+
+var _panel: PanelContainer
+var _info_label: Label
+var _fly_check: CheckBox
+var _god_check: CheckBox
+var _move_spin: SpinBox
+var _sprint_spin: SpinBox
+var _jump_spin: SpinBox
+var _fly_speed_spin: SpinBox
+var _damage_spin: SpinBox
+var _boss_section: VBoxContainer
+var _hint_label: Label
+var _syncing_ui: bool = false
+
+
+func _ready() -> void:
+	layer = 50
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	_build_ui()
+	_panel.visible = false
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_F1:
+		toggle_panel()
+		get_viewport().set_input_as_handled()
+
+
+func toggle_panel() -> void:
+	_panel.visible = not _panel.visible
+	if _panel.visible:
+		_sync_from_scene()
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	else:
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
+func _process(_delta: float) -> void:
+	var player := _get_player()
+	var active_tags: Array[String] = ["[F1] Modo Dev"]
+	if player != null:
+		if player.get("fly_mode") == true:
+			active_tags.append("VOO ATIVO")
+		if player.get("god_mode") == true:
+			active_tags.append("GOD MODE")
+	_hint_label.text = "  |  ".join(active_tags)
+
+	if not _panel.visible:
+		return
+
+	var scene_name := "Nenhuma"
+	if get_tree().current_scene != null:
+		scene_name = get_tree().current_scene.name
+	var pos_text := "N/A"
+	if player != null:
+		var p := player.global_position
+		pos_text = "(%.1f, %.1f, %.1f)" % [p.x, p.y, p.z]
+	_info_label.text = "FPS: %d  |  Cena: %s  |  Pos: %s" % [Engine.get_frames_per_second(), scene_name, pos_text]
+
+
+func _sync_from_scene() -> void:
+	_syncing_ui = true
+	var player := _get_player()
+	var has_player := player != null
+	_fly_check.disabled = not has_player
+	_god_check.disabled = not has_player
+	_move_spin.editable = has_player
+	_sprint_spin.editable = has_player
+	_jump_spin.editable = has_player
+	_fly_speed_spin.editable = has_player
+	_damage_spin.editable = has_player
+
+	if has_player:
+		_fly_check.button_pressed = bool(player.get("fly_mode"))
+		_god_check.button_pressed = bool(player.get("god_mode"))
+		_move_spin.value = float(player.get("move_speed"))
+		_sprint_spin.value = float(player.get("sprint_speed"))
+		_jump_spin.value = float(player.get("jump_velocity"))
+		_fly_speed_spin.value = float(player.get("fly_speed"))
+		_damage_spin.value = float(player.get("attack_damage"))
+
+	_boss_section.visible = _get_boss() != null
+	_syncing_ui = false
+
+
+func _get_player() -> Node3D:
+	return get_tree().get_first_node_in_group("player") as Node3D
+
+
+func _get_boss() -> Node:
+	if get_tree().current_scene == null:
+		return null
+	return get_tree().current_scene.get_node_or_null("DestroyerSerpent")
+
+
+func _go_to_scene(scene_path: String) -> void:
+	_panel.visible = false
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	get_tree().change_scene_to_file(scene_path)
+
+
+func _build_ui() -> void:
+	_hint_label = Label.new()
+	_hint_label.anchor_left = 1.0
+	_hint_label.anchor_right = 1.0
+	_hint_label.offset_left = -360.0
+	_hint_label.offset_top = 14.0
+	_hint_label.offset_right = -18.0
+	_hint_label.offset_bottom = 40.0
+	_hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_hint_label.add_theme_font_size_override("font_size", 13)
+	_hint_label.modulate = Color(0.75, 0.94, 1.0, 0.9)
+	add_child(_hint_label)
+
+	_panel = PanelContainer.new()
+	_panel.anchor_left = 1.0
+	_panel.anchor_right = 1.0
+	_panel.offset_left = -350.0
+	_panel.offset_top = 46.0
+	_panel.offset_right = -16.0
+	_panel.offset_bottom = 590.0
+	add_child(_panel)
+
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(316, 520)
+	_panel.add_child(scroll)
+
+	var vbox := VBoxContainer.new()
+	vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vbox.add_theme_constant_override("separation", 8)
+	scroll.add_child(vbox)
+
+	var title := Label.new()
+	title.text = "MODO DEV  [F1]"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 17)
+	vbox.add_child(title)
+
+	_info_label = Label.new()
+	_info_label.add_theme_font_size_override("font_size", 11)
+	_info_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	vbox.add_child(_info_label)
+
+	vbox.add_child(HSeparator.new())
+
+	_fly_check = CheckBox.new()
+	_fly_check.text = "Modo Voo (Espaço sobe / Ctrl-C desce)"
+	_fly_check.toggled.connect(func(on: bool):
+		if _syncing_ui:
+			return
+		var p := _get_player()
+		if p != null:
+			p.set("fly_mode", on)
+			p.set("velocity", Vector3.ZERO)
+	)
+	vbox.add_child(_fly_check)
+
+	_god_check = CheckBox.new()
+	_god_check.text = "God Mode (Invencível)"
+	_god_check.toggled.connect(func(on: bool):
+		if _syncing_ui:
+			return
+		var p := _get_player()
+		if p != null:
+			p.set("god_mode", on)
+	)
+	vbox.add_child(_god_check)
+
+	_move_spin = _add_stat_row(vbox, "Velocidade", 1.0, 40.0, 0.5, func(v: float):
+		var p := _get_player()
+		if p != null: p.set("move_speed", v)
+	)
+	_sprint_spin = _add_stat_row(vbox, "Corrida (Shift)", 2.0, 50.0, 0.5, func(v: float):
+		var p := _get_player()
+		if p != null: p.set("sprint_speed", v)
+	)
+	_jump_spin = _add_stat_row(vbox, "Pulo", 2.0, 30.0, 0.5, func(v: float):
+		var p := _get_player()
+		if p != null: p.set("jump_velocity", v)
+	)
+	_fly_speed_spin = _add_stat_row(vbox, "Velocidade Voo", 4.0, 80.0, 1.0, func(v: float):
+		var p := _get_player()
+		if p != null: p.set("fly_speed", v)
+	)
+	_damage_spin = _add_stat_row(vbox, "Dano Disparo", 5.0, 500.0, 5.0, func(v: float):
+		var p := _get_player()
+		if p != null: p.set("attack_damage", v)
+	)
+
+	var heal_btn := Button.new()
+	heal_btn.text = "Curar Jogador (100% HP)"
+	heal_btn.pressed.connect(func():
+		var p := _get_player()
+		if p != null and p.has_method("reset_health"):
+			p.reset_health()
+	)
+	vbox.add_child(heal_btn)
+
+	_boss_section = VBoxContainer.new()
+	_boss_section.add_theme_constant_override("separation", 6)
+	vbox.add_child(_boss_section)
+	_boss_section.add_child(HSeparator.new())
+
+	var boss_lbl := Label.new()
+	boss_lbl.text = "Controles do Boss"
+	_boss_section.add_child(boss_lbl)
+
+	var p2_btn := Button.new()
+	p2_btn.text = "Forçar Fase 2 (10% HP)"
+	p2_btn.pressed.connect(func():
+		var b := _get_boss()
+		if b != null and b.has_method("take_damage"):
+			var cur := float(b.get("current_hp"))
+			var target := float(b.get("max_hp")) * 0.10
+			if cur > target:
+				b.take_damage(cur - target)
+	)
+	_boss_section.add_child(p2_btn)
+
+	var reset_boss_btn := Button.new()
+	reset_boss_btn.text = "Resetar Boss"
+	reset_boss_btn.pressed.connect(func():
+		var b := _get_boss()
+		if b != null and b.has_method("reset_boss"):
+			b.reset_boss()
+	)
+	_boss_section.add_child(reset_boss_btn)
+
+	var kill_boss_btn := Button.new()
+	kill_boss_btn.text = "Derrotar Boss"
+	kill_boss_btn.pressed.connect(func():
+		var b := _get_boss()
+		if b != null and b.has_method("take_damage"):
+			b.take_damage(float(b.get("max_hp")) * 2.0)
+	)
+	_boss_section.add_child(kill_boss_btn)
+
+	vbox.add_child(HSeparator.new())
+	var tp_lbl := Label.new()
+	tp_lbl.text = "Teleporte Rápido de Cena"
+	vbox.add_child(tp_lbl)
+
+	for entry in [
+		{"label": "Hub de Debug (Principal)", "path": "res://arenas/debug_hub.tscn"},
+		{"label": "Boss Arena (Destroyer)", "path": "res://arenas/boss_arena.tscn"},
+		{"label": "Cenário Natural (Visual)", "path": "res://arenas/natural_plains.tscn"},
+		{"label": "Arena Inicial", "path": "res://arenas/arena.tscn"},
+	]:
+		var btn := Button.new()
+		btn.text = entry["label"]
+		var target_path: String = entry["path"]
+		btn.pressed.connect(func(): _go_to_scene(target_path))
+		vbox.add_child(btn)
+
+
+func _add_stat_row(parent: VBoxContainer, label_text: String, min_v: float, max_v: float, step_v: float, on_change: Callable) -> SpinBox:
+	var row := HBoxContainer.new()
+	var lbl := Label.new()
+	lbl.text = label_text
+	lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(lbl)
+
+	var spin := SpinBox.new()
+	spin.min_value = min_v
+	spin.max_value = max_v
+	spin.step = step_v
+	spin.custom_minimum_size = Vector2(92, 0)
+	spin.value_changed.connect(func(v: float):
+		if not _syncing_ui:
+			on_change.call(v)
+	)
+	row.add_child(spin)
+	parent.add_child(row)
+	return spin

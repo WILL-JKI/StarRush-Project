@@ -1,0 +1,210 @@
+[gd_scene load_steps=13 format=3]
+
+[ext_resource type="Script" path="res://arenas/debug_hub.gd" id="1_hub"]
+[ext_resource type="Shader" path="res://arenas/shaders/boss_arena_floor.gdshader" id="2_floor"]
+[ext_resource type="Shader" path="res://arenas/shaders/boss_arena_sky.gdshader" id="3_sky"]
+[ext_resource type="PackedScene" path="res://characters/tsuba/tsuba.tscn" id="4_player"]
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_sky"]
+shader = ExtResource("3_sky")
+shader_parameter/zenith_color = Color(0.11, 0.19, 0.34, 1)
+shader_parameter/mid_sky_color = Color(0.2, 0.35, 0.56, 1)
+shader_parameter/horizon_color = Color(0.4, 0.58, 0.82, 1)
+shader_parameter/ground_color = Color(0.08, 0.11, 0.17, 1)
+shader_parameter/star_density = 95.0
+
+[sub_resource type="Sky" id="Sky_hub"]
+sky_material = SubResource("ShaderMaterial_sky")
+
+[sub_resource type="Environment" id="Environment_hub"]
+background_mode = 2
+sky = SubResource("Sky_hub")
+ambient_light_source = 3
+ambient_light_color = Color(0.65, 0.78, 0.96, 1)
+ambient_light_sky_contribution = 0.85
+ambient_light_energy = 1.45
+tonemap_mode = 3
+glow_enabled = true
+glow_intensity = 0.65
+
+[sub_resource type="BoxMesh" id="BoxMesh_floor"]
+size = Vector3(90, 1, 90)
+
+[sub_resource type="BoxShape3D" id="BoxShape_floor"]
+size = Vector3(90, 1, 90)
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_floor"]
+render_priority = 0
+shader = ExtResource("2_floor")
+shader_parameter/base_color = Color(0.11, 0.15, 0.22, 1)
+shader_parameter/grid_color = Color(0.22, 0.36, 0.55, 1)
+shader_parameter/major_grid_color = Color(0.35, 0.68, 0.95, 1)
+shader_parameter/border_color = Color(0.32, 0.78, 0.95, 1)
+shader_parameter/moss_blend_strength = 0.0
+shader_parameter/arena_half_size = 45.0
+
+[sub_resource type="BoxShape3D" id="BoxShape_wall_ns"]
+size = Vector3(92, 14, 2)
+
+[sub_resource type="BoxShape3D" id="BoxShape_wall_ew"]
+size = Vector3(2, 14, 92)
+
+[node name="DebugHub" type="Node3D"]
+script = ExtResource("1_hub")
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("Environment_hub")
+
+[node name="DirectionalLight3D" type="DirectionalLight3D" parent="."]
+rotation = Vector3(-0.78, -0.52, 0)
+light_color = Color(0.96, 0.97, 1, 1)
+light_energy = 2.1
+shadow_enabled = true
+
+[node name="FillLight3D" type="DirectionalLight3D" parent="."]
+rotation = Vector3(-0.48, 2.35, 0)
+light_color = Color(0.6, 0.8, 1, 1)
+light_energy = 0.85
+
+[node name="Floor" type="StaticBody3D" parent="."]
+position = Vector3(0, -0.5, 0)
+
+[node name="MeshInstance3D" type="MeshInstance3D" parent="Floor"]
+mesh = SubResource("BoxMesh_floor")
+surface_material_override/0 = SubResource("ShaderMaterial_floor")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Floor"]
+shape = SubResource("BoxShape_floor")
+
+[node name="BoundaryWalls" type="StaticBody3D" parent="."]
+
+[node name="North" type="CollisionShape3D" parent="BoundaryWalls"]
+position = Vector3(0, 6, -46)
+shape = SubResource("BoxShape_wall_ns")
+
+[node name="South" type="CollisionShape3D" parent="BoundaryWalls"]
+position = Vector3(0, 6, 46)
+shape = SubResource("BoxShape_wall_ns")
+
+[node name="East" type="CollisionShape3D" parent="BoundaryWalls"]
+position = Vector3(46, 6, 0)
+shape = SubResource("BoxShape_wall_ew")
+
+[node name="West" type="CollisionShape3D" parent="BoundaryWalls"]
+position = Vector3(-46, 6, 0)
+shape = SubResource("BoxShape_wall_ew")
+
+[node name="Player" parent="." instance=ExtResource("4_player")]
+position = Vector3(0, 0.05, 8)
+
+[node name="HUD" type="CanvasLayer" parent="."]
+
+[node name="Crosshair" type="ColorRect" parent="HUD"]
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -3.0
+offset_top = -3.0
+offset_right = 3.0
+offset_bottom = 3.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+color = Color(0.55, 0.94, 1, 0.85)
+
+[node name="InfoPanel" type="PanelContainer" parent="HUD"]
+offset_left = 18.0
+offset_top = 16.0
+offset_right = 440.0
+offset_bottom = 90.0
+mouse_filter = 2
+
+[node name="VBox" type="VBoxContainer" parent="HUD/InfoPanel"]
+layout_mode = 2
+mouse_filter = 2
+
+[node name="Title" type="Label" parent="HUD/InfoPanel/VBox"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 15
+text = "HUB DE DEBUG  //  STAR RUSH"
+
+[node name="Controls" type="Label" parent="HUD/InfoPanel/VBox"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 12
+text = "WASD: Mover | Shift: Dash/Correr | Espaço: Pular/2x/WallJump
+E: Usar Porta/Portal | F1: Modo Dev (Voo/Atributos) | ESC: Mouse"
+
+[node name="PromptLabel" type="Label" parent="HUD"]
+visible = false
+anchors_preset = 7
+anchor_left = 0.5
+anchor_top = 1.0
+anchor_right = 0.5
+anchor_bottom = 1.0
+offset_left = -280.0
+offset_top = -90.0
+offset_right = 280.0
+offset_bottom = -48.0
+grow_horizontal = 2
+grow_vertical = 0
+theme_override_font_sizes/font_size = 20
+text = "Pressione [E] para entrar"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="BossConfigPanel" type="PanelContainer" parent="HUD"]
+visible = false
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -190.0
+offset_top = -120.0
+offset_right = 190.0
+offset_bottom = 120.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="VBox" type="VBoxContainer" parent="HUD/BossConfigPanel"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="Header" type="Label" parent="HUD/BossConfigPanel/VBox"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 17
+text = "CONFIGURAR BOSS ARENA"
+horizontal_alignment = 1
+
+[node name="BossLabel" type="Label" parent="HUD/BossConfigPanel/VBox"]
+layout_mode = 2
+text = "Boss Selecionado:"
+
+[node name="BossOption" type="OptionButton" parent="HUD/BossConfigPanel/VBox"]
+layout_mode = 2
+
+[node name="HPLabel" type="Label" parent="HUD/BossConfigPanel/VBox"]
+layout_mode = 2
+text = "Multiplicador de HP:"
+
+[node name="HPMultOption" type="OptionButton" parent="HUD/BossConfigPanel/VBox"]
+layout_mode = 2
+
+[node name="Buttons" type="HBoxContainer" parent="HUD/BossConfigPanel/VBox"]
+layout_mode = 2
+alignment = 1
+
+[node name="EnterBtn" type="Button" parent="HUD/BossConfigPanel/VBox/Buttons"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Entrar na Arena"
+
+[node name="CancelBtn" type="Button" parent="HUD/BossConfigPanel/VBox/Buttons"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Cancelar"
+
+[connection signal="pressed" from="HUD/BossConfigPanel/VBox/Buttons/EnterBtn" to="." method="_on_enter_boss_arena_pressed"]
+[connection signal="pressed" from="HUD/BossConfigPanel/VBox/Buttons/CancelBtn" to="." method="_on_cancel_boss_config_pressed"]
