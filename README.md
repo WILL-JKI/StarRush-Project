@@ -2,7 +2,7 @@
 
 Protótipo 3D de **Boss Rush** feito em **Godot 4.8**. Você controla a **Tsuba** em arenas de teste e enfrenta bosses a partir de um hub de debug. Os bosses atuais são o **Destroyer Serpent**, uma serpente metálica procedural com vários ataques e uma fase 2 colossal, e **Aurelia & Serena — Irmãs da Dança**, duelistas procedurais com duas barras de vida: Aurelia corpo a corpo e Serena maga à distância, em coreografia sincronizada na fase 2.
 
-O loop pretendido é estilo Vampire Survivors/Megabonk: escolher um **terreno** (Floresta 1, 2, 3...), se preparar derrotando monstros e juntando upgrades, e então enfrentar o boss dono do terreno. A seleção de terrenos já existe; a fase de preparação (monstros/XP/upgrades) ainda está em construção, então por enquanto a arena entra direto no boss.
+O loop pretendido é estilo Vampire Survivors/Megabonk: escolher um **terreno** (Floresta 1, 2, 3...), se preparar derrotando monstros e juntando upgrades, e então enfrentar o boss dono do terreno. A seleção de terrenos e a fundação da preparação já existem: ao entrar, o timer do terreno começa, monstros surgem em horda e dropam XP; quando o tempo acaba, o boss do terreno surge. A escolha de upgrades ao subir de nível ainda está em construção.
 
 ## Requisitos
 
@@ -21,7 +21,7 @@ O loop pretendido é estilo Vampire Survivors/Megabonk: escolher um **terreno** 
 Fluxo principal de teste:
 
 ```text
-debug_hub -> selecionar terreno -> boss_arena (tema e boss do terreno) -> R para reiniciar
+debug_hub -> selecionar terreno -> boss_arena (preparação com timer/monstros/XP) -> boss surge -> R reinicia a run
 ```
 
 ## Terrenos
@@ -35,6 +35,10 @@ Cada terreno tem duração de preparação, boss próprio e tema visual, e os te
 | Floresta 3 | 10 min | Em breve (boss futuro) | Concluir a Floresta 2 |
 
 Selecionar um terreno sincroniza o boss e o multiplicador de HP de dificuldade; o ajuste manual de HP do hub multiplica por cima. A troca manual de boss continua disponível como override de debug. Os desbloqueios ainda ficam só em memória (save e loja fora da run vêm depois); para testar a Floresta 2, use **F1** e os botões de desbloquear terrenos.
+
+## Preparação (run)
+
+Ao entrar na arena, começa a preparação: HUD com terreno, tempo restante, nível, barra de XP e abates. Monstros procedurais de três tipos — perseguidor, rápido e tanque — surgem em anel ao redor da Tsuba com densidade e força crescendo ao longo do timer (cap de 90–120 vivos conforme o terreno). Derrotar monstros dropa gemas de XP com magnetismo; subir de nível por enquanto acumula upgrades pendentes (a tela de escolha vem depois). Quando o timer zera, os monstros somem e o boss do terreno surge com banner. **R** reinicia a run inteira; se a Tsuba cair, dá para reiniciar com **R** ou voltar ao hub com **E**.
 
 ## Controles
 
@@ -62,6 +66,7 @@ O autoload `DevMode` (`core/dev_mode.gd`) abre um painel de debug com:
 - cura do jogador;
 - controles do boss atual (forçar fase 2, resetar e derrotar), encontrados pelo grupo `"boss"`;
 - terreno atual/desbloqueados e botões para desbloquear o próximo ou todos os terrenos (teste);
+- controles da run: timer −60s/10s, spawnar o boss agora, limpar/spawnar monstros e dar XP;
 - teleporte rápido entre hub, Boss Arena, planície natural e arena inicial.
 
 ## Estrutura do projeto
@@ -86,7 +91,10 @@ res://
 │   ├── shared/                 # Movimento/fachada do jogador e componentes de HP, câmera, arma e visual
 │   └── tsuba/                  # Cena e modelos da Tsuba
 ├── core/
-│   └── dev_mode.gd             # Autoload do Modo Dev (F1)
+│   ├── dev_mode.gd             # Autoload do Modo Dev (F1)
+│   └── run_manager.gd          # Timer, spawner, XP/nível e abates da run
+├── enemies/                    # Monstros procedurais da preparação
+├── pickups/                    # Gemas de XP com magnetismo
 ├── AGENTS.md                   # Convenções e contratos para agentes de IA
 └── project.godot
 ```

@@ -2,6 +2,7 @@ extends Node3D
 
 const BossCatalog := preload("res://bosses/boss_catalog.gd")
 const TerrainCatalog := preload("res://arenas/terrain_catalog.gd")
+const RunManagerScript := preload("res://core/run_manager.gd")
 
 @onready var player: CharacterBody3D = $Player
 @onready var boss_title: Label = $HUD/BossBarPanel/VBox/BossTitle
@@ -20,6 +21,15 @@ var _banner_timer: float = 0.0
 var _solid_footprints: Array[Rect2] = []
 var _boss_bars_container: VBoxContainer
 var _boss_bar_rows: Array[Dictionary] = []
+var run_manager: RunManager
+var _run_panel: PanelContainer
+var _run_title_label: Label
+var _run_timer_label: Label
+var _run_stats_label: Label
+var _xp_bar: ProgressBar
+var _level_label: Label
+var _end_panel: PanelContainer
+var _run_ended: bool = false
 
 
 func _ready() -> void:
@@ -31,18 +41,18 @@ func _ready() -> void:
 	_build_test_obstacles()
 	_build_grass_patches()
 	_player_spawn = player.global_position
-
-	_spawn_selected_boss()
-	_connect_boss_signals()
+	_build_run_hud()
+	_build_end_panel()
+	_start_run()
 
 	if player.has_signal("hp_changed"):
 		player.hp_changed.connect(_on_player_hp_changed)
 	if player.has_signal("player_defeated"):
 		player.player_defeated.connect(_on_player_defeated)
 
-	_sync_boss_hud()
 	_on_player_hp_changed(player.current_hp, player.max_hp)
 	result_label.visible = false
+	_update_run_hud()
 
 
 func get_terrain_config() -> Dictionary:
@@ -68,7 +78,7 @@ func _build_terrain_label() -> void:
 	var accent: Color = _terrain_config.get("theme", {}).get("accent", Color.WHITE)
 	_terrain_label.add_theme_color_override("font_color", accent.lightened(0.3))
 	_terrain_label.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.8))
-	_terrain_label.text = "%s — preparação de %s (run em breve) • %s" % [
+	_terrain_label.text = "%s — preparação de %s • %s" % [
 		str(_terrain_config.get("display_name", "")),
 		TerrainCatalog.format_duration(int(_terrain_config.get("duration_seconds", 0))),
 		str(_terrain_config.get("difficulty_label", "")),
@@ -116,6 +126,176 @@ func _apply_terrain_theme() -> void:
 	var sun := get_node_or_null("DirectionalLight3D") as DirectionalLight3D
 	if sun != null:
 		sun.light_color = theme.get("light", sun.light_color)
+
+
+func _start_run() -> void:
+	if run_manager == null:
+		run_manager = RunManagerScript.new() as RunManager
+		run_manager.name = "RunManager"
+		add_child(run_manager)
+		run_manager.stats_changed.connect(_update_run_hud)
+		run_manager.boss_time_reached.connect(_on_boss_time_reached)
+		run_manager.level_up.connect(_on_run_level_up)
+	if boss != null and is_instance_valid(boss):
+		boss.queue_free()
+	boss = null
+	_boss_config = {}
+	_run_ended = false
+	_end_panel.visible = false
+	player.set_physics_process(true)
+	run_manager.setup(_terrain_config, player, _solid_footprints)
+	run_manager.start_run()
+	$HUD/BossBarPanel.visible = false
+	_run_panel.visible = true
+	_show_banner(
+		"%s\nPrepare-se: o boss surge em %s" % [
+			str(_terrain_config.get("display_name", "")),
+			_format_time(run_manager.time_remaining),
+		],
+		Color(0.55, 0.95, 0.65),
+		2.6
+	)
+	_update_run_hud()
+
+
+func _on_boss_time_reached() -> void:
+	_spawn_selected_boss()
+	_connect_boss_signals()
+	$HUD/BossBarPanel.visible = boss != null
+	_sync_boss_hud()
+	var boss_name := str(_boss_config.get("display_name", _terrain_config.get("boss_label", "BOSS")))
+	_show_banner("O BOSS SURGIU!\n%s" % boss_name, Color(1.0, 0.45, 0.35), 2.8)
+	_update_run_hud()
+
+
+func _on_run_level_up(new_level: int, pending: int) -> void:
+	_show_banner("NÍVEL %d!\nUpgrades pendentes: %d (escolha em breve)" % [new_level, pending], Color(0.55, 0.95, 1.0), 1.8)
+	_update_run_hud()
+
+
+func _show_banner(text: String, color: Color, seconds: float) -> void:
+	result_label.text = text
+	result_label.modulate = color
+	result_label.visible = true
+	_banner_timer = seconds
+
+
+func _format_time(seconds: float) -> String:
+	var total := int(ceil(maxf(0.0, seconds)))
+	return "%d:%02d" % [total / 60, total % 60]
+
+
+func _build_run_hud() -> void:
+	_run_panel = PanelContainer.new()
+	_run_panel.name = "RunPanel"
+	_run_panel.anchor_left = 0.5
+	_run_panel.anchor_right = 0.5
+	_run_panel.offset_left = -170.0
+	_run_panel.offset_top = 18.0
+	_run_panel.offset_right = 310.0
+	_run_panel.offset_bottom = 118.0
+	_run_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_run_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	$HUD.add_child(_run_panel)
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 2)
+	_run_panel.add_child(vbox)
+	_run_title_label = Label.new()
+	_run_title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_run_title_label.add_theme_font_size_override("font_size", 16)
+	vbox.add_child(_run_title_label)
+	_run_timer_label = Label.new()
+	_run_timer_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_run_timer_label.add_theme_font_size_override("font_size", 30)
+	vbox.add_child(_run_timer_label)
+	_run_stats_label = Label.new()
+	_run_stats_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_run_stats_label.add_theme_font_size_override("font_size", 13)
+	vbox.add_child(_run_stats_label)
+	# Nível/XP no painel do jogador.
+	var player_vbox := $HUD/PlayerPanel/VBox as VBoxContainer
+	_level_label = Label.new()
+	_level_label.add_theme_font_size_override("font_size", 13)
+	player_vbox.add_child(_level_label)
+	player_vbox.move_child(_level_label, 2)
+	_xp_bar = ProgressBar.new()
+	_xp_bar.custom_minimum_size = Vector2(0, 12)
+	_xp_bar.show_percentage = false
+	var xp_fill := StyleBoxFlat.new()
+	xp_fill.bg_color = Color(0.35, 0.95, 0.45)
+	xp_fill.corner_radius_top_left = 4
+	xp_fill.corner_radius_top_right = 4
+	xp_fill.corner_radius_bottom_right = 4
+	xp_fill.corner_radius_bottom_left = 4
+	_xp_bar.add_theme_stylebox_override("fill", xp_fill)
+	var xp_bg := StyleBoxFlat.new()
+	xp_bg.bg_color = Color(0.08, 0.09, 0.13, 0.85)
+	xp_bg.corner_radius_top_left = 4
+	xp_bg.corner_radius_top_right = 4
+	xp_bg.corner_radius_bottom_right = 4
+	xp_bg.corner_radius_bottom_left = 4
+	_xp_bar.add_theme_stylebox_override("background", xp_bg)
+	player_vbox.add_child(_xp_bar)
+	player_vbox.move_child(_xp_bar, 3)
+
+
+func _build_end_panel() -> void:
+	_end_panel = PanelContainer.new()
+	_end_panel.name = "RunEndPanel"
+	_end_panel.anchor_left = 0.5
+	_end_panel.anchor_top = 0.5
+	_end_panel.anchor_right = 0.5
+	_end_panel.anchor_bottom = 0.5
+	_end_panel.offset_left = -190.0
+	_end_panel.offset_top = 30.0
+	_end_panel.offset_right = 190.0
+	_end_panel.offset_bottom = 150.0
+	_end_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_end_panel.grow_vertical = Control.GROW_DIRECTION_BOTH
+	$HUD.add_child(_end_panel)
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 10)
+	_end_panel.add_child(vbox)
+	var restart_btn := Button.new()
+	restart_btn.text = "Reiniciar run [R]"
+	restart_btn.pressed.connect(_restart_encounter)
+	vbox.add_child(restart_btn)
+	var hub_btn := Button.new()
+	hub_btn.text = "Voltar ao hub [E]"
+	hub_btn.pressed.connect(_return_to_hub)
+	vbox.add_child(hub_btn)
+	_end_panel.visible = false
+
+
+func _return_to_hub() -> void:
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	get_tree().change_scene_to_file("res://arenas/debug_hub.tscn")
+
+
+func _update_run_hud() -> void:
+	if run_manager == null or _run_panel == null:
+		return
+	var terrain_name := str(_terrain_config.get("display_name", "Terreno"))
+	var boss_label := str(_terrain_config.get("boss_label", "Boss"))
+	if run_manager.phase == RunManager.Phase.PREPARATION:
+		_run_panel.visible = true
+		_run_title_label.text = "%s — preparação para %s" % [terrain_name, boss_label]
+		_run_timer_label.text = _format_time(run_manager.time_remaining)
+		_run_timer_label.modulate = Color(1.0, 0.45, 0.35) if run_manager.time_remaining <= 30.0 else Color.WHITE
+	else:
+		_run_title_label.text = "%s — %s" % [terrain_name, boss_label]
+		_run_timer_label.text = "BOSS" if run_manager.phase == RunManager.Phase.BOSS else _format_time(0.0)
+	_run_stats_label.text = "Nível %d • Abates %d • Monstros %d" % [
+		run_manager.level, run_manager.kills, run_manager.alive_enemy_count()
+	]
+	_level_label.text = "Nível %d  •  XP %d/%d%s" % [
+		run_manager.level,
+		run_manager.xp,
+		run_manager.xp_to_next,
+		"  •  +%d upgrade(s)" % run_manager.pending_level_ups if run_manager.pending_level_ups > 0 else "",
+	]
+	_xp_bar.max_value = maxi(1, run_manager.xp_to_next)
+	_xp_bar.value = run_manager.xp
 
 
 func _spawn_selected_boss() -> void:
@@ -173,6 +353,8 @@ func _sync_boss_hud() -> void:
 
 
 func _process(delta: float) -> void:
+	if run_manager != null and run_manager.phase == RunManager.Phase.PREPARATION:
+		_update_run_hud()
 	if _banner_timer > 0.0:
 		_banner_timer -= delta
 		if _banner_timer <= 0.0:
@@ -182,6 +364,8 @@ func _process(delta: float) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("restart_encounter"):
 		_restart_encounter()
+	elif _run_ended and event.is_action_pressed("interact"):
+		_return_to_hub()
 
 
 func _restart_encounter() -> void:
@@ -198,11 +382,8 @@ func _restart_encounter() -> void:
 		player.call("clear_root")
 	if player.has_method("reset_health"):
 		player.reset_health()
-	if boss != null and boss.has_method("reset_boss"):
-		boss.reset_boss()
-	_sync_boss_hud()
-	_banner_timer = 0.0
-	result_label.visible = false
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	_start_run()
 
 
 func _on_boss_phase_changed(phase: int) -> void:
@@ -313,6 +494,11 @@ func _on_boss_state_changed(state_name: String) -> void:
 
 
 func _on_boss_defeated() -> void:
+	if run_manager != null:
+		run_manager.mark_boss_defeated()
+	_run_ended = true
+	_end_panel.visible = true
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	_banner_timer = 0.0
 	result_label.text = str(_boss_config.get(
 		"defeated_banner",
@@ -328,8 +514,14 @@ func _on_player_hp_changed(current_hp: float, max_hp: float) -> void:
 
 
 func _on_player_defeated() -> void:
+	if run_manager != null:
+		run_manager.mark_player_defeated()
+	_run_ended = true
+	_end_panel.visible = true
+	player.set_physics_process(false)
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	_banner_timer = 0.0
-	result_label.text = "TSUBA FOI ABATIDA!\nPressione [R] para reiniciar o combate"
+	result_label.text = "TSUBA FOI ABATIDA!\n[R] reiniciar a run • [E] voltar ao hub"
 	result_label.modulate = Color(1.0, 0.35, 0.3)
 	result_label.visible = true
 

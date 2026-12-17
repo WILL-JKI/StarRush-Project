@@ -30,11 +30,20 @@ func _physics_process(delta: float) -> void:
 
 
 func _on_area_entered(area: Area3D) -> void:
+	# Contrato genérico de dano: bosses usam boss_hurtbox/boss_ref e os
+	# monstros da run usam damageable/damageable_ref; ambos recebem
+	# take_damage(damage, hit_pos, segment_node).
 	if area.is_in_group("boss_hurtbox"):
 		var boss: Node = area.get_meta("boss_ref", null)
 		var seg: Node3D = area.get_meta("segment_node", null)
 		if boss != null and boss.has_method("take_damage"):
 			boss.take_damage(damage, global_position, seg)
+			queue_free()
+	elif area.is_in_group("damageable"):
+		var target: Node = area.get_meta("damageable_ref", null)
+		var seg: Node3D = area.get_meta("segment_node", null)
+		if target != null and target.has_method("take_damage"):
+			target.take_damage(damage, global_position, seg)
 			queue_free()
 
 

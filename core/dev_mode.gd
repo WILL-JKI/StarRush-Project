@@ -25,6 +25,8 @@ var _jump_spin: SpinBox
 var _fly_speed_spin: SpinBox
 var _damage_spin: SpinBox
 var _boss_section: VBoxContainer
+var _run_section: VBoxContainer
+var _run_label: Label
 var _terrain_label: Label
 var _hint_label: Label
 var _syncing_ui: bool = false
@@ -130,6 +132,7 @@ func _process(_delta: float) -> void:
 		var p := player.global_position
 		pos_text = "(%.1f, %.1f, %.1f)" % [p.x, p.y, p.z]
 	_info_label.text = "FPS: %d  |  Cena: %s  |  Pos: %s" % [Engine.get_frames_per_second(), scene_name, pos_text]
+	_refresh_run_label()
 
 
 func _sync_from_scene() -> void:
@@ -154,6 +157,8 @@ func _sync_from_scene() -> void:
 		_damage_spin.value = float(player.get("attack_damage"))
 
 	_boss_section.visible = _get_boss() != null
+	_run_section.visible = _get_run_manager() != null
+	_refresh_run_label()
 	_refresh_terrain_label()
 	_syncing_ui = false
 
@@ -175,6 +180,34 @@ func _refresh_terrain_label() -> void:
 
 func _get_player() -> Node3D:
 	return get_tree().get_first_node_in_group("player") as Node3D
+
+
+func _get_run_manager() -> Node:
+	var manager := get_tree().get_first_node_in_group("run_manager")
+	if manager == null:
+		return null
+	var current_scene := get_tree().current_scene
+	if current_scene != null and not current_scene.is_ancestor_of(manager):
+		return null
+	return manager
+
+
+func _refresh_run_label() -> void:
+	if _run_label == null:
+		return
+	var manager := _get_run_manager()
+	if manager == null:
+		_run_label.text = "Sem run ativa nesta cena."
+		return
+	_run_label.text = "Fase: %s | Restante: %.0fs | Nível %d | XP %d/%d | Abates %d | Monstros %d" % [
+		str(manager.call("phase_name")),
+		float(manager.get("time_remaining")),
+		int(manager.get("level")),
+		int(manager.get("xp")),
+		int(manager.get("xp_to_next")),
+		int(manager.get("kills")),
+		int(manager.call("alive_enemy_count")),
+	]
 
 
 func _get_boss() -> Node:
@@ -316,6 +349,50 @@ func _build_ui() -> void:
 	)
 	vbox.add_child(unlock_all_btn)
 	_refresh_terrain_label()
+
+	_run_section = VBoxContainer.new()
+	_run_section.add_theme_constant_override("separation", 6)
+	vbox.add_child(_run_section)
+	_run_section.add_child(HSeparator.new())
+	var run_lbl := Label.new()
+	run_lbl.text = "Run / Preparação"
+	_run_section.add_child(run_lbl)
+	_run_label = Label.new()
+	_run_label.add_theme_font_size_override("font_size", 11)
+	_run_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_run_section.add_child(_run_label)
+	for entry in [
+		{"label": "Timer -60s", "action": "minus60"},
+		{"label": "Timer para 10s", "action": "ten"},
+		{"label": "Spawnar Boss Agora", "action": "boss"},
+		{"label": "Limpar Monstros", "action": "clear"},
+		{"label": "Spawnar 10 Monstros", "action": "spawn10"},
+		{"label": "Dar +25 XP", "action": "xp"},
+	]:
+		var run_btn := Button.new()
+		run_btn.text = entry["label"]
+		var action: String = entry["action"]
+		run_btn.pressed.connect(func():
+			var manager := _get_run_manager()
+			if manager == null:
+				return
+			match action:
+				"minus60":
+					manager.call("dev_set_time_remaining", float(manager.get("time_remaining")) - 60.0)
+				"ten":
+					manager.call("dev_set_time_remaining", 10.0)
+				"boss":
+					manager.call("summon_boss_now")
+				"clear":
+					manager.call("dev_clear_enemies")
+				"spawn10":
+					manager.call("dev_spawn_enemies", 10)
+				"xp":
+					manager.call("add_xp", 25)
+			_refresh_run_label()
+		)
+		_run_section.add_child(run_btn)
+
 
 	_boss_section = VBoxContainer.new()
 	_boss_section.add_theme_constant_override("separation", 6)
