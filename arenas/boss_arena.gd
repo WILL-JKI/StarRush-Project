@@ -3,6 +3,8 @@ extends Node3D
 const BossCatalog := preload("res://bosses/boss_catalog.gd")
 const TerrainCatalog := preload("res://arenas/terrain_catalog.gd")
 const RunManagerScript := preload("res://core/run_manager.gd")
+const RunBuildScript := preload("res://core/run_build.gd")
+const LevelUpUIScript := preload("res://core/level_up_ui.gd")
 
 @onready var player: CharacterBody3D = $Player
 @onready var boss_title: Label = $HUD/BossBarPanel/VBox/BossTitle
@@ -30,6 +32,11 @@ var _xp_bar: ProgressBar
 var _level_label: Label
 var _end_panel: PanelContainer
 var _run_ended: bool = false
+var run_build: RunBuild
+var level_up_ui: LevelUpUI
+var _build_label: Label
+var _mouse_mode_before_level_up: int = Input.MOUSE_MODE_CAPTURED
+var _level_up_open: bool = false
 
 
 func _ready() -> void:
@@ -43,6 +50,7 @@ func _ready() -> void:
 	_player_spawn = player.global_position
 	_build_run_hud()
 	_build_end_panel()
+	_layout_top_hud()
 	_start_run()
 
 	if player.has_signal("hp_changed"):
@@ -129,6 +137,11 @@ func _apply_terrain_theme() -> void:
 
 
 func _start_run() -> void:
+	_ensure_build_and_ui()
+	get_tree().paused = false
+	_level_up_open = false
+	if level_up_ui != null:
+		level_up_ui.close()
 	if run_manager == null:
 		run_manager = RunManagerScript.new() as RunManager
 		run_manager.name = "RunManager"
@@ -144,7 +157,10 @@ func _start_run() -> void:
 	_end_panel.visible = false
 	player.set_physics_process(true)
 	run_manager.setup(_terrain_config, player, _solid_footprints)
+	run_build.setup(player, run_manager)
+	run_build.reset_build()
 	run_manager.start_run()
+	run_build.setup(player, run_manager)
 	$HUD/BossBarPanel.visible = false
 	_run_panel.visible = true
 	_show_banner(
@@ -168,9 +184,68 @@ func _on_boss_time_reached() -> void:
 	_update_run_hud()
 
 
-func _on_run_level_up(new_level: int, pending: int) -> void:
-	_show_banner("NÍVEL %d!\nUpgrades pendentes: %d (escolha em breve)" % [new_level, pending], Color(0.55, 0.95, 1.0), 1.8)
+func _on_run_level_up(_new_level: int, _pending: int) -> void:
 	_update_run_hud()
+	_try_open_level_up()
+
+
+func _ensure_build_and_ui() -> void:
+	if run_build == null:
+		run_build = RunBuildScript.new() as RunBuild
+		run_build.name = "RunBuild"
+		add_child(run_build)
+		run_build.build_changed.connect(_update_run_hud)
+	if level_up_ui == null:
+		level_up_ui = LevelUpUIScript.new() as LevelUpUI
+		level_up_ui.name = "LevelUpUI"
+		add_child(level_up_ui)
+		level_up_ui.choice_selected.connect(_on_level_up_choice)
+		level_up_ui.restart_requested.connect(_restart_encounter)
+
+
+func _try_open_level_up() -> void:
+	if _level_up_open or _run_ended or run_manager == null or run_build == null:
+		return
+	if run_manager.pending_level_ups <= 0:
+		return
+	if run_manager.phase == RunManager.Phase.DEFEATED or run_manager.phase == RunManager.Phase.VICTORY:
+		return
+	if float(player.get("current_hp")) <= 0.0:
+		return
+	_mouse_mode_before_level_up = Input.mouse_mode
+	if not run_manager.consume_pending_level_up():
+		return
+	_level_up_open = true
+	get_tree().paused = true
+	level_up_ui.open_offers(
+		run_build.draw_offers(3),
+		run_build.stacks,
+		run_manager.level,
+		run_manager.pending_level_ups
+	)
+	_update_run_hud()
+
+
+func _on_level_up_choice(upgrade_id: String) -> void:
+	run_build.apply_upgrade(upgrade_id)
+	_level_up_open = false
+	if _run_ended:
+		get_tree().paused = false
+		level_up_ui.close()
+		return
+	if run_manager.pending_level_ups > 0:
+		_try_open_level_up()
+		return
+	get_tree().paused = false
+	Input.mouse_mode = _mouse_mode_before_level_up
+	_update_run_hud()
+
+
+func _close_level_up_for_end() -> void:
+	_level_up_open = false
+	get_tree().paused = false
+	if level_up_ui != null:
+		level_up_ui.close()
 
 
 func _show_banner(text: String, color: Color, seconds: float) -> void:
@@ -190,9 +265,9 @@ func _build_run_hud() -> void:
 	_run_panel.name = "RunPanel"
 	_run_panel.anchor_left = 0.5
 	_run_panel.anchor_right = 0.5
-	_run_panel.offset_left = -170.0
+	_run_panel.offset_left = -190.0
 	_run_panel.offset_top = 18.0
-	_run_panel.offset_right = 310.0
+	_run_panel.offset_right = 190.0
 	_run_panel.offset_bottom = 118.0
 	_run_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_run_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -237,6 +312,32 @@ func _build_run_hud() -> void:
 	_xp_bar.add_theme_stylebox_override("background", xp_bg)
 	player_vbox.add_child(_xp_bar)
 	player_vbox.move_child(_xp_bar, 3)
+	_build_label = Label.new()
+	_build_label.add_theme_font_size_override("font_size", 11)
+	_build_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	player_vbox.add_child(_build_label)
+	player_vbox.move_child(_build_label, 4)
+	$HUD/PlayerPanel.offset_right = 330.0
+	$HUD/PlayerPanel.offset_bottom = 168.0
+
+
+func _layout_top_hud() -> void:
+	var boss_panel := $HUD/BossBarPanel as PanelContainer
+	boss_panel.offset_left = -260.0
+	boss_panel.offset_right = 260.0
+	if _run_panel == null:
+		return
+	var boss_phase := run_manager != null and run_manager.phase == RunManager.Phase.BOSS
+	if boss_phase:
+		boss_panel.offset_top = 18.0
+		boss_panel.offset_bottom = 112.0
+		_run_panel.offset_top = 120.0
+		_run_panel.offset_bottom = 206.0
+	else:
+		_run_panel.offset_top = 18.0
+		_run_panel.offset_bottom = 118.0
+		boss_panel.offset_top = 126.0
+		boss_panel.offset_bottom = 220.0
 
 
 func _build_end_panel() -> void:
@@ -296,6 +397,9 @@ func _update_run_hud() -> void:
 	]
 	_xp_bar.max_value = maxi(1, run_manager.xp_to_next)
 	_xp_bar.value = run_manager.xp
+	if _build_label != null and run_build != null:
+		_build_label.text = run_build.summary_text()
+	_layout_top_hud()
 
 
 func _spawn_selected_boss() -> void:
@@ -369,6 +473,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _restart_encounter() -> void:
+	_close_level_up_for_end()
 	for projectile in get_tree().get_nodes_in_group("boss_projectile"):
 		if is_instance_valid(projectile):
 			projectile.queue_free()
@@ -494,6 +599,7 @@ func _on_boss_state_changed(state_name: String) -> void:
 
 
 func _on_boss_defeated() -> void:
+	_close_level_up_for_end()
 	if run_manager != null:
 		run_manager.mark_boss_defeated()
 	_run_ended = true
@@ -514,6 +620,7 @@ func _on_player_hp_changed(current_hp: float, max_hp: float) -> void:
 
 
 func _on_player_defeated() -> void:
+	_close_level_up_for_end()
 	if run_manager != null:
 		run_manager.mark_player_defeated()
 	_run_ended = true

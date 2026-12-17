@@ -43,6 +43,10 @@ func configure(gem_value: int, spawn_pos: Vector3, player: Node3D, magnet_radius
 	_refresh_visual()
 
 
+func set_magnet_radius(radius: float) -> void:
+	_magnet_radius = maxf(0.0, radius)
+
+
 func add_value(extra: int) -> void:
 	value += maxi(0, extra)
 	_refresh_visual()

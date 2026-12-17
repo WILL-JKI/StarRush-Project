@@ -182,6 +182,16 @@ func _get_player() -> Node3D:
 	return get_tree().get_first_node_in_group("player") as Node3D
 
 
+func _get_run_build() -> Node:
+	var build := get_tree().get_first_node_in_group("run_build")
+	if build == null:
+		return null
+	var current_scene := get_tree().current_scene
+	if current_scene != null and not current_scene.is_ancestor_of(build):
+		return null
+	return build
+
+
 func _get_run_manager() -> Node:
 	var manager := get_tree().get_first_node_in_group("run_manager")
 	if manager == null:
@@ -199,7 +209,11 @@ func _refresh_run_label() -> void:
 	if manager == null:
 		_run_label.text = "Sem run ativa nesta cena."
 		return
-	_run_label.text = "Fase: %s | Restante: %.0fs | Nível %d | XP %d/%d | Abates %d | Monstros %d" % [
+	var build := _get_run_build()
+	var build_text := ""
+	if build != null and build.has_method("summary_text"):
+		build_text = "\n" + str(build.call("summary_text"))
+	_run_label.text = ("Fase: %s | Restante: %.0fs | Nível %d | XP %d/%d | Abates %d | Monstros %d" % [
 		str(manager.call("phase_name")),
 		float(manager.get("time_remaining")),
 		int(manager.get("level")),
@@ -207,7 +221,7 @@ func _refresh_run_label() -> void:
 		int(manager.get("xp_to_next")),
 		int(manager.get("kills")),
 		int(manager.call("alive_enemy_count")),
-	]
+	]) + build_text
 
 
 func _get_boss() -> Node:
@@ -368,6 +382,11 @@ func _build_ui() -> void:
 		{"label": "Limpar Monstros", "action": "clear"},
 		{"label": "Spawnar 10 Monstros", "action": "spawn10"},
 		{"label": "Dar +25 XP", "action": "xp"},
+		{"label": "Forçar Level Up", "action": "levelup"},
+		{"label": "Abrir Escolha de Upgrade", "action": "choose"},
+		{"label": "Aplicar Upgrade Aleatório", "action": "random_upgrade"},
+		{"label": "Aplicar Todos os Upgrades (1 stack)", "action": "all_upgrades"},
+		{"label": "Resetar Build", "action": "reset_build"},
 	]:
 		var run_btn := Button.new()
 		run_btn.text = entry["label"]
@@ -389,6 +408,25 @@ func _build_ui() -> void:
 					manager.call("dev_spawn_enemies", 10)
 				"xp":
 					manager.call("add_xp", 25)
+				"levelup":
+					manager.call("dev_grant_level_up")
+				"choose":
+					if int(manager.get("pending_level_ups")) <= 0:
+						manager.call("dev_grant_level_up")
+					if get_tree().current_scene != null and get_tree().current_scene.has_method("_try_open_level_up"):
+						get_tree().current_scene.call("_try_open_level_up")
+				"random_upgrade":
+					var build := _get_run_build()
+					if build != null:
+						build.call("dev_apply_random_upgrade")
+				"all_upgrades":
+					var build_all := _get_run_build()
+					if build_all != null:
+						build_all.call("dev_apply_all_upgrades")
+				"reset_build":
+					var build_reset := _get_run_build()
+					if build_reset != null:
+						build_reset.call("reset_build")
 			_refresh_run_label()
 		)
 		_run_section.add_child(run_btn)

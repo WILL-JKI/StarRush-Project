@@ -2,6 +2,7 @@ extends Node
 
 @export var attack_cooldown: float = 0.2
 @export var attack_damage: float = 35.0
+@export var projectile_speed: float = 48.0
 
 var _attack_timer: float = 0.0
 
@@ -34,7 +35,7 @@ func try_fire(body: CharacterBody3D, camera: Camera3D, visual_root: Node3D) -> b
 	var spawn_pos := body.global_position + Vector3(0.0, 1.25, 0.0)
 	var bolt := PlayerBolt.new()
 	body.get_parent().add_child(bolt)
-	bolt.setup(spawn_pos, aim_target, attack_damage)
+	bolt.setup(spawn_pos, aim_target, attack_damage, projectile_speed)
 
 	var flat_aim := Vector3(aim_target.x - spawn_pos.x, 0.0, aim_target.z - spawn_pos.z)
 	if flat_aim.length_squared() > 0.01 and body.velocity.length_squared() < 0.25:
