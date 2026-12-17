@@ -27,6 +27,9 @@ var prop_count: int = 0
 var hazard_zone_count: int = 0
 var player_in_hazard: bool = false
 var player_in_benefit: bool = false
+## Modificador Hazards Intensos (item 16): escala dano/lentidão do hazard
+## contra o jogador (benefícios e dano ao boss/monstros ficam iguais).
+var hazard_intensity: float = 1.0
 
 var _player: Node3D
 var _run_manager: Node
@@ -64,6 +67,10 @@ func setup(terrain_config: Dictionary, player: Node3D) -> void:
 			_build_forest_one()
 	_refresh_visual_state(true)
 	_update_status_text()
+
+
+func set_hazard_intensity(value: float) -> void:
+	hazard_intensity = clampf(value, 0.6, 1.8)
 
 
 func set_run_manager(manager: Node) -> void:
@@ -154,7 +161,7 @@ func _update_slime_puddles(delta: float) -> void:
 	var forced := _dev_force_timer > 0.0
 	player_in_hazard = forced or _player_in_discs("puddle")
 	if player_in_hazard and _player.global_position.y < 1.25:
-		_player.set("environment_speed_multiplier", 0.72)
+		_player.set("environment_speed_multiplier", clampf(1.0 - 0.28 * hazard_intensity, 0.45, 1.0))
 		_note_hazard_seconds(delta)
 	if _effect_tick > 0.0:
 		return
@@ -180,7 +187,7 @@ func _update_conduits(_delta: float) -> void:
 
 func _discharge_conduits() -> void:
 	if _player_near_segment(1.7) and _player.global_position.y < 2.25 and _player.has_method("take_damage"):
-		_player.call("take_damage", 10.0, _player.global_position + Vector3.DOWN)
+		_player.call("take_damage", 10.0 * hazard_intensity, _player.global_position + Vector3.DOWN)
 		player_in_hazard = true
 	for enemy in _alive_enemies():
 		if _point_near_segment(enemy.global_position, 1.7):
@@ -216,7 +223,7 @@ func _update_eclipse(delta: float) -> void:
 		_player.set("environment_speed_multiplier", 1.12)
 		_note_hazard_seconds(delta)
 	elif in_shadow and _player.global_position.y < 1.25:
-		_player.set("environment_speed_multiplier", 0.82)
+		_player.set("environment_speed_multiplier", clampf(1.0 - 0.18 * hazard_intensity, 0.55, 1.0))
 		_note_hazard_seconds(delta)
 	if _effect_tick > 0.0:
 		return

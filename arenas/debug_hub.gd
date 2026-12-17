@@ -4,6 +4,8 @@ const BossCatalog := preload("res://bosses/boss_catalog.gd")
 const TerrainCatalog := preload("res://arenas/terrain_catalog.gd")
 const ShopUIScript := preload("res://core/shop_ui.gd")
 const CodexUIScript := preload("res://core/codex_ui.gd")
+const GameModeCatalogScript := preload("res://core/game_mode_catalog.gd")
+const ShopCatalogScript := preload("res://core/shop_catalog.gd")
 
 @onready var player: CharacterBody3D = $Player
 @onready var prompt_label: Label = $HUD/PromptLabel
@@ -20,6 +22,10 @@ var _shop_ui: ShopUI
 var _codex_ui: CodexUI
 var _meta_status_label: Label
 var _expert_check: CheckBox
+var _mode_buttons: Dictionary = {}
+var _mode_status_label: Label
+var _enter_btn: Button
+var _boss_option_label: Label
 
 
 func _ready() -> void:
@@ -74,25 +80,62 @@ func _ready() -> void:
 
 
 func _build_terrain_selection() -> void:
-	boss_config_panel.offset_top = -335.0
-	boss_config_panel.offset_bottom = 335.0
+	boss_config_panel.offset_top = -322.0
+	boss_config_panel.offset_bottom = 322.0
+	boss_config_panel.offset_left = -430.0
+	boss_config_panel.offset_right = 430.0
 	var vbox := boss_config_panel.get_node("VBox") as VBoxContainer
+	vbox.add_theme_constant_override("separation", 3)
 	var header := vbox.get_node("Header") as Label
-	header.text = "SELECIONAR TERRENO"
+	header.text = "SELECIONAR MODO E TERRENO"
+	header.add_theme_font_size_override("font_size", 19)
+	_enter_btn = vbox.get_node_or_null("Buttons/EnterBtn") as Button
+	# Linha de modos (item 16): botões focáveis por teclado/gamepad.
+	var mode_label := Label.new()
+	mode_label.text = "Modo de jogo:"
+	vbox.add_child(mode_label)
+	vbox.move_child(mode_label, 1)
+	var mode_row := HBoxContainer.new()
+	mode_row.name = "ModeRow"
+	mode_row.add_theme_constant_override("separation", 8)
+	mode_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	vbox.add_child(mode_row)
+	vbox.move_child(mode_row, 2)
+	var mode_group := ButtonGroup.new()
+	for mode in GameModeCatalogScript.get_modes():
+		var mode_id := str(mode.get("id", "normal"))
+		var mode_btn := Button.new()
+		mode_btn.name = "ModeButton_" + mode_id
+		mode_btn.toggle_mode = true
+		mode_btn.button_group = mode_group
+		mode_btn.custom_minimum_size = Vector2(188, 38)
+		mode_btn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		mode_btn.add_theme_font_size_override("font_size", 13)
+		mode_btn.pressed.connect(_on_mode_pressed.bind(mode_id))
+		mode_row.add_child(mode_btn)
+		_mode_buttons[mode_id] = mode_btn
+	_mode_status_label = Label.new()
+	_mode_status_label.name = "ModeStatus"
+	_mode_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_mode_status_label.add_theme_font_size_override("font_size", 11)
+	_mode_status_label.custom_minimum_size = Vector2(0, 44)
+	vbox.add_child(_mode_status_label)
+	vbox.move_child(_mode_status_label, 3)
 	var boss_label := vbox.get_node("BossLabel") as Label
+	_boss_option_label = boss_label
 	boss_label.text = "Boss (segue o terreno; troca manual = debug):"
 
 	var terrain_label := Label.new()
 	terrain_label.text = "Terreno da run (preparação + boss):"
 	vbox.add_child(terrain_label)
-	vbox.move_child(terrain_label, 1)
+	vbox.move_child(terrain_label, 4)
 
 	var cards := HBoxContainer.new()
 	cards.name = "TerrainCards"
 	cards.add_theme_constant_override("separation", 8)
 	cards.alignment = BoxContainer.ALIGNMENT_CENTER
 	vbox.add_child(cards)
-	vbox.move_child(cards, 2)
+	vbox.move_child(cards, 5)
 
 	var group := ButtonGroup.new()
 	for terrain in TerrainCatalog.get_all():
@@ -101,9 +144,9 @@ func _build_terrain_selection() -> void:
 		btn.name = "TerrainCard_" + terrain_id
 		btn.toggle_mode = true
 		btn.button_group = group
-		btn.custom_minimum_size = Vector2(166, 168)
+		btn.custom_minimum_size = Vector2(188, 96)
 		btn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		btn.add_theme_font_size_override("font_size", 13)
+		btn.add_theme_font_size_override("font_size", 11)
 		btn.pressed.connect(_on_terrain_card_pressed.bind(terrain_id))
 		cards.add_child(btn)
 		_terrain_buttons[terrain_id] = btn
@@ -111,9 +154,10 @@ func _build_terrain_selection() -> void:
 	_terrain_status_label = Label.new()
 	_terrain_status_label.name = "TerrainStatus"
 	_terrain_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_terrain_status_label.add_theme_font_size_override("font_size", 13)
+	_terrain_status_label.add_theme_font_size_override("font_size", 11)
+	_terrain_status_label.custom_minimum_size = Vector2(0, 50)
 	vbox.add_child(_terrain_status_label)
-	vbox.move_child(_terrain_status_label, 3)
+	vbox.move_child(_terrain_status_label, 6)
 
 
 ## Linha de meta-progressão no painel de terrenos: saldo, personagem,
@@ -123,15 +167,15 @@ func _build_meta_row() -> void:
 	_meta_status_label = Label.new()
 	_meta_status_label.name = "MetaStatus"
 	_meta_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_meta_status_label.add_theme_font_size_override("font_size", 13)
+	_meta_status_label.add_theme_font_size_override("font_size", 12)
 	vbox.add_child(_meta_status_label)
-	vbox.move_child(_meta_status_label, 4)
+	vbox.move_child(_meta_status_label, 7)
 
 	var row := HBoxContainer.new()
 	row.name = "MetaRow"
 	row.add_theme_constant_override("separation", 12)
 	vbox.add_child(row)
-	vbox.move_child(row, 5)
+	vbox.move_child(row, 8)
 
 	_expert_check = CheckBox.new()
 	_expert_check.name = "ExpertCheck"
@@ -178,7 +222,7 @@ func _build_meta_row() -> void:
 	codex_row.name = "CodexRow"
 	codex_row.add_theme_constant_override("separation", 12)
 	vbox.add_child(codex_row)
-	vbox.move_child(codex_row, 6)
+	vbox.move_child(codex_row, 9)
 	var codex_btn := Button.new()
 	codex_btn.name = "OpenCodex"
 	codex_btn.text = "★ Códice / Conquistas / Estatísticas"
@@ -188,6 +232,88 @@ func _build_meta_row() -> void:
 			_codex_ui.open("achievements")
 	)
 	codex_row.add_child(codex_btn)
+
+
+func _selected_mode_id() -> String:
+	var dev := get_node_or_null("/root/DevMode")
+	return str(dev.get("selected_game_mode_id")) if dev != null else "normal"
+
+
+func _on_mode_pressed(mode_id: String) -> void:
+	var dev := get_node_or_null("/root/DevMode")
+	if dev != null:
+		dev.call("select_game_mode", mode_id)
+	var audio := get_node_or_null("/root/AudioManager")
+	if audio != null:
+		audio.call("play_sfx", "choice")
+	_refresh_terrain_selection()
+
+
+func _refresh_mode_selection() -> void:
+	var meta := get_node_or_null("/root/MetaProgression")
+	var selected := _selected_mode_id()
+	for mode in GameModeCatalogScript.get_modes():
+		var mode_id := str(mode.get("id", "normal"))
+		var btn := _mode_buttons.get(mode_id) as Button
+		if btn == null:
+			continue
+		var unlocked := meta != null and bool(meta.call("is_mode_unlocked", mode_id))
+		btn.text = "%s %s\n%s" % [
+			str(mode.get("icon", "◇")), str(mode.get("name", mode_id)),
+			"SELECIONADO" if mode_id == selected else ("Disponível" if unlocked else "🔒 " + str(mode.get("requirement_text", ""))),
+		]
+		btn.set_pressed_no_signal(mode_id == selected)
+		btn.modulate = Color.WHITE if unlocked else Color(0.62, 0.62, 0.68)
+	if _mode_status_label == null or meta == null:
+		return
+	var mode := GameModeCatalogScript.get_mode(selected)
+	var unlocked := bool(meta.call("is_mode_unlocked", selected))
+	var lines: Array[String] = []
+	if selected != "daily":
+		lines.append("%s%s — %s" % [
+			str(mode.get("name", selected)),
+			"" if unlocked else " 🔒 " + str(mode.get("requirement_text", "")),
+			str(mode.get("description", "")),
+		])
+		lines.append("Recompensa: " + str(mode.get("reward_text", "")))
+	else:
+		lines.append("Desafio Diário%s — seed da data fixa terreno/personagem/modificadores/cartas. Recompensa normal + 150 na 1ª vitória do dia; repetir é treino." % (
+			"" if unlocked else " 🔒 " + str(mode.get("requirement_text", ""))))
+	var records: Dictionary = meta.get("mode_records") if meta.get("mode_records") is Dictionary else {}
+	match selected:
+		"boss_rush":
+			var record: Dictionary = records.get("boss_rush", {})
+			lines.append("Recorde: %d conclusões • melhor tempo %s • bosses %d/4" % [
+				int(record.get("completions", 0)),
+				"%d:%02d" % [int(float(record.get("best_time_seconds", 0.0))) / 60, int(float(record.get("best_time_seconds", 0.0))) % 60] if float(record.get("best_time_seconds", 0.0)) > 0.0 else "—",
+				int(record.get("best_bosses", 0))])
+		"daily":
+			var config: Dictionary = meta.call("daily_config_for")
+			var terrain := TerrainCatalog.get_terrain(str(config.get("terrain_id", "")))
+			var character := ShopCatalogScript.get_character(str(config.get("character_id", "tsuba")))
+			var card_names: Array[String] = []
+			for card_id in config.get("starting_card_ids", []):
+				card_names.append(str(card_id))
+			lines.append("Hoje (%s, seed %d): %s • %s • cartas iniciais: %s" % [
+				str(config.get("date", "")), int(config.get("seed", 0)),
+				str(terrain.get("display_name", "")), str(character.get("name", "")),
+				", ".join(card_names)])
+			lines.append(GameModeCatalogScript.modifiers_summary(config.get("modifier_ids", [])))
+			lines.append("Bônus diário: %s" % ("disponível (+150 na 1ª vitória)" if bool(meta.call("daily_bonus_available")) else "já resgatado hoje — repetir é treino"))
+		"endless":
+			var record: Dictionary = records.get("endless", {})
+			lines.append("Recorde: ciclo %d • %d bosses • %d:%02d • %d abates" % [
+				int(record.get("best_cycle_reached", 0)), int(record.get("best_cycles_completed", 0)),
+				int(float(record.get("best_time_seconds", 0.0))) / 60, int(float(record.get("best_time_seconds", 0.0))) % 60,
+				int(record.get("best_kills", 0))])
+	_mode_status_label.text = "\n".join(lines)
+	if _enter_btn != null:
+		_enter_btn.text = "Entrar: " + str(mode.get("name", selected)) if unlocked else "🔒 " + str(mode.get("requirement_text", "Bloqueado"))
+	# Boss manual só faz sentido no Normal; nos modos o boss é do segmento.
+	boss_select.disabled = selected != "normal"
+	boss_select.visible = selected == "normal"
+	if _boss_option_label != null:
+		_boss_option_label.visible = selected == "normal"
 
 
 func _refresh_meta_row() -> void:
@@ -242,12 +368,12 @@ func _refresh_terrain_selection() -> void:
 			status = "SELECIONADO"
 		else:
 			status = "Desbloqueado"
-		btn.text = "%s\n%s\nPreparação: %s\nBoss: %s\n%s\n◆ %s\n%s" % [
+		btn.text = "%s — %s\nPreparação: %s • %s\nBoss: %s\n◆ %s\n%s" % [
 			str(terrain.get("display_name", terrain_id)),
 			str(terrain.get("identity_name", "")),
 			TerrainCatalog.format_duration(int(terrain.get("duration_seconds", 0))),
-			str(terrain.get("boss_label", "")),
 			str(terrain.get("difficulty_label", "")),
+			str(terrain.get("boss_label", "")),
 			str(terrain.get("hazard_name", "")),
 			status,
 		]
@@ -260,10 +386,9 @@ func _refresh_terrain_selection() -> void:
 		var completed_count := 0
 		if dev != null:
 			completed_count = (dev.get("completed_terrain_ids") as Array).size()
-		_terrain_status_label.text = "%s — %s\n%s\n◆ %s: %s\nObjetivos opcionais: %s\nTerrenos concluídos: %d" % [
+		_terrain_status_label.text = "%s — %s\n◆ %s: %s\nObjetivos opcionais: %s\nTerrenos concluídos: %d" % [
 			str(selected.get("display_name", selected_id)),
 			str(selected.get("identity_name", "")),
-			str(selected.get("description", "")),
 			str(selected.get("hazard_name", "")),
 			str(selected.get("hazard_description", "")),
 			TerrainCatalog.secondary_objective_summary(selected),
@@ -271,6 +396,7 @@ func _refresh_terrain_selection() -> void:
 		]
 	_sync_boss_option_to_dev()
 	_refresh_meta_row()
+	_refresh_mode_selection()
 
 
 func _sync_boss_option_to_dev() -> void:
@@ -285,6 +411,10 @@ func _sync_boss_option_to_dev() -> void:
 
 
 func _on_terrain_card_pressed(terrain_id: String) -> void:
+	if _selected_mode_id() != "normal":
+		_refresh_terrain_selection()
+		_terrain_status_label.text = "Neste modo o terreno é definido pela sequência/seed do dia — os cartões são só leitura. Volte ao Normal para escolher terreno."
+		return
 	var dev := get_node_or_null("/root/DevMode")
 	var terrain := TerrainCatalog.get_terrain(terrain_id)
 	if dev == null:
@@ -379,16 +509,42 @@ func _close_boss_config() -> void:
 
 
 func _on_enter_boss_arena_pressed() -> void:
-	var boss_id := str(boss_select.get_selected_metadata())
-	var hp_mult := float(hp_mult_option.get_selected_metadata())
+	var mode_id := _selected_mode_id()
+	var meta := get_node_or_null("/root/MetaProgression")
 	var dev := get_node_or_null("/root/DevMode")
+	if mode_id != "normal" and (meta == null or not bool(meta.call("is_mode_unlocked", mode_id))):
+		_refresh_terrain_selection()
+		var mode := GameModeCatalogScript.get_mode(mode_id)
+		_mode_status_label.text = "🔒 %s bloqueado: %s. Conclua no modo Normal para liberar (desbloqueio de sessão do F1 não conta)." % [
+			str(mode.get("name", mode_id)), str(mode.get("requirement_text", ""))]
+		return
+	var hp_mult := float(hp_mult_option.get_selected_metadata())
 	if dev != null:
-		var terrain := TerrainCatalog.get_terrain(str(dev.get("selected_terrain_id")))
-		dev.set("selected_boss_id", boss_id)
-		# Multiplicador final = dificuldade do terreno x ajuste manual do hub.
-		# Ajuste manual != 1.0 é debug: a run não credita moedas/conclui.
-		dev.set("manual_hp_adjustment", hp_mult)
-		dev.set("boss_hp_multiplier", float(terrain.get("boss_hp_multiplier", 1.0)) * hp_mult)
+		if mode_id == "normal":
+			dev.call("clear_mode_session")
+			var boss_id := str(boss_select.get_selected_metadata())
+			var terrain := TerrainCatalog.get_terrain(str(dev.get("selected_terrain_id")))
+			dev.set("selected_boss_id", boss_id)
+			dev.set("manual_hp_adjustment", hp_mult)
+			dev.set("boss_hp_multiplier", float(terrain.get("boss_hp_multiplier", 1.0)) * hp_mult)
+		else:
+			var expert := meta != null and bool(meta.get("expert_enabled")) and bool(meta.call("expert_unlocked"))
+			var config: Dictionary
+			if mode_id == "daily":
+				config = meta.call("daily_config_for")
+			else:
+				config = {
+					"terrain_id": TerrainCatalog.DEFAULT_TERRAIN_ID,
+					"character_id": str(meta.get("selected_character_id")) if meta != null else "tsuba",
+				}
+			config["expert_mode"] = expert
+			dev.call("begin_mode_session", mode_id, config)
+			var terrain_id := str(config.get("terrain_id", TerrainCatalog.DEFAULT_TERRAIN_ID))
+			dev.call("select_terrain", terrain_id, true)
+			var terrain := TerrainCatalog.get_terrain(terrain_id)
+			dev.set("selected_boss_id", str(terrain.get("boss_id", "")))
+			dev.set("manual_hp_adjustment", hp_mult)
+			dev.set("boss_hp_multiplier", float(terrain.get("boss_hp_multiplier", 1.0)) * hp_mult)
 	boss_config_panel.visible = false
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	get_tree().change_scene_to_file("res://arenas/boss_arena.tscn")
@@ -623,6 +779,10 @@ func _focus_terrain_panel() -> void:
 	if not boss_config_panel.visible:
 		return
 	var dev := get_node_or_null("/root/DevMode")
+	var mode_btn: Button = _mode_buttons.get(_selected_mode_id())
+	if mode_btn != null:
+		mode_btn.grab_focus()
+		return
 	var selected := str(dev.get("selected_terrain_id")) if dev != null else ""
 	var btn: Button = _terrain_buttons.get(selected)
 	if btn == null or btn.disabled:

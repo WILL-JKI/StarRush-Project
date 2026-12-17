@@ -2,6 +2,7 @@ extends CanvasLayer
 
 const BossCatalog := preload("res://bosses/boss_catalog.gd")
 const TerrainCatalog := preload("res://arenas/terrain_catalog.gd")
+const GameModeCatalogScript := preload("res://core/game_mode_catalog.gd")
 
 ## Emitido quando o terreno selecionado ou os desbloqueios mudam (o hub
 ## escuta para atualizar os cartões de seleção).
@@ -24,6 +25,11 @@ var unlocked_terrain_ids: Array[String] = [TerrainCatalog.DEFAULT_TERRAIN_ID]
 var completed_terrain_ids: Array[String] = []
 ## Resultado estruturado da última run encerrada (vitória ou derrota).
 var last_run_result: Dictionary = {}
+## Modos (item 16): modo selecionado no hub e sessão ativa da run.
+## A sessão vive no autoload para sobreviver à recarga de cena entre
+## segmentos (Boss Rush/Endless trocam terreno/hazard mantendo build).
+var selected_game_mode_id: String = GameModeCatalogScript.DEFAULT_MODE_ID
+var mode_session: Dictionary = {}
 
 var _panel: PanelContainer
 var _info_label: Label
@@ -201,6 +207,64 @@ func complete_terrain(terrain_id: String) -> String:
 ## run_id (vitória ou derrota parcial), estatísticas e conclusão do terreno
 ## em vitória legítima. Retorna o outcome do MetaProgression:
 ## {credited_coins, already_credited, newly_unlocked_terrain_id}.
+func select_game_mode(mode_id: String) -> bool:
+	if not GameModeCatalogScript.has_mode(mode_id):
+		return false
+	selected_game_mode_id = mode_id
+	terrain_state_changed.emit()
+	return true
+
+
+## Inicia sessão de modo (hub ou restart na arena). `config` traz
+## terrain_id/character_id/modifier_ids/starting_card_ids/seed/date.
+func begin_mode_session(mode_id: String, config: Dictionary = {}) -> Dictionary:
+	selected_game_mode_id = mode_id if GameModeCatalogScript.has_mode(mode_id) else "normal"
+	mode_session = {
+		"active": selected_game_mode_id != "normal",
+		"mode_id": selected_game_mode_id,
+		"run_id": "",
+		"segment_index": 0,
+		"cycle": 1,
+		"terrain_id": str(config.get("terrain_id", selected_terrain_id)),
+		"character_id": str(config.get("character_id", "")),
+		"modifier_ids": (config.get("modifier_ids", []) as Array).duplicate() \
+			if config.get("modifier_ids", []) is Array else [],
+		"starting_card_ids": (config.get("starting_card_ids", []) as Array).duplicate() \
+			if config.get("starting_card_ids", []) is Array else [],
+		"seed": int(config.get("seed", 0)),
+		"date": str(config.get("date", "")),
+		"duration_seconds": float(config.get("duration_seconds", 0.0)),
+		"expert_mode": bool(config.get("expert_mode", false)),
+		"accumulated_coins": 0,
+		"bosses_defeated": 0,
+		"boss_victories_by_id": {},
+		"terrain_segments_by_id": {},
+		"elapsed_before_segment": 0.0,
+		"preparation_before_segment": 0.0,
+		"boss_seconds_before_segment": 0.0,
+		"damage_taken_before_segment": 0.0,
+		"boss_damage_dealt_before_segment": 0.0,
+		"boss_damage_events_before_segment": 0,
+		"early_summons_before_segment": 0,
+		"progress": {},
+		"build_state": {},
+		"hp_ratio": 1.0,
+		"shield_hp": 0.0,
+		"credit_reason": "",
+		"started_fresh": true,
+	}
+	return mode_session.duplicate(true)
+
+
+func update_mode_session(values: Dictionary) -> void:
+	for key in values:
+		mode_session[key] = values[key]
+
+
+func clear_mode_session() -> void:
+	mode_session = {}
+
+
 func record_run_result(result: Dictionary) -> Dictionary:
 	last_run_result = result.duplicate(true)
 	var outcome := {
@@ -221,6 +285,8 @@ func record_run_result(result: Dictionary) -> Dictionary:
 func reset_progress() -> void:
 	_sync_progress_from_meta()
 	last_run_result = {}
+	clear_mode_session()
+	selected_game_mode_id = GameModeCatalogScript.DEFAULT_MODE_ID
 	select_terrain(TerrainCatalog.DEFAULT_TERRAIN_ID, true)
 	terrain_state_changed.emit()
 

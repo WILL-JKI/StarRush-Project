@@ -35,6 +35,8 @@ var _chain_visuals: Array[Dictionary] = []
 var _meteor_timer: float = 2.0
 var _meteors: Array[Dictionary] = []
 # Item 10: novas habilidades, sinergias/evoluções e Mesa de Estratégia.
+## Efeitos agregados dos modificadores do modo (item 16).
+var modifier_effects: Dictionary = {}
 var strategy_unlocked: bool = false
 var rerolls_left: int = 0
 var bans_left: int = 0
@@ -67,6 +69,37 @@ func setup(player: CharacterBody3D, run_manager: Node, character: Dictionary = {
 	_recompute_base_from_character()
 	_apply_stats(false)
 	_refresh_orbit_blades()
+
+
+func set_modifier_effects(effects: Dictionary) -> void:
+	modifier_effects = effects.duplicate(true)
+	_apply_stats(true)
+
+
+## Snapshot/restauração da build entre segmentos de Boss Rush/Endless
+## (a cena recarrega para trocar terreno/hazard sem perder a build).
+func export_build_state() -> Dictionary:
+	return {
+		"stacks": stacks.duplicate(true),
+		"run_coins": run_coins,
+		"rerolls_left": rerolls_left,
+		"bans_left": bans_left,
+		"banned_upgrade_ids": banned_upgrade_ids.duplicate(),
+	}
+
+
+func restore_build_state(state: Dictionary) -> void:
+	stacks = (state.get("stacks", {}) as Dictionary).duplicate(true) \
+		if state.get("stacks", {}) is Dictionary else {}
+	run_coins = maxi(0, int(state.get("run_coins", 0)))
+	rerolls_left = maxi(0, int(state.get("rerolls_left", rerolls_left)))
+	bans_left = maxi(0, int(state.get("bans_left", bans_left)))
+	banned_upgrade_ids = (state.get("banned_upgrade_ids", []) as Array).duplicate() \
+		if state.get("banned_upgrade_ids", []) is Array else []
+	_apply_stats(true)
+	_refresh_orbit_blades()
+	_refresh_drones()
+	build_changed.emit()
 
 
 func set_strategy_options(unlocked: bool) -> void:
@@ -126,7 +159,8 @@ func draw_offers(count: int = 3, excluded_ids: Array = []) -> Array[Dictionary]:
 		if not excluded.has(upgrade_id):
 			excluded.append(upgrade_id)
 	var offers := UpgradeCatalogScript.draw_offers(
-		stacks, count, rng, unlocked_upgrade_ids, excluded
+		stacks, count, rng, unlocked_upgrade_ids, excluded,
+		float(modifier_effects.get("rare_weight_multiplier", 1.0))
 	)
 	for offer in offers:
 		offer["synergy_hint"] = UpgradeCatalogScript.synergy_hint_for(
@@ -314,7 +348,8 @@ func summary_text() -> String:
 
 
 func damage_multiplier() -> float:
-	return 1.0 + 0.12 * float(stack_count("damage"))
+	return (1.0 + 0.12 * float(stack_count("damage"))) \
+		* float(modifier_effects.get("player_damage_multiplier", 1.0))
 
 
 ## Multiplicador total de uma habilidade: dano da build × sinergias × evolução.
@@ -399,7 +434,8 @@ func _apply_stats(preserve_hp_ratio: bool) -> void:
 	var dash_synergy := 0.90 if has_synergy("cutting_step") else 1.0
 	_player.set(
 		"dash_cooldown",
-		float(_base["dash_cooldown"]) * pow(0.88, float(stack_count("dash_recharge"))) * dash_synergy
+		maxf(0.12, float(_base["dash_cooldown"]) * pow(0.88, float(stack_count("dash_recharge"))) * dash_synergy
+			* float(modifier_effects.get("dash_cooldown_multiplier", 1.0)))
 	)
 	var weapon := _player.get_node_or_null("Weapon")
 	if weapon != null:
@@ -417,6 +453,7 @@ func _apply_stats(preserve_hp_ratio: bool) -> void:
 		var new_max := float(_base["max_hp"]) + 15.0 * float(stack_count("vitality"))
 		health.set("max_hp", new_max)
 		health.set("armor_percent", minf(0.20, 0.04 * float(stack_count("armor"))))
+		health.set("damage_taken_multiplier", float(modifier_effects.get("damage_taken_multiplier", 1.0)))
 		if preserve_hp_ratio:
 			health.set("current_hp", minf(new_max, maxf(1.0, new_max * hp_ratio)))
 		else:

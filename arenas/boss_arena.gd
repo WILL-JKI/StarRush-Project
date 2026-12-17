@@ -6,6 +6,8 @@ const RunManagerScript := preload("res://core/run_manager.gd")
 const RunBuildScript := preload("res://core/run_build.gd")
 const LevelUpUIScript := preload("res://core/level_up_ui.gd")
 const TerrainIdentityScript := preload("res://arenas/terrain_identity.gd")
+const GameModeCatalogScript := preload("res://core/game_mode_catalog.gd")
+const ShopCatalogScript := preload("res://core/shop_catalog.gd")
 
 @onready var player: CharacterBody3D = $Player
 @onready var boss_title: Label = $HUD/BossBarPanel/VBox/BossTitle
@@ -72,6 +74,14 @@ var _boss_damage_dealt: float = 0.0
 var _last_boss_hp: float = -1.0
 var _boss_fight_damage_events: int = 0
 var _initial_credit_reason: String = ""
+## Modos (item 16): sessão/segmento atual. Boss Rush/Endless recarregam a
+## cena entre segmentos (terreno/hazard novos) restaurando build/progresso.
+var _mode_id: String = "normal"
+var _mode_session: Dictionary = {}
+var _segment_config: Dictionary = {}
+var _modifier_ids: Array = []
+var _modifier_effects: Dictionary = {}
+var _advancing_segment: bool = false
 
 
 func _ready() -> void:
@@ -110,14 +120,51 @@ func get_terrain_config() -> Dictionary:
 	return _terrain_config
 
 
-## Personagem selecionado e Modo Expert vêm do save (loja fora da run).
+## Personagem/Expert vêm do save; nos modos especiais a sessão do hub
+## fixa personagem (Diário), expert e modificadores da run inteira.
 func _resolve_meta() -> void:
 	_character_config = {}
 	_expert_mode = false
+	_mode_id = "normal"
+	_mode_session = {}
 	var meta := get_node_or_null("/root/MetaProgression")
+	var dev := get_node_or_null("/root/DevMode")
 	if meta != null:
 		_character_config = meta.call("get_selected_character")
 		_expert_mode = bool(meta.get("expert_enabled")) and bool(meta.call("expert_unlocked"))
+	if dev != null:
+		var session: Dictionary = dev.get("mode_session") if dev.get("mode_session") is Dictionary else {}
+		if bool(session.get("active", false)):
+			_mode_session = session.duplicate(true)
+			_mode_id = str(session.get("mode_id", "normal"))
+		elif str(dev.get("selected_game_mode_id")) != "normal":
+			# Entrada direta/debug sem passar pelo hub: monta sessão fresca.
+			_mode_id = str(dev.get("selected_game_mode_id"))
+			_mode_session = dev.call("begin_mode_session", _mode_id, _fresh_mode_config(_mode_id))
+	if _mode_id != "normal" and not _mode_session.is_empty():
+		_expert_mode = bool(_mode_session.get("expert_mode", _expert_mode))
+		var character_id := str(_mode_session.get("character_id", ""))
+		if not character_id.is_empty() and meta != null \
+				and bool(meta.call("is_character_unlocked", character_id)):
+			_character_config = ShopCatalogScript.get_character(character_id)
+	_modifier_ids = (_mode_session.get("modifier_ids", []) as Array).duplicate() \
+		if _mode_session.get("modifier_ids", []) is Array else []
+	_modifier_effects = GameModeCatalogScript.aggregate_effects(_modifier_ids)
+
+
+func _fresh_mode_config(mode_id: String) -> Dictionary:
+	var meta := get_node_or_null("/root/MetaProgression")
+	var expert := meta != null and bool(meta.get("expert_enabled")) and bool(meta.call("expert_unlocked"))
+	if mode_id == "daily" and meta != null:
+		var config: Dictionary = meta.call("daily_config_for")
+		config["expert_mode"] = expert
+		return config
+	var character_id := str(meta.get("selected_character_id")) if meta != null else "tsuba"
+	return {
+		"terrain_id": TerrainCatalog.DEFAULT_TERRAIN_ID,
+		"character_id": character_id,
+		"expert_mode": expert,
+	}
 
 
 ## Visual do personagem: cor do outline + acessório procedural flutuante
@@ -157,7 +204,9 @@ func _apply_character_visual() -> void:
 func _resolve_terrain() -> void:
 	var terrain_id := TerrainCatalog.DEFAULT_TERRAIN_ID
 	var dev := get_node_or_null("/root/DevMode")
-	if dev != null:
+	if _mode_id != "normal" and not str(_mode_session.get("terrain_id", "")).is_empty():
+		terrain_id = str(_mode_session.get("terrain_id", terrain_id))
+	elif dev != null:
 		terrain_id = str(dev.get("selected_terrain_id"))
 	_terrain_config = TerrainCatalog.get_terrain(terrain_id)
 	if not bool(_terrain_config.get("available", true)):
@@ -182,10 +231,10 @@ func _build_terrain_label() -> void:
 	var accent: Color = _terrain_config.get("theme", {}).get("accent", Color.WHITE)
 	_terrain_label.add_theme_color_override("font_color", accent.lightened(0.3))
 	_terrain_label.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.8))
-	_terrain_label.text = "%s — %s • preparação de %s • %s%s" % [
+	_terrain_label.text = "%s%s — %s • %s%s" % [
+		"%s • " % GameModeCatalogScript.mode_name(_mode_id) if _mode_id != "normal" else "",
 		str(_terrain_config.get("display_name", "")),
 		str(_terrain_config.get("identity_name", "")),
-		TerrainCatalog.format_duration(int(_terrain_config.get("duration_seconds", 0))),
 		str(_terrain_config.get("difficulty_label", "")),
 		" • EXPERT" if _expert_mode else "",
 	]
@@ -234,6 +283,39 @@ func _apply_terrain_theme() -> void:
 		sun.light_color = theme.get("light", sun.light_color)
 
 
+func _compute_segment_config() -> Dictionary:
+	match _mode_id:
+		"boss_rush":
+			return GameModeCatalogScript.boss_rush_segment(int(_mode_session.get("segment_index", 0)))
+		"endless":
+			return GameModeCatalogScript.endless_cycle(int(_mode_session.get("cycle", 1)))
+		"daily":
+			return {
+				"duration_seconds": float(_mode_session.get("duration_seconds", 0.0)),
+				"expected_level": int(_terrain_config.get("expected_level", 7)),
+				"reward_base_coins": -1,
+				"seed": int(_mode_session.get("seed", 0)),
+			}
+	return {}
+
+
+func _mode_segment_label() -> String:
+	match _mode_id:
+		"boss_rush":
+			return "Boss %d/4" % (int(_mode_session.get("segment_index", 0)) + 1)
+		"endless":
+			return "Ciclo %d" % int(_mode_session.get("cycle", 1))
+		"daily":
+			return "Diário %s" % str(_mode_session.get("date", ""))
+	return ""
+
+
+func _total_elapsed_seconds() -> float:
+	var segment := maxf(0.0, float(Time.get_ticks_msec() - _run_started_msec) / 1000.0) \
+		if _run_started_msec > 0 else 0.0
+	return float(_mode_session.get("elapsed_before_segment", 0.0)) + segment
+
+
 func _start_run() -> void:
 	_ensure_build_and_ui()
 	get_tree().paused = false
@@ -263,7 +345,17 @@ func _start_run() -> void:
 	_spawned_boss_id = ""
 	_last_run_result = {}
 	_result_recorded = false
-	_run_id = "%d_%d" % [int(Time.get_unix_time_from_system() * 1000.0), randi()]
+	_advancing_segment = false
+	_segment_config = _compute_segment_config()
+	if _mode_id != "normal" and not str(_mode_session.get("run_id", "")).is_empty():
+		_run_id = str(_mode_session.get("run_id", ""))
+	else:
+		_run_id = "%d_%d_%s" % [int(Time.get_unix_time_from_system() * 1000.0), randi(), _mode_id]
+		if _mode_id != "normal":
+			_mode_session["run_id"] = _run_id
+			var dev_session := get_node_or_null("/root/DevMode")
+			if dev_session != null:
+				dev_session.call("update_mode_session", {"run_id": _run_id})
 	# QA item 15: terreno só desbloqueado na sessão (F1) ou estado dev
 	# persistente (god/voo/pulo alterado) não credita nem conclui.
 	_initial_credit_reason = ""
@@ -271,7 +363,15 @@ func _start_run() -> void:
 	if dev_start != null and dev_start.has_method("clear_run_taint"):
 		dev_start.call("clear_run_taint")
 	var meta_start := get_node_or_null("/root/MetaProgression")
-	if meta_start != null and meta_start.has_method("is_terrain_unlocked") \
+	if _mode_id != "normal" and not str(_mode_session.get("credit_reason", "")).is_empty():
+		_initial_credit_reason = str(_mode_session.get("credit_reason", ""))
+	elif _mode_id != "normal" and meta_start != null \
+			and not bool(meta_start.call("is_mode_unlocked", _mode_id)):
+		_initial_credit_reason = "modo ainda bloqueado no save (debug/treino)"
+	elif _mode_id == "daily" and meta_start != null \
+			and not bool(meta_start.call("is_character_unlocked", str(_mode_session.get("character_id", "tsuba")))):
+		_initial_credit_reason = "personagem do diário bloqueado (debug)"
+	elif meta_start != null and meta_start.has_method("is_terrain_unlocked") \
 			and not bool(meta_start.call("is_terrain_unlocked", str(_terrain_config.get("id", "")))):
 		_initial_credit_reason = "terreno desbloqueado só na sessão (debug)"
 	elif bool(player.get("god_mode")) or bool(player.get("fly_mode")):
@@ -294,30 +394,77 @@ func _start_run() -> void:
 	player.set_physics_process(true)
 	run_manager.setup(_terrain_config, player, _solid_footprints)
 	run_manager.expert_mode = _expert_mode
+	run_manager.configure_mode({
+		"mode_id": _mode_id,
+		"modifier_effects": _modifier_effects,
+		"duration_seconds": float(_segment_config.get("duration_seconds", 0.0)),
+		"expected_level": int(_segment_config.get("expected_level", 0)),
+		"reward_base_coins": int(_segment_config.get("reward_base_coins", -1)),
+		"scale": float(_segment_config.get("scale", 1.0)),
+		"early_summon_min_seconds": 20.0 if _mode_id in ["boss_rush", "endless"] else (30.0 if _mode_id == "daily" else 0.0),
+		"seed": int(_segment_config.get("seed", 0)) + int(_mode_session.get("segment_index", 0)) * 7919 + int(_mode_session.get("cycle", 1)) * 104729 if _mode_id == "daily" else 0,
+	})
 	if terrain_identity != null:
 		terrain_identity.set_run_manager(run_manager)
+		terrain_identity.set_hazard_intensity(float(_modifier_effects.get("hazard_intensity", 1.0)))
 		terrain_identity.reset_run()
 	var meta := get_node_or_null("/root/MetaProgression")
 	run_build.unlocked_upgrade_ids = meta.call("unlocked_ability_ids") if meta != null else []
 	run_build.set_strategy_options(
 		bool(meta.call("strategy_table_unlocked")) if meta != null and meta.has_method("strategy_table_unlocked") else false
 	)
+	run_build.modifier_effects = _modifier_effects.duplicate(true)
+	if int(_mode_session.get("seed", 0)) > 0:
+		run_build.rng.seed = int(_mode_session.get("seed", 0)) + 424243
 	run_build.setup(player, run_manager, _character_config)
 	run_build.reset_build()
 	run_manager.start_run()
 	run_build.setup(player, run_manager, _character_config)
+	# Segmento seguinte de Boss Rush/Endless: restaura progresso/build/HP.
+	var continuing: bool = _mode_id in ["boss_rush", "endless"] \
+		and _mode_session.get("progress", {}) is Dictionary \
+		and not (_mode_session.get("progress", {}) as Dictionary).is_empty()
+	if continuing:
+		run_manager.restore_progress(_mode_session.get("progress", {}))
+		run_build.restore_build_state(_mode_session.get("build_state", {}))
+		var health := player.get_node_or_null("Health")
+		if health != null:
+			var ratio := clampf(float(_mode_session.get("hp_ratio", 1.0)), 0.05, 1.0)
+			health.set("current_hp", maxf(1.0, float(health.get("max_hp")) * ratio))
+			if float(_mode_session.get("shield_hp", 0.0)) > 0.0:
+				health.call("grant_shield", float(_mode_session.get("shield_hp", 0.0)), 9999.0)
+			if health.has_signal("hp_changed"):
+				health.hp_changed.emit(float(health.get("current_hp")), float(health.get("max_hp")))
+		_last_player_hp = player.current_hp
+	elif _mode_id == "daily" and bool(_mode_session.get("started_fresh", true)):
+		for card_id in _mode_session.get("starting_card_ids", []):
+			run_build.apply_upgrade(str(card_id))
+	if _mode_id != "normal":
+		_mode_session["started_fresh"] = false
+		var dev_update := get_node_or_null("/root/DevMode")
+		if dev_update != null:
+			dev_update.call("update_mode_session", {"started_fresh": false})
+		if continuing and run_manager.pending_level_ups > 0:
+			_try_open_level_up.call_deferred()
 	$HUD/BossBarPanel.visible = false
 	_run_panel.visible = true
 	var audio := get_node_or_null("/root/AudioManager")
 	if audio != null:
 		audio.call("set_music_context", "preparation", TerrainCatalog.get_terrain_index(str(_terrain_config.get("id", ""))))
+	var banner_title := "%s — %s%s" % [
+		str(_terrain_config.get("display_name", "")),
+		str(_terrain_config.get("identity_name", "")),
+		" — MODO EXPERT" if _expert_mode else "",
+	]
+	if _mode_id != "normal":
+		banner_title = "%s • %s\n%s" % [
+			GameModeCatalogScript.mode_name(_mode_id), _mode_segment_label(), banner_title]
+	var banner_detail := str(_terrain_config.get("hazard_description", ""))
+	if not _modifier_ids.is_empty():
+		banner_detail += "\n" + " • ".join(GameModeCatalogScript.modifier_names(_modifier_ids))
 	_show_banner(
-		"%s — %s%s\n%s\nPrepare-se: o boss surge em %s" % [
-			str(_terrain_config.get("display_name", "")),
-			str(_terrain_config.get("identity_name", "")),
-			" — MODO EXPERT" if _expert_mode else "",
-			str(_terrain_config.get("hazard_description", "")),
-			_format_time(run_manager.time_remaining),
+		"%s\n%s\nPrepare-se: o boss surge em %s" % [
+			banner_title, banner_detail, _format_time(run_manager.time_remaining),
 		],
 		Color(0.55, 0.95, 0.65),
 		3.4
@@ -745,6 +892,8 @@ func _build_end_panel() -> void:
 
 
 func _go_to_next_terrain() -> void:
+	if _mode_id != "normal":
+		return
 	var next_id := str(_last_run_result.get("unlocked_terrain_id", ""))
 	if next_id.is_empty():
 		# Mesmo sem desbloqueio novo, permite avançar se já estava liberado.
@@ -759,6 +908,9 @@ func _go_to_next_terrain() -> void:
 
 
 func _return_to_hub() -> void:
+	var dev := get_node_or_null("/root/DevMode")
+	if dev != null:
+		dev.call("clear_mode_session")
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	get_tree().change_scene_to_file("res://arenas/debug_hub.tscn")
 
@@ -768,19 +920,35 @@ func _update_run_hud() -> void:
 		return
 	var terrain_name := str(_terrain_config.get("display_name", "Terreno"))
 	var boss_label := str(_terrain_config.get("boss_label", "Boss"))
+	var mode_prefix := "%s • %s — " % [GameModeCatalogScript.mode_name(_mode_id), _mode_segment_label()] if _mode_id != "normal" else ""
 	if run_manager.phase == RunManager.Phase.PREPARATION:
 		_run_panel.visible = true
-		_run_title_label.text = "%s%s — preparação para %s" % [
-			terrain_name, " [EXPERT]" if _expert_mode else "", boss_label,
+		_run_title_label.text = "%s%s%s — preparação para %s" % [
+			mode_prefix, terrain_name, " [EXPERT]" if _expert_mode else "", boss_label,
 		]
 		_run_timer_label.text = _format_time(run_manager.time_remaining)
+		if _mode_id == "boss_rush":
+			_run_timer_label.text += "  •  total %s" % _format_time(_total_elapsed_seconds())
+		elif _mode_id == "endless":
+			_run_timer_label.text += "  •  sobreviveu %s" % _format_time(_total_elapsed_seconds())
 		_run_timer_label.modulate = Color(1.0, 0.45, 0.35) if run_manager.time_remaining <= 30.0 else Color.WHITE
 	else:
-		_run_title_label.text = "%s — %s" % [terrain_name, boss_label]
+		_run_title_label.text = "%s%s — %s" % [mode_prefix, terrain_name, boss_label]
 		_run_timer_label.text = "BOSS" if run_manager.phase in [RunManager.Phase.BOSS, RunManager.Phase.TRANSITION] else _format_time(0.0)
+		if _mode_id in ["boss_rush", "endless"]:
+			_run_timer_label.text += "  •  total %s" % _format_time(_total_elapsed_seconds())
 	var stats_text := "Nível %d • Abates %d • Monstros %d" % [
 		run_manager.level, run_manager.kills, run_manager.alive_enemy_count()
 	]
+	if _mode_id == "boss_rush":
+		stats_text += "\nBosses %d/4 • moedas acumuladas %d • cura 35%% ao avançar" % [
+			int(_mode_session.get("bosses_defeated", 0)), int(_mode_session.get("accumulated_coins", 0))]
+	elif _mode_id == "endless":
+		stats_text += "\nBosses derrotados %d • moedas acumuladas %d • escala ×%.2f" % [
+			int(_mode_session.get("bosses_defeated", 0)), int(_mode_session.get("accumulated_coins", 0)),
+			float(_segment_config.get("scale", 1.0))]
+	elif _mode_id == "daily":
+		stats_text += "\nSeed %d • %s" % [int(_mode_session.get("seed", 0)), " • ".join(GameModeCatalogScript.modifier_names(_modifier_ids))]
 	# QA item 15: na fase boss o painel compacta (sem objetivos/hazard)
 	# para não sobrepor banner e barra de HP do boss.
 	var in_preparation := run_manager.phase == RunManager.Phase.PREPARATION
@@ -840,6 +1008,12 @@ func _spawn_selected_boss() -> void:
 	if dev != null:
 		selected_boss_id = str(dev.get("selected_boss_id"))
 		hp_multiplier = float(dev.get("boss_hp_multiplier"))
+	if _mode_id != "normal":
+		# Modos especiais sempre enfrentam o boss dono do terreno do
+		# segmento (Troca de Boss/manual não se aplica); HP manual segue debug.
+		selected_boss_id = str(_terrain_config.get("boss_id", selected_boss_id))
+		var manual := float(dev.get("manual_hp_adjustment")) if dev != null else 1.0
+		hp_multiplier = float(_terrain_config.get("boss_hp_multiplier", 1.0)) * manual
 
 	_spawned_boss_id = selected_boss_id
 	_boss_config = BossCatalog.get_boss(selected_boss_id)
@@ -867,6 +1041,7 @@ func _spawn_selected_boss() -> void:
 		"level_scale": float(scale.get("level_scale", 1.0)),
 		"early_scale": float(scale.get("early_scale", 1.0)),
 		"expert_scale": float(scale.get("expert_scale", 1.0)),
+		"mode_scale": float(scale.get("mode_scale", 1.0)),
 		"total_multiplier": total_multiplier,
 		"summon_mode": run_manager.summon_mode if run_manager != null else "",
 	}
@@ -971,6 +1146,23 @@ func _handle_early_summon_input() -> void:
 func _restart_encounter() -> void:
 	_close_level_up_for_end()
 	_clear_projectiles()
+	if _mode_id != "normal":
+		# Reiniciar modo especial = run nova do mesmo modo (Diário mantém
+		# a seed do dia). Se o terreno inicial difere, recarrega a cena.
+		var dev := get_node_or_null("/root/DevMode")
+		var config := _fresh_mode_config(_mode_id)
+		if dev != null:
+			_mode_session = dev.call("begin_mode_session", _mode_id, config)
+			dev.set("manual_hp_adjustment", 1.0)
+		var initial_terrain := str(config.get("terrain_id", TerrainCatalog.DEFAULT_TERRAIN_ID))
+		if initial_terrain != str(_terrain_config.get("id", "")):
+			if dev != null:
+				dev.call("select_terrain", initial_terrain, true)
+			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+			get_tree().reload_current_scene()
+			return
+		_resolve_meta()
+		_segment_config = _compute_segment_config()
 
 	_last_player_hp = -1.0
 	player.global_position = _player_spawn
@@ -1104,6 +1296,95 @@ func _on_boss_state_changed(state_name: String) -> void:
 		audio.call("play_sfx", "boss_attack", randf_range(0.88, 1.12))
 
 
+func _current_credit_reason() -> String:
+	var reason := _initial_credit_reason
+	var dev := get_node_or_null("/root/DevMode")
+	if reason.is_empty() and run_manager != null and not run_manager.dev_taint_reason.is_empty():
+		reason = run_manager.dev_taint_reason
+	elif reason.is_empty() and dev != null and not str(dev.get("run_taint_reason")).is_empty():
+		reason = str(dev.get("run_taint_reason"))
+	elif reason.is_empty() and run_manager != null and run_manager.summon_mode == "dev":
+		reason = "boss spawnado pelo Modo Dev"
+	elif reason.is_empty() and dev != null and not is_equal_approx(float(dev.get("manual_hp_adjustment")), 1.0):
+		reason = "ajuste manual de HP do hub (debug)"
+	elif reason.is_empty() and (bool(player.get("god_mode")) or bool(player.get("fly_mode"))):
+		reason = "god mode/voo ativo"
+	return reason
+
+
+## Boss Rush/Endless: boss intermediário não encerra a run. Acumula
+## recompensa/estatísticas, cura parcial e recarrega a cena no próximo
+## terreno (build, nível, HP e moedas de fallback são restaurados).
+func _advance_mode_segment() -> void:
+	_advancing_segment = true
+	_run_ended = true
+	var reward := run_manager.calculate_reward(true, 0.0)
+	var now_msec := Time.get_ticks_msec()
+	var segment_duration := maxf(0.0, float(now_msec - _run_started_msec) / 1000.0)
+	var segment_boss_seconds := maxf(0.0, float(now_msec - _boss_started_msec) / 1000.0) \
+		if _boss_started_msec > 0 else 0.0
+	var boss_victories: Dictionary = (_mode_session.get("boss_victories_by_id", {}) as Dictionary).duplicate(true) \
+		if _mode_session.get("boss_victories_by_id", {}) is Dictionary else {}
+	boss_victories[_spawned_boss_id] = int(boss_victories.get(_spawned_boss_id, 0)) + 1
+	var terrain_segments: Dictionary = (_mode_session.get("terrain_segments_by_id", {}) as Dictionary).duplicate(true) \
+		if _mode_session.get("terrain_segments_by_id", {}) is Dictionary else {}
+	var terrain_id := str(_terrain_config.get("id", ""))
+	terrain_segments[terrain_id] = int(terrain_segments.get(terrain_id, 0)) + 1
+	var terrain_victories: Dictionary = (_mode_session.get("terrain_victories_by_id", {}) as Dictionary).duplicate(true) \
+		if _mode_session.get("terrain_victories_by_id", {}) is Dictionary else {}
+	terrain_victories[terrain_id] = int(terrain_victories.get(terrain_id, 0)) + 1
+	var heal_fraction := float(_segment_config.get("heal_fraction", 0.25))
+	var hp_ratio := clampf(float(player.get("current_hp")) / maxf(1.0, float(player.get("max_hp"))), 0.0, 1.0)
+	var health := player.get_node_or_null("Health")
+	var updates := {
+		"accumulated_coins": int(_mode_session.get("accumulated_coins", 0)) + int(reward.get("total_coins", 0)),
+		"bosses_defeated": int(_mode_session.get("bosses_defeated", 0)) + 1,
+		"boss_victories_by_id": boss_victories,
+		"terrain_segments_by_id": terrain_segments,
+		"terrain_victories_by_id": terrain_victories,
+		"elapsed_before_segment": float(_mode_session.get("elapsed_before_segment", 0.0)) + segment_duration,
+		"preparation_before_segment": float(_mode_session.get("preparation_before_segment", 0.0)) + run_manager.preparation_elapsed_at_boss,
+		"boss_seconds_before_segment": float(_mode_session.get("boss_seconds_before_segment", 0.0)) + segment_boss_seconds,
+		"damage_taken_before_segment": float(_mode_session.get("damage_taken_before_segment", 0.0)) + _damage_taken,
+		"boss_damage_dealt_before_segment": float(_mode_session.get("boss_damage_dealt_before_segment", 0.0)) + _boss_damage_dealt,
+		"boss_damage_events_before_segment": int(_mode_session.get("boss_damage_events_before_segment", 0)) + _boss_fight_damage_events,
+		"early_summons_before_segment": int(_mode_session.get("early_summons_before_segment", 0)) + (1 if run_manager.summon_mode == "early" else 0),
+		"progress": run_manager.export_progress(),
+		"build_state": run_build.export_build_state(),
+		"hp_ratio": clampf(hp_ratio + heal_fraction, 0.05, 1.0),
+		"shield_hp": float(health.get("shield_hp")) if health != null else 0.0,
+		"credit_reason": _current_credit_reason(),
+		"started_fresh": false,
+	}
+	if _mode_id == "boss_rush":
+		updates["segment_index"] = int(_mode_session.get("segment_index", 0)) + 1
+		updates["terrain_id"] = str(GameModeCatalogScript.boss_rush_segment(int(updates["segment_index"])).get("terrain_id", ""))
+	else:
+		updates["cycle"] = int(_mode_session.get("cycle", 1)) + 1
+		updates["terrain_id"] = str(GameModeCatalogScript.endless_cycle(int(updates["cycle"])).get("terrain_id", ""))
+	for key in updates:
+		_mode_session[key] = updates[key]
+	var dev := get_node_or_null("/root/DevMode")
+	if dev != null:
+		dev.call("update_mode_session", updates)
+		dev.call("select_terrain", str(updates["terrain_id"]), true)
+		var next_terrain := TerrainCatalog.get_terrain(str(updates["terrain_id"]))
+		dev.set("selected_boss_id", str(next_terrain.get("boss_id", "")))
+		dev.set("boss_hp_multiplier", float(next_terrain.get("boss_hp_multiplier", 1.0)) * float(dev.get("manual_hp_adjustment")))
+	_show_banner(
+		"BOSS DERROTADO! +%d moedas acumuladas\nCura de %.0f%% • próximo: %s" % [
+			int(reward.get("total_coins", 0)), heal_fraction * 100.0,
+			str(TerrainCatalog.get_terrain(str(updates["terrain_id"])).get("display_name", "")),
+		],
+		Color(0.45, 0.95, 1.0), 1.6
+	)
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	get_tree().create_timer(1.6).timeout.connect(func():
+		if is_inside_tree():
+			get_tree().reload_current_scene()
+	)
+
+
 func _on_boss_defeated() -> void:
 	var audio := get_node_or_null("/root/AudioManager")
 	if audio != null:
@@ -1123,6 +1404,11 @@ func _on_boss_defeated() -> void:
 		_spawn_ring.visible = false
 	if run_manager != null:
 		run_manager.mark_boss_defeated()
+	var has_next_segment := _mode_id == "endless" \
+		or (_mode_id == "boss_rush" and int(_mode_session.get("segment_index", 0)) < 3)
+	if has_next_segment:
+		_advance_mode_segment()
+		return
 	_run_ended = true
 	_record_run_result(true)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -1188,26 +1474,17 @@ func _record_run_result(victory: bool) -> void:
 	_run_panel.visible = false
 	var terrain_id := str(_terrain_config.get("id", ""))
 	var terrain_boss_id := str(_terrain_config.get("boss_id", ""))
-	var legitimate := victory and not _spawned_boss_id.is_empty() and _spawned_boss_id == terrain_boss_id
+	# Só o Normal conclui/desbloqueia terreno; modos especiais têm
+	# recompensa/recordes próprios e nunca pulam a progressão.
+	var legitimate := _mode_id == "normal" and victory and not _spawned_boss_id.is_empty() and _spawned_boss_id == terrain_boss_id
 	var meta := get_node_or_null("/root/MetaProgression")
 	var swap_boss_id := str(meta.call("get_boss_swap", terrain_id)) if meta != null else ""
 	var boss_is_legit := _spawned_boss_id == terrain_boss_id \
-		or (not swap_boss_id.is_empty() and _spawned_boss_id == swap_boss_id) \
+		or (_mode_id == "normal" and not swap_boss_id.is_empty() and _spawned_boss_id == swap_boss_id) \
 		or _spawned_boss_id.is_empty()
 	var dev := get_node_or_null("/root/DevMode")
-	var manual_hp := float(dev.get("manual_hp_adjustment")) if dev != null else 1.0
-	var credit_reason := _initial_credit_reason
-	if credit_reason.is_empty() and not run_manager.dev_taint_reason.is_empty():
-		credit_reason = run_manager.dev_taint_reason
-	elif credit_reason.is_empty() and dev != null and not str(dev.get("run_taint_reason")).is_empty():
-		credit_reason = str(dev.get("run_taint_reason"))
-	elif credit_reason.is_empty() and run_manager.summon_mode == "dev":
-		credit_reason = "boss spawnado pelo Modo Dev"
-	elif credit_reason.is_empty() and not is_equal_approx(manual_hp, 1.0):
-		credit_reason = "ajuste manual de HP do hub (debug)"
-	elif credit_reason.is_empty() and (bool(player.get("god_mode")) or bool(player.get("fly_mode"))):
-		credit_reason = "god mode/voo ativo"
-	elif credit_reason.is_empty() and not boss_is_legit:
+	var credit_reason := _current_credit_reason()
+	if credit_reason.is_empty() and not boss_is_legit:
 		credit_reason = "boss manual de debug"
 	var credit_eligible := credit_reason.is_empty()
 	var boss_hp_fraction := 1.0
@@ -1219,12 +1496,27 @@ func _record_run_result(victory: bool) -> void:
 		boss_hp_fraction = 0.0
 	var reward := run_manager.calculate_reward(victory, boss_hp_fraction)
 	var fallback_coins := run_build.run_coins if run_build != null else 0
+	var accumulated_coins := int(_mode_session.get("accumulated_coins", 0))
+	var completion_bonus := 0
+	if _mode_id == "boss_rush" and victory:
+		completion_bonus = GameModeCatalogScript.BOSS_RUSH_COMPLETION_BONUS
+		if _expert_mode:
+			completion_bonus = int(round(float(completion_bonus) * 1.5))
 	var next_id := TerrainCatalog.get_next_terrain_id(terrain_id)
 	var now_msec := Time.get_ticks_msec()
-	var duration_seconds := maxf(0.0, float(now_msec - _run_started_msec) / 1000.0) \
-		if _run_started_msec > 0 else 0.0
-	var boss_seconds := maxf(0.0, float(now_msec - _boss_started_msec) / 1000.0) \
-		if _boss_started_msec > 0 else 0.0
+	var duration_seconds := float(_mode_session.get("elapsed_before_segment", 0.0)) + (maxf(0.0, float(now_msec - _run_started_msec) / 1000.0) if _run_started_msec > 0 else 0.0)
+	var boss_seconds := float(_mode_session.get("boss_seconds_before_segment", 0.0)) + (maxf(0.0, float(now_msec - _boss_started_msec) / 1000.0) if _boss_started_msec > 0 else 0.0)
+	var bosses_defeated := int(_mode_session.get("bosses_defeated", 0))
+	if victory and _mode_id in ["normal", "daily", "boss_rush"]:
+		bosses_defeated += 1
+	var boss_victories: Dictionary = (_mode_session.get("boss_victories_by_id", {}) as Dictionary).duplicate(true) if _mode_session.get("boss_victories_by_id", {}) is Dictionary else {}
+	var terrain_segments: Dictionary = (_mode_session.get("terrain_segments_by_id", {}) as Dictionary).duplicate(true) if _mode_session.get("terrain_segments_by_id", {}) is Dictionary else {}
+	var terrain_victories: Dictionary = (_mode_session.get("terrain_victories_by_id", {}) as Dictionary).duplicate(true) if _mode_session.get("terrain_victories_by_id", {}) is Dictionary else {}
+	if _mode_id in ["boss_rush", "endless"]:
+		terrain_segments[terrain_id] = int(terrain_segments.get(terrain_id, 0)) + 1
+		if victory and not _spawned_boss_id.is_empty():
+			boss_victories[_spawned_boss_id] = int(boss_victories.get(_spawned_boss_id, 0)) + 1
+			terrain_victories[terrain_id] = int(terrain_victories.get(terrain_id, 0)) + 1
 	var detailed := run_manager.detailed_stats()
 	var synergy_ids: Array = []
 	var evolution_ids: Array = []
@@ -1244,14 +1536,28 @@ func _record_run_result(victory: bool) -> void:
 		"terrain_name": str(_terrain_config.get("display_name", terrain_id)),
 		"boss_id": _spawned_boss_id,
 		"boss_name": str(_boss_config.get("display_name", _terrain_config.get("boss_label", ""))),
-		"boss_swap": not swap_boss_id.is_empty() and _spawned_boss_id == swap_boss_id,
+		"boss_swap": _mode_id == "normal" and not swap_boss_id.is_empty() and _spawned_boss_id == swap_boss_id,
+		"mode_id": _mode_id,
+		"mode_name": GameModeCatalogScript.mode_name(_mode_id),
+		"seed": int(_mode_session.get("seed", 0)),
+		"mode_date": str(_mode_session.get("date", "")),
+		"cycle": int(_mode_session.get("cycle", 1)) if _mode_id == "endless" else 0,
+		"segment_index": int(_mode_session.get("segment_index", 0)) if _mode_id == "boss_rush" else 0,
+		"bosses_defeated": bosses_defeated,
+		"modifier_ids": _modifier_ids.duplicate(),
+		"modifier_names": GameModeCatalogScript.modifier_names(_modifier_ids),
+		"starting_card_ids": (_mode_session.get("starting_card_ids", []) as Array).duplicate() if _mode_session.get("starting_card_ids", []) is Array else [],
+		"score": GameModeCatalogScript.daily_score(victory, run_manager.kills, run_manager.level, duration_seconds) if _mode_id == "daily" else 0,
+		"boss_victories_by_id": boss_victories,
+		"terrain_segments_by_id": terrain_segments,
+		"terrain_victories_by_id": terrain_victories,
 		"character_id": str(_character_config.get("id", "tsuba")),
 		"character_name": str(_character_config.get("name", "Tsuba")),
 		"expert_mode": _expert_mode,
 		"summon_mode": run_manager.summon_mode,
-		"early_summon": run_manager.summon_mode == "early",
+		"early_summon": run_manager.summon_mode == "early" or int(_mode_session.get("early_summons_before_segment", 0)) > 0,
 		"preparation_seconds": run_manager.duration_seconds,
-		"preparation_elapsed": run_manager.preparation_elapsed_at_boss if run_manager.summon_mode != "" else run_manager.elapsed,
+		"preparation_elapsed": float(_mode_session.get("preparation_before_segment", 0.0)) + (run_manager.preparation_elapsed_at_boss if run_manager.summon_mode != "" else run_manager.elapsed),
 		"preparation_remaining": run_manager.preparation_remaining_at_boss if run_manager.summon_mode != "" else run_manager.time_remaining,
 		"level": run_manager.level,
 		"kills": run_manager.kills,
@@ -1264,8 +1570,8 @@ func _record_run_result(victory: bool) -> void:
 		"duration_seconds": duration_seconds,
 		"boss_seconds": boss_seconds,
 		"boss_encountered": _boss_encountered,
-		"boss_damage_events": _boss_fight_damage_events,
-		"no_boss_damage": victory and _boss_encountered and _boss_fight_damage_events == 0,
+		"boss_damage_events": int(_mode_session.get("boss_damage_events_before_segment", 0)) + _boss_fight_damage_events,
+		"no_boss_damage": victory and _boss_encountered and int(_mode_session.get("boss_damage_events_before_segment", 0)) + _boss_fight_damage_events == 0,
 		"xp_collected": run_manager.total_xp_collected,
 		"kills_by_archetype": detailed.get("kills_by_archetype", {}),
 		"encounters_by_archetype": detailed.get("encounters_by_archetype", {}),
@@ -1276,8 +1582,8 @@ func _record_run_result(victory: bool) -> void:
 		"events_completed_by_type": detailed.get("events_completed_by_type", {}),
 		"synergy_ids": synergy_ids,
 		"evolution_ids": evolution_ids,
-		"damage_dealt": float(detailed.get("damage_dealt_to_enemies", 0.0)) + _boss_damage_dealt,
-		"damage_taken": _damage_taken,
+		"damage_dealt": float(detailed.get("damage_dealt_to_enemies", 0.0)) + float(_mode_session.get("boss_damage_dealt_before_segment", 0.0)) + _boss_damage_dealt,
+		"damage_taken": float(_mode_session.get("damage_taken_before_segment", 0.0)) + _damage_taken,
 		"hazard_id": str(_terrain_config.get("hazard_id", "")),
 		"hazard_name": str(_terrain_config.get("hazard_name", "")),
 		"hazard_seconds": run_manager.hazard_seconds,
@@ -1289,9 +1595,12 @@ func _record_run_result(victory: bool) -> void:
 		"boss_scale": _boss_scale_breakdown.duplicate(true),
 		"base_coins": int(reward.get("base_coins", 0)),
 		"bonus_coins": int(reward.get("bonus_coins", 0)),
+		"mode_bonus_coins": int(reward.get("mode_bonus_coins", 0)),
+		"accumulated_coins": accumulated_coins,
+		"completion_bonus_coins": completion_bonus,
 		"expert_bonus_coins": int(reward.get("expert_bonus_coins", 0)),
 		"fallback_coins": fallback_coins,
-		"total_coins": int(reward.get("total_coins", 0)) + fallback_coins,
+		"total_coins": accumulated_coins + completion_bonus + int(reward.get("total_coins", 0)) + fallback_coins,
 		"credited_coins": 0,
 		"next_terrain_id": next_id,
 		"unlocked_terrain_id": "",
@@ -1305,19 +1614,37 @@ func _record_run_result(victory: bool) -> void:
 		_last_run_result["already_credited"] = bool(outcome.get("already_credited", false))
 		_last_run_result["achievement_unlocks"] = outcome.get("achievement_unlocks", [])
 		_last_run_result["achievement_reward_coins"] = int(outcome.get("achievement_reward_coins", 0))
+		_last_run_result["daily_bonus_coins"] = int(outcome.get("daily_bonus_coins", 0))
+		_last_run_result["daily_training_repeat"] = bool(outcome.get("daily_training_repeat", false))
+		_last_run_result["mode_records"] = outcome.get("mode_records", {})
+		if int(outcome.get("daily_bonus_coins", 0)) > 0:
+			_last_run_result["total_coins"] = int(_last_run_result.get("total_coins", 0)) + int(outcome.get("daily_bonus_coins", 0))
 	if not newly_unlocked.is_empty():
 		_last_run_result["unlocked_terrain_id"] = newly_unlocked
 		_last_run_result["unlocked_terrain_name"] = str(TerrainCatalog.get_terrain(newly_unlocked).get("display_name", newly_unlocked))
 	if dev != null:
 		dev.set("last_run_result", _last_run_result.duplicate(true))
+		dev.call("clear_mode_session")
 	_show_end_summary(victory, legitimate and credit_eligible, newly_unlocked)
 
 
 func _show_end_summary(victory: bool, legitimate: bool, newly_unlocked: String) -> void:
-	_end_title_label.text = "VITÓRIA!" if victory else "DERROTA"
+	_end_title_label.text = ("VITÓRIA!" if victory else "DERROTA") + (" — " + GameModeCatalogScript.mode_name(_mode_id) if _mode_id != "normal" else "")
 	_end_title_label.modulate = Color(0.45, 0.95, 1.0) if victory else Color(1.0, 0.45, 0.4)
 	var lines: Array[String] = []
 	lines.append("%s — %s" % [str(_last_run_result.get("terrain_name", "")), str(_last_run_result.get("boss_name", ""))])
+	if _mode_id == "boss_rush":
+		lines.append("Bosses derrotados: %d/4 • tempo total %s" % [int(_last_run_result.get("bosses_defeated", 0)), _format_time(float(_last_run_result.get("duration_seconds", 0.0)))])
+	elif _mode_id == "endless":
+		lines.append("Sobreviveu %s • ciclo %d • bosses derrotados %d" % [_format_time(float(_last_run_result.get("duration_seconds", 0.0))), int(_last_run_result.get("cycle", 1)), int(_last_run_result.get("bosses_defeated", 0))])
+	elif _mode_id == "daily":
+		lines.append("Seed %d • %s • %d pts" % [int(_last_run_result.get("seed", 0)), str(_last_run_result.get("mode_date", "")), int(_last_run_result.get("score", 0))])
+		if not _modifier_ids.is_empty():
+			lines.append(GameModeCatalogScript.modifiers_summary(_modifier_ids))
+		if int(_last_run_result.get("daily_bonus_coins", 0)) > 0:
+			lines.append("Bônus diário resgatado: +%d moedas" % int(_last_run_result.get("daily_bonus_coins", 0)))
+		elif bool(_last_run_result.get("daily_training_repeat", false)):
+			lines.append("Treino: bônus diário de hoje já resgatado.")
 	if bool(_last_run_result.get("early_summon", false)):
 		lines.append("Boss invocado antecipadamente (%s restantes)" % _format_time(float(_last_run_result.get("preparation_remaining", 0.0))))
 	if bool(_last_run_result.get("expert_mode", false)):
@@ -1330,6 +1657,14 @@ func _show_end_summary(victory: bool, legitimate: bool, newly_unlocked: String) 
 	var parts: Array[String] = ["base %d" % int(_last_run_result.get("base_coins", 0))]
 	if int(_last_run_result.get("bonus_coins", 0)) > 0:
 		parts.append("invocação +%d" % int(_last_run_result.get("bonus_coins", 0)))
+	if int(_last_run_result.get("accumulated_coins", 0)) > 0:
+		parts.append("segmentos anteriores %d" % int(_last_run_result.get("accumulated_coins", 0)))
+	if int(_last_run_result.get("completion_bonus_coins", 0)) > 0:
+		parts.append("conclusão +%d" % int(_last_run_result.get("completion_bonus_coins", 0)))
+	if int(_last_run_result.get("mode_bonus_coins", 0)) > 0:
+		parts.append("modificadores +%d" % int(_last_run_result.get("mode_bonus_coins", 0)))
+	if int(_last_run_result.get("daily_bonus_coins", 0)) > 0:
+		parts.append("bônus diário +%d" % int(_last_run_result.get("daily_bonus_coins", 0)))
 	if int(_last_run_result.get("expert_bonus_coins", 0)) > 0:
 		parts.append("expert +%d" % int(_last_run_result.get("expert_bonus_coins", 0)))
 	if int(_last_run_result.get("objective_bonus_coins", 0)) > 0:
@@ -1358,8 +1693,10 @@ func _show_end_summary(victory: bool, legitimate: bool, newly_unlocked: String) 
 		lines.append("Saldo na loja: %d moedas" % int(meta.get("coins")))
 	if not bool(_last_run_result.get("credit_eligible", false)):
 		lines.append("Run de debug (%s): sem moedas nem conclusão." % str(_last_run_result.get("credit_reason", "")))
-	elif victory and not legitimate:
+	elif victory and not legitimate and _mode_id == "normal":
 		lines.append("Troca de Boss: terreno já concluído, sem desbloqueio novo.")
+	elif _mode_id != "normal":
+		lines.append("Modo especial: não conclui/desbloqueia terreno.")
 	if not newly_unlocked.is_empty():
 		lines.append("Novo terreno desbloqueado: %s!" % str(_last_run_result.get("unlocked_terrain_name", "")))
 	elif victory and legitimate:
@@ -1371,7 +1708,7 @@ func _show_end_summary(victory: bool, legitimate: bool, newly_unlocked: String) 
 	var dev := get_node_or_null("/root/DevMode")
 	var next_id := str(_last_run_result.get("next_terrain_id", ""))
 	var can_advance := false
-	if victory and not next_id.is_empty() and dev != null:
+	if _mode_id == "normal" and victory and not next_id.is_empty() and dev != null:
 		can_advance = bool(TerrainCatalog.get_terrain(next_id).get("available", true)) and bool(dev.call("is_terrain_unlocked", next_id))
 	_next_terrain_btn.visible = can_advance
 	if can_advance:

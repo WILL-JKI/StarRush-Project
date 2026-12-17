@@ -71,6 +71,17 @@ No painel de terrenos do hub, **Abrir Loja** mostra saldo, personagem e estatís
 
 A loja vende desbloqueios horizontais, não status permanente. O **Modo Expert** liga/desliga no hub ou na loja e aparece no HUD e no resultado. A **Troca de Boss** nunca conclui nem desbloqueia terreno pela primeira vez. Tudo persiste em `user://starrush_save.json` (JSON versionado, com backup `.bak`, migração de saves antigos e recuperação de arquivo corrompido); o **F1** tem dar moedas de teste e resetar o save com confirmação.
 
+## Modos de jogo
+
+No painel do portal, escolha o modo antes do terreno (teclado/gamepad navegam nos botões):
+
+- **Normal** (sempre disponível): um terreno, preparação e o boss dele. É o único modo que conclui/desbloqueia terreno.
+- **Desafio Diário** (após concluir a Floresta 1): a seed da data local fixa terreno e personagem entre os desbloqueados, 3 modificadores legíveis (positivo/desafio/misto, ex.: XP Abundante, Horda Densa, Canhão de Vidro, Dash Infinito, Cartas Raras) e 2 cartas iniciais. Recompensa normal + **bônus de 150 moedas só na primeira vitória do dia**; repetir no mesmo dia é treino. Melhor score/data ficam salvos, sem servidor.
+- **Boss Rush** (após concluir as 4 Florestas): os 4 bosses em sequência, cada um no seu terreno/hazard, com preparação curta (90s, depois 75s), build mantida, cura de 35% entre bosses e timer total. Paga 55% da base de cada terreno por boss + 250 ao completar; morrer encerra (parcial do segmento atual + acumulado).
+- **Endless** (após concluir a Floresta 4): ciclos de 3 minutos de preparação + boss, girando pelos terrenos, com escala de inimigos/boss de +12% por ciclo, cura de 25% ao avançar e build mantida. Paga 50 + 30×ciclo moedas por boss; o objetivo é sobreviver — morrer encerra e grava o recorde de ciclo/tempo/abates.
+
+Modos especiais aceitam o Modo Expert empilhado, mostram recordes no hub/códice, entram no histórico com modo/seed/ciclo e têm conquistas próprias. Runs de debug (F1, HP manual, god/fly, modo ainda bloqueado) não creditam moedas nem recordes.
+
 ## Conquistas, códice e estatísticas
 
 No painel de terrenos do hub, **★ Códice / Conquistas / Estatísticas** abre um painel com abas (mouse, foco de teclado ou teclas **1–8**; **Esc** fecha):

@@ -299,8 +299,13 @@ static func synergy_hint_for(upgrade_id: String, stacks: Dictionary) -> String:
 ## (0 ofertas em 60 builds aleatórias simuladas). Habilidades pesam ×2,
 ## habilidade já possuída ×8 no total (foco de build) e o parceiro de
 ## evolução de uma habilidade com 2+ stacks pesa ×2.
-static func offer_weight(upgrade: Dictionary, stacks: Dictionary) -> float:
+static func offer_weight(
+	upgrade: Dictionary, stacks: Dictionary, rare_weight_multiplier: float = 1.0
+) -> float:
 	var weight := float(RARITY_WEIGHTS.get(str(upgrade.get("rarity", "comum")), 50.0))
+	# Modificador Cartas Raras (item 16): só raridades altas ganham peso.
+	if str(upgrade.get("rarity", "")) in ["raro", "épico"]:
+		weight *= clampf(rare_weight_multiplier, 0.5, 3.0)
 	var upgrade_id := str(upgrade.get("id", ""))
 	if str(upgrade.get("category", "")) == "habilidade":
 		weight *= 2.0
@@ -325,7 +330,8 @@ static func draw_offers(
 	count: int = 3,
 	rng: RandomNumberGenerator = null,
 	unlocked_ids: Array = [],
-	excluded_ids: Array = []
+	excluded_ids: Array = [],
+	rare_weight_multiplier: float = 1.0
 ) -> Array[Dictionary]:
 	var random := rng if rng != null else RandomNumberGenerator.new()
 	if rng == null:
@@ -351,11 +357,11 @@ static func draw_offers(
 	while offers.size() < count and not pool.is_empty():
 		var total := 0.0
 		for upgrade in pool:
-			total += offer_weight(upgrade, stacks)
+			total += offer_weight(upgrade, stacks, rare_weight_multiplier)
 		var roll := random.randf() * total
 		var chosen_index := pool.size() - 1
 		for i in range(pool.size()):
-			roll -= offer_weight(pool[i], stacks)
+			roll -= offer_weight(pool[i], stacks, rare_weight_multiplier)
 			if roll <= 0.0:
 				chosen_index = i
 				break

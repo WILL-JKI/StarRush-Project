@@ -342,7 +342,7 @@ func _refresh_tutorial() -> void:
 	var texts := [
 		"① Mova-se com %s e gire a câmera com %s.\nAproxime-se da PORTA: TERRENOS e pressione %s." % [
 			"analógico esquerdo" if gamepad else "WASD", "analógico direito" if gamepad else "mouse", pr.call("interact")],
-		"② No painel, escolha a Floresta 1. A loja fica fora da run:\ncompre personagens, habilidades e opções com moedas.",
+		"② No painel, escolha o modo e a Floresta 1. A loja fica fora da run:\ncompre personagens, habilidades e opções com moedas.",
 		"③ Na preparação: %s atira, %s dá dash\n(toque) ou corre (segurar), %s pula." % [
 			pr.call("primary_attack"), pr.call("dash"), pr.call("jump")],
 		"④ Derrote monstros e colete as gemas verdes de XP.\nLeia o hazard do terreno no HUD e os objetivos opcionais.",
@@ -953,7 +953,10 @@ LEITURA DE COMBATE
 Telegraph amarelo/vermelho = saia da área ou pule/dash. Círculo verde/ciano = zona segura. Escudeiro quase não toma dano de frente: flanqueie. Atirador é bloqueado por cobertura.
 
 TERRENOS E OBJETIVOS
-Cada Floresta tem props, hazard e 3 objetivos secundários opcionais no HUD. Poças de Geleia desaceleram; Conduítes descarregam após telegraph; Círculos do Compasso buffam dano/cadência; sombra do Eclipse desacelera e luz acelera. Objetivos pagam moedas bônus e nunca bloqueiam o próximo terreno."""
+Cada Floresta tem props, hazard e 3 objetivos secundários opcionais no HUD. Poças de Geleia desaceleram; Conduítes descarregam após telegraph; Círculos do Compasso buffam dano/cadência; sombra do Eclipse desacelera e luz acelera. Objetivos pagam moedas bônus e nunca bloqueiam o próximo terreno.
+
+MODOS
+Normal: um terreno + boss. Desafio Diário (após Floresta 1): seed da data fixa terreno/personagem/modificadores/cartas; bônus de 150 só na 1ª vitória do dia, repetir é treino. Boss Rush (após as 4 Florestas): 4 bosses em sequência com preparação curta, build mantida e cura parcial. Endless (após Floresta 4): ciclos de 3min + boss com escala crescente; sobreviva o máximo."""
 	box.add_child(text)
 	var tutorial_btn := _menu_button("Rever tutorial contextual", "HelpTutorial")
 	tutorial_btn.pressed.connect(func():
@@ -1236,7 +1239,10 @@ LEITURA DE COMBATE
 Telegraph amarelo/vermelho = saia da área ou pule/dash. Círculo verde/ciano = zona segura. Escudeiro quase não toma dano de frente: flanqueie. Atirador é bloqueado por cobertura.
 
 TERRENOS E OBJETIVOS
-Cada Floresta tem props, hazard e 3 objetivos secundários opcionais no HUD. Poças de Geleia desaceleram; Conduítes descarregam após telegraph; Círculos do Compasso buffam dano/cadência; sombra do Eclipse desacelera e luz acelera. Objetivos pagam moedas bônus e nunca bloqueiam o próximo terreno.""" % [
+Cada Floresta tem props, hazard e 3 objetivos secundários opcionais no HUD. Poças de Geleia desaceleram; Conduítes descarregam após telegraph; Círculos do Compasso buffam dano/cadência; sombra do Eclipse desacelera e luz acelera. Objetivos pagam moedas bônus e nunca bloqueiam o próximo terreno.
+
+MODOS
+Normal: um terreno + boss. Desafio Diário (após Floresta 1): seed da data fixa terreno/personagem/modificadores/cartas; bônus de 150 só na 1ª vitória do dia, repetir é treino. Boss Rush (após as 4 Florestas): 4 bosses em sequência com preparação curta, build mantida e cura parcial. Endless (após Floresta 4): ciclos de 3min + boss com escala crescente; sobreviva o máximo.""" % [
 		"gamepad" if gamepad else "teclado/mouse",
 		move_text, camera_text, zoom_text,
 		_prompt("primary_attack"), _prompt("jump"),
