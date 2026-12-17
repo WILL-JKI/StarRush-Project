@@ -28,18 +28,20 @@ debug_hub -> selecionar terreno -> boss_arena (preparação com timer/monstros/X
 
 Cada terreno tem duração de preparação, boss próprio e tema visual, e os terrenos desbloqueiam em sequência servindo como nível de dificuldade:
 
-| Terreno | Preparação | Boss | Desbloqueio |
-| --- | --- | --- | --- |
-| Floresta 1 | 5 min | Rei Geleia | Liberada |
-| Floresta 2 | 10 min | The Destroyer | Concluir a Floresta 1 |
-| Floresta 3 | 10 min | Aurelia & Serena | Concluir a Floresta 2 |
-| Floresta 4 | 10 min | Vesper, a Tecelã do Eclipse | Concluir a Floresta 3 |
+| Terreno | Identidade / hazard | Preparação | Boss | Desbloqueio |
+| --- | --- | --- | --- | --- |
+| Floresta 1 | Clareira Gelatinosa — Poças de Geleia desaceleram | 5 min | Rei Geleia | Liberada |
+| Floresta 2 | Fundição Abandonada — Conduítes Elétricos descarregam | 10 min | The Destroyer | Concluir a Floresta 1 |
+| Floresta 3 | Palco do Compasso — círculos buffam dano/cadência | 10 min | Aurelia & Serena | Concluir a Floresta 2 |
+| Floresta 4 | Jardim do Eclipse — sombra desacelera, luz acelera | 10 min | Vesper, a Tecelã do Eclipse | Concluir a Floresta 3 |
+
+Cada terreno também tem **3 objetivos secundários opcionais** no HUD (elites, eventos, gemas, abates, itens, nível, uso do hazard ou invocação antecipada), pagando moedas bônus e às vezes um item. Eles aparecem nos cartões do hub e no resultado, mas nunca bloqueiam a conclusão nem o próximo terreno. Props como cogumelos, cristais, pilares e obeliscos são cobertura sólida; só as cortinas da Floresta 3 são decorativas.
 
 Selecionar um terreno sincroniza o boss e o multiplicador de HP de dificuldade; o ajuste manual de HP do hub multiplica por cima (ajuste ≠ 1.0x é debug: a run não credita moedas nem conclui). A troca manual de boss é override de debug, exceto com a **Troca de Boss** comprada em terreno já concluído, quando vira escolha legítima e persistida. Desbloqueios, conclusões, moedas e compras persistem no save (`user://starrush_save.json`); para testar a Floresta 2/3/4 sem jogar a anterior, use **F1** e os botões de desbloquear/concluir terrenos (só na sessão, sem gravar). Concluir a Floresta 4 registra a conclusão no save; não há Floresta 5 por enquanto.
 
 ## Preparação (run)
 
-Ao entrar na arena, começa a preparação: HUD com terreno, tempo restante, nível, barra de XP e abates. Monstros procedurais surgem em anel ao redor da Tsuba com densidade e força crescendo ao longo do timer (cap de 90–120 vivos conforme o terreno). Além de perseguidor, rápido e tanque, os arquétipos novos mudam a decisão de posicionamento: **atirador** mantém distância e dispara com telegraph (cobertura bloqueia), **investidor** telegrafa a linha e avança, **escudeiro** quase não toma dano de frente (flanqueie), **invocador** gera perseguidores e acelera aliados próximos, e **explosivo** acende o pavio e detona em área. Cada um entra num ponto da preparação e tem limite de vivos por tipo. **Elites** raros e maiores, com coroa e modificador legível (Veloz, Blindado, Explosivo ou Regenerador), pagam item + moedas bônus. **Eventos** de preparação — Enxame direcionado, Caçada a um elite e Chuva de Gemas — mostram objetivo no HUD e recompensam item + moedas. **Itens consumíveis** caem de elites/eventos e raramente da horda: coração de cura, ímã de XP, nova em área, escudo temporário, relógio que congela os monstros por 3s e moedas bônus; tudo some na transição para o boss. Derrotar monstros dropa gemas de XP com magnetismo; subir de nível pausa a run e abre a escolha de 1 entre 3 cartas de upgrade (clique ou teclas **1/2/3**; vários level ups enfileiram). Nos últimos 10 segundos, um aviso conta a chegada do boss. Ao zerar, os monstros e projéteis somem, as gemas de XP continuam coletáveis e o boss surge num anel de telegraph com ~2,2s de respiro (congelado e sem hurtbox) antes de atacar; level up pendente abre a escolha antes de a luta começar. **R** reinicia a run inteira.
+Ao entrar na arena, começa a preparação: HUD com terreno, tempo restante, nível, barra de XP, abates, estado do hazard do terreno e objetivos secundários. Monstros procedurais surgem em anel ao redor da Tsuba com densidade e força crescendo ao longo do timer (cap de 90–120 vivos conforme o terreno). Além de perseguidor, rápido e tanque, os arquétipos novos mudam a decisão de posicionamento: **atirador** mantém distância e dispara com telegraph (cobertura bloqueia), **investidor** telegrafa a linha e avança, **escudeiro** quase não toma dano de frente (flanqueie), **invocador** gera perseguidores e acelera aliados próximos, e **explosivo** acende o pavio e detona em área. Cada um entra num ponto da preparação e tem limite de vivos por tipo. **Elites** raros e maiores, com coroa e modificador legível (Veloz, Blindado, Explosivo ou Regenerador), pagam item + moedas bônus. **Eventos** de preparação — Enxame direcionado, Caçada a um elite e Chuva de Gemas — mostram objetivo no HUD e recompensam item + moedas. **Itens consumíveis** caem de elites/eventos e raramente da horda: coração de cura, ímã de XP, nova em área, escudo temporário, relógio que congela os monstros por 3s e moedas bônus; tudo some na transição para o boss. Derrotar monstros dropa gemas de XP com magnetismo; subir de nível pausa a run e abre a escolha de 1 entre 3 cartas de upgrade (clique ou teclas **1/2/3**; vários level ups enfileiram). Nos últimos 10 segundos, um aviso conta a chegada do boss. Ao zerar, os monstros e projéteis somem, as gemas de XP continuam coletáveis e o boss surge num anel de telegraph com ~2,2s de respiro (congelado e sem hurtbox) antes de atacar; level up pendente abre a escolha antes de a luta começar. **R** reinicia a run inteira.
 
 ### Invocação antecipada, escala e recompensa
 
@@ -109,7 +111,7 @@ O autoload `DevMode` (`core/dev_mode.gd`) abre um painel de debug com:
 - controles do boss atual (forçar fase 2, resetar e derrotar), encontrados pelo grupo `"boss"`;
 - terreno atual/desbloqueados/concluídos e botões para desbloquear/concluir na sessão (teste, sem gravar) ou restaurar o progresso do save;
 - save/loja: saldo, compras, personagem, expert, estatísticas, dar +500 moedas (teste) e resetar o save com confirmação;
-- controles da run: timer −60s/10s, spawnar o boss agora (debug, sem bônus), invocar antecipado legítimo (com bônus), limpar/spawnar monstros (arquétipos/elite/eventos/item), dar XP, upgrades, sinergias/evoluções/estratégia de teste e leitura de escala/último resultado;
+- controles da run: timer −60s/10s, spawnar o boss agora (debug, sem bônus), invocar antecipado legítimo (com bônus), limpar/spawnar monstros (arquétipos/elite/eventos/item), dar XP, upgrades, sinergias/evoluções/estratégia de teste, ativar o hazard do terreno, completar o próximo objetivo (run vira debug), trocar para o próximo terreno e leitura de escala/último resultado;
 - teleporte rápido entre hub, Boss Arena, planície natural e arena inicial.
 
 ## Estrutura do projeto
@@ -120,7 +122,8 @@ A organização é por entidade/funcionalidade. Evite criar pastas genéricas co
 res://
 ├── addons/                     # Plugins do editor (não mover)
 ├── arenas/                     # Hub de debug, Boss Arena e cenários de teste
-│   ├── terrain_catalog.gd      # Catálogo de terrenos (duração, boss, unlock, tema)
+│   ├── terrain_catalog.gd      # Catálogo de terrenos (duração, boss, unlock, tema, hazard, objetivos)
+│   ├── terrain_identity.gd     # Props e hazard próprios de cada terreno
 │   ├── debug_hub.tscn/.gd      # Cena principal, portais e seleção de terreno/boss
 │   ├── boss_arena.tscn/.gd     # Arena de combate; aplica tema e instancia o boss do terreno
 │   ├── arena.tscn              # Arena simples inicial

@@ -315,7 +315,7 @@ func _refresh_tutorial() -> void:
 		"① Mova-se com WASD e gire a câmera com o mouse.\nAproxime-se da PORTA: TERRENOS e pressione E.",
 		"② No painel, escolha a Floresta 1. A loja fica fora da run:\ncompre personagens, habilidades e opções com moedas.",
 		"③ Na preparação: clique esquerdo atira, Shift dá dash\n(toque) ou corre (segurar), Espaço pula.",
-		"④ Derrote monstros e colete as gemas verdes de XP.\nElites e eventos pagam itens e moedas bônus.",
+		"④ Derrote monstros e colete as gemas verdes de XP.\nLeia o hazard do terreno no HUD e os objetivos opcionais.",
 		"⑤ Ao subir de nível, escolha 1 de 3 cartas (clique ou 1/2/3).\nMonte sinergias para preparar a build contra o boss.",
 		"⑥ Quando o timer zerar o boss surge. Sentiu-se pronto antes?\nPressione B duas vezes para invocar com bônus de moedas.",
 	]
@@ -803,7 +803,10 @@ CONTROLES
 • Esc/P — pausa  •  F2 — configurações  •  H — ajuda  •  F1 — Modo Dev
 
 LEITURA DE COMBATE
-Telegraph amarelo/vermelho = saia da área ou pule/dash. Círculo verde/ciano = zona segura. Escudeiro quase não toma dano de frente: flanqueie. Atirador é bloqueado por cobertura."""
+Telegraph amarelo/vermelho = saia da área ou pule/dash. Círculo verde/ciano = zona segura. Escudeiro quase não toma dano de frente: flanqueie. Atirador é bloqueado por cobertura.
+
+TERRENOS E OBJETIVOS
+Cada Floresta tem props, hazard e 3 objetivos secundários opcionais no HUD. Poças de Geleia desaceleram; Conduítes descarregam após telegraph; Círculos do Compasso buffam dano/cadência; sombra do Eclipse desacelera e luz acelera. Objetivos pagam moedas bônus e nunca bloqueiam o próximo terreno."""
 	box.add_child(text)
 	var tutorial_btn := _menu_button("Rever tutorial contextual", "HelpTutorial")
 	tutorial_btn.pressed.connect(func():

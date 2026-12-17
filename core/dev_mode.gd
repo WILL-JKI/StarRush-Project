@@ -286,10 +286,14 @@ func _refresh_terrain_label() -> void:
 			str(character.get("name", "")),
 			"ON" if bool(meta.get("expert_enabled")) else "off",
 		]
-	_terrain_label.text = "Terreno atual: %s (%s, %s)\nDesbloqueados: %s\nConcluídos: %s" % [
+	_terrain_label.text = "Terreno atual: %s — %s (%s, %s)\n◆ %s: %s\nObjetivos: %s\nDesbloqueados: %s\nConcluídos: %s" % [
 		str(terrain.get("display_name", selected_terrain_id)),
+		str(terrain.get("identity_name", "")),
 		TerrainCatalog.format_duration(int(terrain.get("duration_seconds", 0))),
 		str(terrain.get("boss_label", "")),
+		str(terrain.get("hazard_name", "")),
+		str(terrain.get("hazard_description", "")),
+		TerrainCatalog.secondary_objective_summary(terrain),
 		", ".join(unlocked_names),
 		", ".join(completed_names) if not completed_names.is_empty() else "nenhum",
 	] + meta_text
@@ -304,14 +308,14 @@ func _refresh_meta_label() -> void:
 		return
 	var character: Dictionary = meta.call("get_selected_character")
 	var stats: Dictionary = meta.get("stats")
-	_meta_label.text = "Moedas: %d | Personagem: %s\nCompras: %s\nExpert: %s | Troca de boss: %s\nRuns %d (V %d / D %d) | Abates %d | Moedas ganhas %d\nSave: %s" % [
+	_meta_label.text = "Moedas: %d | Personagem: %s\nCompras: %s\nExpert: %s | Troca de boss: %s\nRuns %d (V %d / D %d) | Abates %d | Objetivos %d | Moedas ganhas %d\nSave: %s" % [
 		int(meta.get("coins")),
 		str(character.get("name", "")),
 		", ".join(meta.get("purchases")) if not (meta.get("purchases") as Array).is_empty() else "nenhuma",
 		"ON" if bool(meta.get("expert_enabled")) else ("comprado, off" if bool(meta.call("expert_unlocked")) else "não comprado"),
 		"comprada" if bool(meta.call("boss_swap_unlocked")) else "não comprada",
 		int(stats.get("runs", 0)), int(stats.get("victories", 0)), int(stats.get("defeats", 0)),
-		int(stats.get("kills", 0)), int(stats.get("coins_earned", 0)),
+		int(stats.get("kills", 0)), int(stats.get("objectives_completed", 0)), int(stats.get("coins_earned", 0)),
 		str(meta.get("save_path")),
 	]
 
@@ -365,6 +369,13 @@ func _refresh_run_label() -> void:
 			int(scale.get("level", 1)), int(scale.get("expected_level", 1)),
 			float(scale.get("level_scale", 1.0)), float(scale.get("early_scale", 1.0)),
 		]
+	var identity := get_tree().get_first_node_in_group("terrain_identity")
+	if identity != null and identity.has_method("status_text"):
+		extra_text += "\n" + str(identity.call("status_text"))
+	if manager.has_method("objective_status_text"):
+		var objective_text := str(manager.call("objective_status_text"))
+		if objective_text != "":
+			extra_text += "\n" + objective_text
 	if manager.has_method("event_status_text"):
 		var event_text := str(manager.call("event_status_text"))
 		if event_text != "":
@@ -399,6 +410,25 @@ func _get_boss() -> Node:
 	if current_scene != null and not current_scene.is_ancestor_of(boss):
 		return null
 	return boss
+
+
+## DevMode: avança para o próximo terreno (força seleção de teste) e
+## recarrega a arena se já estiver nela, para props/hazard trocarem juntos.
+func _cycle_terrain_for_test() -> void:
+	var terrains := TerrainCatalog.get_all()
+	if terrains.is_empty():
+		return
+	var index := TerrainCatalog.get_terrain_index(selected_terrain_id)
+	var next_terrain: Dictionary = terrains[(index + 1) % terrains.size()]
+	unlock_terrain(str(next_terrain.get("id", "")))
+	if not select_terrain(str(next_terrain.get("id", "")), true):
+		return
+	_refresh_terrain_label()
+	var scene := get_tree().current_scene
+	if scene != null and scene.scene_file_path.ends_with("boss_arena.tscn"):
+		_panel.visible = false
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+		get_tree().reload_current_scene()
 
 
 func _go_to_scene(scene_path: String) -> void:
@@ -630,6 +660,9 @@ func _build_ui() -> void:
 		{"label": "Evento: Caçada (elite)", "action": "event:hunt"},
 		{"label": "Evento: Chuva de Gemas", "action": "event:gem_rain"},
 		{"label": "Dropar Item Aleatório", "action": "item"},
+		{"label": "Ativar Hazard do Terreno Agora", "action": "terrain_hazard"},
+		{"label": "Completar Próximo Objetivo (debug)", "action": "terrain_objective"},
+		{"label": "Trocar para Próximo Terreno (teste)", "action": "cycle_terrain"},
 	]:
 		var run_btn := Button.new()
 		run_btn.text = entry["label"]
@@ -676,6 +709,15 @@ func _build_ui() -> void:
 					var build_strategy := _get_run_build()
 					if build_strategy != null:
 						build_strategy.call("set_strategy_options", true)
+				"terrain_hazard":
+					var identity := get_tree().get_first_node_in_group("terrain_identity")
+					if identity != null and identity.has_method("dev_trigger_hazard"):
+						identity.call("dev_trigger_hazard")
+				"terrain_objective":
+					if manager.has_method("dev_complete_objective"):
+						manager.call("dev_complete_objective")
+				"cycle_terrain":
+					_cycle_terrain_for_test()
 				"elite":
 					manager.call("dev_spawn_elite")
 				"item":

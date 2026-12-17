@@ -95,7 +95,7 @@ func _build_terrain_selection() -> void:
 		btn.name = "TerrainCard_" + terrain_id
 		btn.toggle_mode = true
 		btn.button_group = group
-		btn.custom_minimum_size = Vector2(158, 132)
+		btn.custom_minimum_size = Vector2(166, 168)
 		btn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		btn.add_theme_font_size_override("font_size", 13)
 		btn.pressed.connect(_on_terrain_card_pressed.bind(terrain_id))
@@ -218,11 +218,13 @@ func _refresh_terrain_selection() -> void:
 			status = "SELECIONADO"
 		else:
 			status = "Desbloqueado"
-		btn.text = "%s\nPreparação: %s\nBoss: %s\n%s\n%s" % [
+		btn.text = "%s\n%s\nPreparação: %s\nBoss: %s\n%s\n◆ %s\n%s" % [
 			str(terrain.get("display_name", terrain_id)),
+			str(terrain.get("identity_name", "")),
 			TerrainCatalog.format_duration(int(terrain.get("duration_seconds", 0))),
 			str(terrain.get("boss_label", "")),
 			str(terrain.get("difficulty_label", "")),
+			str(terrain.get("hazard_name", "")),
 			status,
 		]
 		btn.set_pressed_no_signal(terrain_id == selected_id)
@@ -234,9 +236,13 @@ func _refresh_terrain_selection() -> void:
 		var completed_count := 0
 		if dev != null:
 			completed_count = (dev.get("completed_terrain_ids") as Array).size()
-		_terrain_status_label.text = "%s — %s\nTerrenos concluídos: %d" % [
+		_terrain_status_label.text = "%s — %s\n%s\n◆ %s: %s\nObjetivos opcionais: %s\nTerrenos concluídos: %d" % [
 			str(selected.get("display_name", selected_id)),
+			str(selected.get("identity_name", "")),
 			str(selected.get("description", "")),
+			str(selected.get("hazard_name", "")),
+			str(selected.get("hazard_description", "")),
+			TerrainCatalog.secondary_objective_summary(selected),
 			completed_count,
 		]
 	_sync_boss_option_to_dev()

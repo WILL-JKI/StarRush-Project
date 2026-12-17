@@ -92,6 +92,15 @@ var _items: Array = []
 var _item_pool: Array = []
 var item_bonus_coins: int = 0
 var items_collected: int = 0
+## Objetivos secundários do terreno (item 12): opcionais, pagam moedas bônus
+## e às vezes um item; nunca bloqueiam desbloqueio nem conclusão.
+var objective_states: Array[Dictionary] = []
+var objective_bonus_coins: int = 0
+var objectives_completed: int = 0
+var gems_collected: int = 0
+var hazard_seconds: float = 0.0
+var boss_damage_events: int = 0
+var dev_objective_used: bool = false
 var elites_defeated: int = 0
 var events_completed: int = 0
 var active_event: Dictionary = {}
@@ -141,6 +150,13 @@ func start_run() -> void:
 	summon_mode = ""
 	item_bonus_coins = 0
 	items_collected = 0
+	objective_bonus_coins = 0
+	objectives_completed = 0
+	gems_collected = 0
+	hazard_seconds = 0.0
+	boss_damage_events = 0
+	dev_objective_used = false
+	_reset_objectives()
 	elites_defeated = 0
 	events_completed = 0
 	active_event = {}
@@ -244,6 +260,7 @@ func add_xp(amount: int) -> void:
 		pending_level_ups += 1
 		xp_to_next = xp_required_for_level(level)
 		level_up.emit(level, pending_level_ups)
+	_update_objectives()
 	stats_changed.emit()
 
 
@@ -299,6 +316,7 @@ func mark_boss_defeated() -> void:
 	if phase == Phase.VICTORY:
 		return
 	phase = Phase.VICTORY
+	_update_objectives()
 	phase_changed.emit(phase_name())
 	stats_changed.emit()
 
@@ -382,13 +400,14 @@ func calculate_reward(victory: bool, boss_hp_fraction: float = 1.0) -> Dictionar
 		if phase == Phase.BOSS or phase == Phase.TRANSITION or summon_mode != "":
 			advance = 0.5 + 0.5 * clampf(1.0 - boss_hp_fraction, 0.0, 1.0)
 		base_coins = int(round(float(base_reward) * lerpf(0.15, 0.50, clampf(advance, 0.0, 1.0))))
-	var subtotal := base_coins + bonus + item_bonus_coins
+	var subtotal := base_coins + bonus + item_bonus_coins + objective_bonus_coins
 	var expert_bonus := int(round(float(subtotal) * EXPERT_REWARD_BONUS_FRACTION)) if expert_mode else 0
 	return {
 		"base_coins": base_coins,
 		"bonus_coins": bonus,
 		"expert_bonus_coins": expert_bonus,
 		"item_bonus_coins": item_bonus_coins,
+		"objective_bonus_coins": objective_bonus_coins,
 		"total_coins": subtotal + expert_bonus,
 	}
 
@@ -536,6 +555,7 @@ func _begin_transition(mode: String) -> void:
 	for item in _items:
 		if is_instance_valid(item):
 			item.deactivate()
+	_update_objectives()
 	event_changed.emit()
 	phase_changed.emit(phase_name())
 	stats_changed.emit()
@@ -802,6 +822,7 @@ func _on_enemy_died(enemy: RunEnemy) -> void:
 				drop_chance = 0.011
 			if phase == Phase.PREPARATION and _rng.randf() < drop_chance:
 				drop_item(_random_item_id(), enemy.global_position)
+	_update_objectives()
 	stats_changed.emit()
 
 
@@ -885,6 +906,7 @@ func _obtain_gem() -> XpGem:
 
 
 func _on_gem_collected(gem: XpGem) -> void:
+	gems_collected += 1
 	var audio := get_node_or_null("/root/AudioManager")
 	if audio != null:
 		audio.call("play_sfx", "xp", clampf(0.92 + float(gem.value) * 0.025, 0.92, 1.35))
@@ -895,6 +917,7 @@ func _on_gem_collected(gem: XpGem) -> void:
 		_event_gems_collected += 1
 		if _event_gems_collected >= int(active_event.get("goal", 8)):
 			_complete_event(true)
+	_update_objectives()
 	add_xp(gem.value)
 
 
@@ -912,6 +935,132 @@ func _clear_field() -> void:
 		if is_instance_valid(item):
 			item.deactivate()
 	active_event = {}
+
+
+
+# ------------------------------------------------- objetivos secundários (item 12)
+func _reset_objectives() -> void:
+	objective_states.clear()
+	for objective in terrain.get("secondary_objectives", []):
+		if objective is Dictionary:
+			var state: Dictionary = objective.duplicate(true)
+			state["progress"] = 0.0
+			state["completed"] = false
+			state["failed"] = false
+			objective_states.append(state)
+
+
+func objective_progress_for(objective: Dictionary) -> float:
+	match str(objective.get("type", "")):
+		"elites": return float(elites_defeated)
+		"events": return float(events_completed)
+		"gems": return float(gems_collected)
+		"kills": return float(kills)
+		"items": return float(items_collected)
+		"level": return float(level)
+		"hazard_seconds": return hazard_seconds
+		"early_summon": return 1.0 if summon_mode == "early" else 0.0
+		"no_boss_damage": return 1.0 if phase == Phase.VICTORY and boss_damage_events == 0 else 0.0
+	return 0.0
+
+
+func _update_objectives() -> void:
+	for state in objective_states:
+		if bool(state.get("completed", false)):
+			continue
+		var target := maxf(1.0, float(state.get("target", 1)))
+		var progress := objective_progress_for(state)
+		state["progress"] = minf(progress, target)
+		if str(state.get("type", "")) == "no_boss_damage" and boss_damage_events > 0:
+			state["failed"] = true
+		if progress < target:
+			continue
+		state["completed"] = true
+		objectives_completed += 1
+		var reward := int(state.get("reward_coins", 0))
+		objective_bonus_coins += reward
+		var item_text := ""
+		if bool(state.get("reward_item", false)) and phase == Phase.PREPARATION and _player != null:
+			if drop_item(_random_item_id(), _player.global_position + Vector3(-2.5, 0.0, 0.0)):
+				item_text = " e um item"
+		announcement.emit(
+			"OBJETIVO SECUNDÁRIO COMPLETO!\n%s (+%d moedas%s)" % [str(state.get("label", "Objetivo")), reward, item_text],
+			Color(0.55, 1.0, 0.72), 2.4
+		)
+		var audio := get_node_or_null("/root/AudioManager")
+		if audio != null:
+			audio.call("play_sfx", "choice", 1.12)
+
+
+func objective_status_text() -> String:
+	if objective_states.is_empty():
+		return ""
+	var lines: Array[String] = ["Objetivos secundários (opcionais):"]
+	for state in objective_states:
+		var target := float(state.get("target", 1))
+		var progress := float(state.get("progress", 0.0))
+		var progress_text := "%d/%d" % [int(floor(progress)), int(target)]
+		if str(state.get("type", "")) == "hazard_seconds":
+			progress_text = "%ds/%ds" % [int(floor(progress)), int(target)]
+		var mark := "✓" if bool(state.get("completed", false)) else ("✗" if bool(state.get("failed", false)) else "○")
+		lines.append("%s %s (%s) +%d" % [mark, str(state.get("label", "Objetivo")), progress_text, int(state.get("reward_coins", 0))])
+	return "\n".join(lines)
+
+
+func objective_result_data() -> Array:
+	var result: Array = []
+	for state in objective_states:
+		result.append({
+			"id": str(state.get("id", "")),
+			"label": str(state.get("label", "")),
+			"type": str(state.get("type", "")),
+			"target": float(state.get("target", 1)),
+			"progress": float(state.get("progress", 0.0)),
+			"completed": bool(state.get("completed", false)),
+			"failed": bool(state.get("failed", false)),
+			"reward_coins": int(state.get("reward_coins", 0)),
+		})
+	return result
+
+
+func note_hazard_seconds(delta: float) -> void:
+	if phase in [Phase.DEFEATED, Phase.VICTORY]:
+		return
+	hazard_seconds += maxf(0.0, delta)
+	_update_objectives()
+
+
+func note_player_damaged() -> void:
+	if phase in [Phase.TRANSITION, Phase.BOSS]:
+		boss_damage_events += 1
+		_update_objectives()
+		stats_changed.emit()
+
+
+## DevMode: completa o próximo objetivo. Marca a run como debug para não
+## farmar recompensa de objetivo pelo F1.
+func dev_complete_objective() -> bool:
+	for state in objective_states:
+		if bool(state.get("completed", false)):
+			continue
+		dev_objective_used = true
+		state["progress"] = float(state.get("target", 1))
+		# Força a fonte correspondente quando ela é um contador simples.
+		match str(state.get("type", "")):
+			"elites": elites_defeated = maxi(elites_defeated, int(state.get("target", 1)))
+			"events": events_completed = maxi(events_completed, int(state.get("target", 1)))
+			"gems": gems_collected = maxi(gems_collected, int(state.get("target", 1)))
+			"kills": kills = maxi(kills, int(state.get("target", 1)))
+			"items": items_collected = maxi(items_collected, int(state.get("target", 1)))
+			"level": level = maxi(level, int(state.get("target", 1)))
+			"hazard_seconds": hazard_seconds = maxf(hazard_seconds, float(state.get("target", 1)))
+			"early_summon":
+				if summon_mode.is_empty():
+					summon_mode = "early"
+		_update_objectives()
+		stats_changed.emit()
+		return true
+	return false
 
 
 # ------------------------------------------------------------- eventos (item 9)
@@ -1018,6 +1167,7 @@ func _complete_event(success: bool) -> void:
 		announcement.emit("EVENTO COMPLETO! +%d moedas e um item" % coins, Color(0.55, 1.0, 0.65), 2.4)
 	else:
 		announcement.emit("Evento encerrado sem recompensa", Color(0.85, 0.85, 0.9), 1.8)
+	_update_objectives()
 	event_changed.emit()
 	stats_changed.emit()
 
@@ -1098,5 +1248,6 @@ func _on_item_collected(item: RunItem) -> void:
 		"coins":
 			item_bonus_coins += 15
 			message = "ITEM: Moedas (+15 no resultado)"
+	_update_objectives()
 	announcement.emit(message, Color(0.65, 0.95, 1.0), 2.0)
 	stats_changed.emit()

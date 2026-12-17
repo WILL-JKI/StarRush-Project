@@ -5,6 +5,7 @@ const TerrainCatalog := preload("res://arenas/terrain_catalog.gd")
 const RunManagerScript := preload("res://core/run_manager.gd")
 const RunBuildScript := preload("res://core/run_build.gd")
 const LevelUpUIScript := preload("res://core/level_up_ui.gd")
+const TerrainIdentityScript := preload("res://arenas/terrain_identity.gd")
 
 @onready var player: CharacterBody3D = $Player
 @onready var boss_title: Label = $HUD/BossBarPanel/VBox/BossTitle
@@ -57,6 +58,8 @@ var _run_id: String = ""
 var _character_config: Dictionary = {}
 var _expert_mode: bool = false
 var _accessory: MeshInstance3D
+var terrain_identity: TerrainIdentity
+var _last_player_hp: float = -1.0
 
 
 func _ready() -> void:
@@ -67,6 +70,7 @@ func _ready() -> void:
 	_build_boss_bars_container()
 	_build_perimeter_monoliths()
 	_build_test_obstacles()
+	_build_terrain_identity()
 	_build_grass_patches()
 	_player_spawn = player.global_position
 	_apply_character_visual()
@@ -145,6 +149,15 @@ func _resolve_terrain() -> void:
 		_terrain_config = TerrainCatalog.get_terrain(TerrainCatalog.DEFAULT_TERRAIN_ID)
 
 
+## Props/hazard próprios do terreno. Construído antes da grama e da run
+## para os footprints entrarem no spawner e no scatter visual.
+func _build_terrain_identity() -> void:
+	terrain_identity = TerrainIdentityScript.new() as TerrainIdentity
+	add_child(terrain_identity)
+	terrain_identity.setup(_terrain_config, player)
+	_solid_footprints.append_array(terrain_identity.solid_footprints)
+
+
 func _build_terrain_label() -> void:
 	_terrain_label = Label.new()
 	_terrain_label.name = "TerrainLabel"
@@ -153,8 +166,9 @@ func _build_terrain_label() -> void:
 	var accent: Color = _terrain_config.get("theme", {}).get("accent", Color.WHITE)
 	_terrain_label.add_theme_color_override("font_color", accent.lightened(0.3))
 	_terrain_label.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.8))
-	_terrain_label.text = "%s — preparação de %s • %s%s" % [
+	_terrain_label.text = "%s — %s • preparação de %s • %s%s" % [
 		str(_terrain_config.get("display_name", "")),
+		str(_terrain_config.get("identity_name", "")),
 		TerrainCatalog.format_duration(int(_terrain_config.get("duration_seconds", 0))),
 		str(_terrain_config.get("difficulty_label", "")),
 		" • EXPERT" if _expert_mode else "",
@@ -241,6 +255,9 @@ func _start_run() -> void:
 	player.set_physics_process(true)
 	run_manager.setup(_terrain_config, player, _solid_footprints)
 	run_manager.expert_mode = _expert_mode
+	if terrain_identity != null:
+		terrain_identity.set_run_manager(run_manager)
+		terrain_identity.reset_run()
 	var meta := get_node_or_null("/root/MetaProgression")
 	run_build.unlocked_upgrade_ids = meta.call("unlocked_ability_ids") if meta != null else []
 	run_build.set_strategy_options(
@@ -256,13 +273,15 @@ func _start_run() -> void:
 	if audio != null:
 		audio.call("set_music_context", "preparation", TerrainCatalog.get_terrain_index(str(_terrain_config.get("id", ""))))
 	_show_banner(
-		"%s%s\nPrepare-se: o boss surge em %s" % [
+		"%s — %s%s\n%s\nPrepare-se: o boss surge em %s" % [
 			str(_terrain_config.get("display_name", "")),
+			str(_terrain_config.get("identity_name", "")),
 			" — MODO EXPERT" if _expert_mode else "",
+			str(_terrain_config.get("hazard_description", "")),
 			_format_time(run_manager.time_remaining),
 		],
 		Color(0.55, 0.95, 0.65),
-		2.6
+		3.4
 	)
 	_update_run_hud()
 
@@ -534,7 +553,7 @@ func _build_run_hud() -> void:
 	_run_panel.offset_left = -190.0
 	_run_panel.offset_top = 18.0
 	_run_panel.offset_right = 190.0
-	_run_panel.offset_bottom = 136.0
+	_run_panel.offset_bottom = 206.0
 	_run_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_run_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	$HUD.add_child(_run_panel)
@@ -607,12 +626,12 @@ func _layout_top_hud() -> void:
 		boss_panel.offset_top = 18.0
 		boss_panel.offset_bottom = 150.0
 		_run_panel.offset_top = 158.0
-		_run_panel.offset_bottom = 262.0
+		_run_panel.offset_bottom = 332.0
 	else:
 		_run_panel.offset_top = 18.0
-		_run_panel.offset_bottom = 136.0
-		boss_panel.offset_top = 144.0
-		boss_panel.offset_bottom = 276.0
+		_run_panel.offset_bottom = 206.0
+		boss_panel.offset_top = 214.0
+		boss_panel.offset_bottom = 346.0
 
 
 func _build_summon_prompt() -> void:
@@ -718,11 +737,20 @@ func _update_run_hud() -> void:
 	var event_text := run_manager.event_status_text()
 	if event_text != "":
 		stats_text += "\n" + event_text
+	if terrain_identity != null:
+		stats_text += "\n" + terrain_identity.status_text()
+	var objective_text := run_manager.objective_status_text()
+	if objective_text != "":
+		stats_text += "\n" + objective_text
 	var health_node := player.get_node_or_null("Health")
 	if health_node != null and float(health_node.get("shield_hp")) > 0.0:
 		stats_text += "\nEscudo temporário: %.0f" % float(health_node.get("shield_hp"))
-	if run_manager.item_bonus_coins > 0:
-		stats_text += "\nMoedas bônus da run: +%d" % run_manager.item_bonus_coins
+	if run_manager.item_bonus_coins + run_manager.objective_bonus_coins > 0:
+		stats_text += "\nMoedas bônus da run: +%d (itens +%d • objetivos +%d)" % [
+			run_manager.item_bonus_coins + run_manager.objective_bonus_coins,
+			run_manager.item_bonus_coins,
+			run_manager.objective_bonus_coins,
+		]
 	if run_manager.phase == RunManager.Phase.PREPARATION:
 		var preview := run_manager.early_summon_preview()
 		if bool(preview.get("available", false)):
@@ -826,7 +854,7 @@ func _process(delta: float) -> void:
 	if _accessory != null and is_instance_valid(_accessory):
 		_accessory.rotation.y += delta * 2.4
 		_accessory.position.y = 2.05 + sin(Time.get_ticks_msec() / 280.0) * 0.09
-	if run_manager != null and run_manager.phase in [RunManager.Phase.PREPARATION, RunManager.Phase.TRANSITION]:
+	if run_manager != null and run_manager.phase in [RunManager.Phase.PREPARATION, RunManager.Phase.TRANSITION, RunManager.Phase.BOSS]:
 		_update_run_hud()
 	if _early_arm_timer > 0.0:
 		_early_arm_timer -= delta
@@ -892,6 +920,7 @@ func _restart_encounter() -> void:
 	_close_level_up_for_end()
 	_clear_projectiles()
 
+	_last_player_hp = -1.0
 	player.global_position = _player_spawn
 	player.velocity = Vector3.ZERO
 	if player.has_method("clear_root"):
@@ -1050,6 +1079,9 @@ func _on_boss_defeated() -> void:
 
 
 func _on_player_hp_changed(current_hp: float, max_hp: float) -> void:
+	if _last_player_hp >= 0.0 and current_hp < _last_player_hp - 0.001 and run_manager != null:
+		run_manager.note_player_damaged()
+	_last_player_hp = current_hp
 	player_hp_bar.max_value = max_hp
 	player_hp_bar.value = current_hp
 
@@ -1103,7 +1135,9 @@ func _record_run_result(victory: bool) -> void:
 	var dev := get_node_or_null("/root/DevMode")
 	var manual_hp := float(dev.get("manual_hp_adjustment")) if dev != null else 1.0
 	var credit_reason := ""
-	if run_manager.summon_mode == "dev":
+	if run_manager.dev_objective_used:
+		credit_reason = "objetivo completado pelo Modo Dev"
+	elif run_manager.summon_mode == "dev":
 		credit_reason = "boss spawnado pelo Modo Dev"
 	elif not is_equal_approx(manual_hp, 1.0):
 		credit_reason = "ajuste manual de HP do hub (debug)"
@@ -1147,6 +1181,13 @@ func _record_run_result(victory: bool) -> void:
 		"items_collected": run_manager.items_collected,
 		"elites_defeated": run_manager.elites_defeated,
 		"events_completed": run_manager.events_completed,
+		"gems_collected": run_manager.gems_collected,
+		"hazard_id": str(_terrain_config.get("hazard_id", "")),
+		"hazard_name": str(_terrain_config.get("hazard_name", "")),
+		"hazard_seconds": run_manager.hazard_seconds,
+		"objectives": run_manager.objective_result_data(),
+		"objectives_completed": run_manager.objectives_completed,
+		"objective_bonus_coins": run_manager.objective_bonus_coins,
 		"build_summary": run_build.summary_text() if run_build != null else "",
 		"build_stacks": run_build.stacks.duplicate(true) if run_build != null else {},
 		"boss_scale": _boss_scale_breakdown.duplicate(true),
@@ -1193,12 +1234,20 @@ func _show_end_summary(victory: bool, legitimate: bool, newly_unlocked: String) 
 		parts.append("invocação +%d" % int(_last_run_result.get("bonus_coins", 0)))
 	if int(_last_run_result.get("expert_bonus_coins", 0)) > 0:
 		parts.append("expert +%d" % int(_last_run_result.get("expert_bonus_coins", 0)))
+	if int(_last_run_result.get("objective_bonus_coins", 0)) > 0:
+		parts.append("objetivos +%d" % int(_last_run_result.get("objective_bonus_coins", 0)))
 	if int(_last_run_result.get("fallback_coins", 0)) > 0:
 		parts.append("bolsa +%d" % int(_last_run_result.get("fallback_coins", 0)))
 	reward_line += " (%s)" % " + ".join(parts)
 	if not victory and bool(_last_run_result.get("credit_eligible", false)):
 		reward_line += " — parcial pela run"
 	lines.append(reward_line)
+	var objective_lines: Array[String] = []
+	for objective in _last_run_result.get("objectives", []):
+		if objective is Dictionary:
+			objective_lines.append("%s %s" % ["✓" if bool(objective.get("completed", false)) else "○", str(objective.get("label", "Objetivo"))])
+	if not objective_lines.is_empty():
+		lines.append("Objetivos secundários: %s" % " • ".join(objective_lines))
 	var meta := get_node_or_null("/root/MetaProgression")
 	if meta != null:
 		lines.append("Saldo na loja: %d moedas" % int(meta.get("coins")))

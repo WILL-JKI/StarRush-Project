@@ -3,7 +3,9 @@ extends RefCounted
 ##
 ## Cada terreno é uma run completa: fase de preparação derrotando monstros e
 ## juntando upgrades até o boss dono do terreno surgir (transição formal,
-## invocação antecipada e desbloqueio sequencial no item 6).
+## invocação antecipada e desbloqueio sequencial no item 6). Desde o item
+## 12, cada entrada também define identidade/props, hazard próprio e três
+## objetivos secundários opcionais (moedas bônus; nunca bloqueiam unlock).
 ## Os terrenos desbloqueiam em sequência e servem como nível de dificuldade:
 ## Floresta 1 tem 5 minutos de preparação; as seguintes, 10 minutos.
 ##
@@ -22,7 +24,17 @@ const TERRAINS: Array[Dictionary] = [
 	{
 		"id": "floresta_1",
 		"display_name": "Floresta 1",
-		"description": "Clareira inicial da floresta. Clareira inicial da floresta. Aprenda o loop de preparação e enfrente o Rei Geleia, um alvo grande e fácil de acertar.",
+		"description": "Clareira gelatinosa de cogumelos e troncos. Aprenda o loop de preparação e enfrente o Rei Geleia, um alvo grande e fácil de acertar.",
+		"identity_name": "Clareira Gelatinosa",
+		"identity_description": "Cogumelos, troncos e poças brilhantes marcam o território do Rei Geleia.",
+		"hazard_id": "slime_puddles",
+		"hazard_name": "Poças de Geleia",
+		"hazard_description": "Poças verdes desaceleram você e os monstros; pular/dash atravessa sem o efeito.",
+		"secondary_objectives": [
+			{"id": "f1_gems", "type": "gems", "target": 25, "reward_coins": 10, "label": "Colete 25 gemas de XP"},
+			{"id": "f1_elite", "type": "elites", "target": 1, "reward_coins": 12, "reward_item": true, "label": "Derrote 1 elite"},
+			{"id": "f1_event", "type": "events", "target": 1, "reward_coins": 10, "label": "Complete 1 evento"},
+		],
 		"duration_seconds": 300,
 		"boss_id": "slime_king",
 		"boss_label": "Rei Geleia",
@@ -59,7 +71,17 @@ const TERRAINS: Array[Dictionary] = [
 	{
 		"id": "floresta_2",
 		"display_name": "Floresta 2",
-		"description": "Bosque profundo dominado pela serpente metálica. Preparação mais longa e ataques em área.",
+		"description": "Fundição abandonada de cristais metálicos e conduítes. A serpente metálica patrulha entre placas e descargas.",
+		"identity_name": "Fundição Abandonada",
+		"identity_description": "Cristais de aço, placas e conduítes elétricos formam corredores de cobertura.",
+		"hazard_id": "electric_conduits",
+		"hazard_name": "Conduítes Elétricos",
+		"hazard_description": "Linhas no chão telegrafam em amarelo e descarregam: saia, pule ou dê dash.",
+		"secondary_objectives": [
+			{"id": "f2_kills", "type": "kills", "target": 180, "reward_coins": 18, "label": "Derrote 180 monstros"},
+			{"id": "f2_elites", "type": "elites", "target": 2, "reward_coins": 20, "reward_item": true, "label": "Derrote 2 elites"},
+			{"id": "f2_early", "type": "early_summon", "target": 1, "reward_coins": 18, "label": "Invoque o boss antecipadamente"},
+		],
 		"duration_seconds": 600,
 		"boss_id": "destroyer_serpent",
 		"boss_label": "The Destroyer",
@@ -96,7 +118,17 @@ const TERRAINS: Array[Dictionary] = [
 	{
 		"id": "floresta_3",
 		"display_name": "Floresta 3",
-		"description": "Bosque profundo onde as Irmãs da Dança ensaiam. Coreografia mortal em duas barras de vida.",
+		"description": "Palco violeta de pilares, cortinas e runas onde as Irmãs da Dança ensaiam a coreografia mortal.",
+		"identity_name": "Palco do Compasso",
+		"identity_description": "Pilares de palco, cortinas translúcidas e círculos de runas marcam o ritmo da luta.",
+		"hazard_id": "compass_circles",
+		"hazard_name": "Círculos do Compasso",
+		"hazard_description": "Fique num círculo rosa/ciano para ganhar dano e cadência; no compasso o bônus é maior.",
+		"secondary_objectives": [
+			{"id": "f3_level", "type": "level", "target": 12, "reward_coins": 20, "label": "Alcance o nível 12"},
+			{"id": "f3_events", "type": "events", "target": 2, "reward_coins": 20, "reward_item": true, "label": "Complete 2 eventos"},
+			{"id": "f3_compass", "type": "hazard_seconds", "target": 45, "reward_coins": 18, "label": "Use os Círculos do Compasso por 45s"},
+		],
 		"duration_seconds": 600,
 		"boss_id": "dance_sisters",
 		"boss_label": "Aurelia & Serena",
@@ -133,7 +165,17 @@ const TERRAINS: Array[Dictionary] = [
 	{
 		"id": "floresta_4",
 		"display_name": "Floresta 4",
-		"description": "O coração antigo da floresta sob um eclipse permanente. Vesper tece fios perigosos entre âncoras; quebre-as para expor o núcleo e fique na luz.",
+		"description": "Jardim de obeliscos e cristais sob eclipse permanente. Vesper tece fios entre âncoras; quebre-as e use a luz.",
+		"identity_name": "Jardim do Eclipse",
+		"identity_description": "Obeliscos, cristais âmbar e fios estáticos dividem a arena entre sombra e luz.",
+		"hazard_id": "eclipse_bands",
+		"hazard_name": "Sombra e Luz do Eclipse",
+		"hazard_description": "Faixas de sombra desaceleram; círculos de luz âmbar aceleram você.",
+		"secondary_objectives": [
+			{"id": "f4_elites", "type": "elites", "target": 3, "reward_coins": 28, "reward_item": true, "label": "Derrote 3 elites"},
+			{"id": "f4_items", "type": "items", "target": 3, "reward_coins": 20, "label": "Colete 3 itens da run"},
+			{"id": "f4_early", "type": "early_summon", "target": 1, "reward_coins": 28, "label": "Invoque a Vesper antecipadamente"},
+		],
 		"duration_seconds": 600,
 		"boss_id": "vesper_weaver",
 		"boss_label": "Vesper, a Tecelã do Eclipse",
@@ -212,3 +254,15 @@ static func get_terrain_index(terrain_id: String) -> int:
 		if str(TERRAINS[i].get("id", "")) == terrain_id:
 			return i
 	return -1
+
+
+## Resumo legível dos objetivos secundários para cartões do hub/docs.
+static func secondary_objective_summary(terrain: Dictionary) -> String:
+	var parts: Array[String] = []
+	for objective in terrain.get("secondary_objectives", []):
+		if objective is Dictionary:
+			parts.append("%s (+%d)" % [
+				str(objective.get("label", "Objetivo")),
+				int(objective.get("reward_coins", 0)),
+			])
+	return " • ".join(parts)
