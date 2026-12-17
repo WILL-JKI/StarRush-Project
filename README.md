@@ -102,13 +102,31 @@ As ações ficam no **InputMap** do `project.godot` (`Project Settings > Input M
 | `pause_game` | `Esc` ou `P` | Pausar (arena) / abrir menu (hub); fecha painéis abertos primeiro |
 | `open_settings` | `F2` | Configurações de áudio, câmera, acessibilidade e vídeo |
 | `open_help` | `H` | Ajuda, controles e rever tutorial |
-| — | `Q` / `Shift+1/2/3` | No level up com Mesa de Estratégia: reroll das cartas / banir uma carta da run |
+| `reroll_cards` / `ban_card` | `Q` / `Shift` (+`1/2/3`) | No level up com Mesa de Estratégia: reroll das cartas / banir carta focada ou numerada |
+
+### Gamepad e remapeamento
+
+Teclado/mouse e controle funcionam **juntos**, e os prompts na tela (HUD, tutorial, ajuda, botões) seguem o último dispositivo usado:
+
+| Gamepad | Uso |
+| --- | --- |
+| Analógico esquerdo / D-pad | Mover (magnitude analógica) |
+| Analógico direito | Câmera (deadzone, curva, sensibilidade e inversão Y próprias) |
+| `RT` | Atirar, com mira assistida leve configurável |
+| `A` / `B` | Pular/confirmar • Dash-correr/cancelar |
+| `X` / `Y` | Interagir/portal • Invocar boss (2×) / próximo terreno |
+| `LB` / `RB` | Zoom −/+ (no códice, cicla as abas; `LB` também é reroll) |
+| `LT` | Banir a carta focada no level up |
+| `Back` / `Start` / `R3` | Reiniciar run • Pausa • Ajuda |
+| D-pad/analógico + `A`/`B` | Navegar em menus, loja, códice, configurações e cartas |
+
+Em **Configurações (F2) > Remapear**, clique numa ação e aperte a nova tecla/botão/eixo (Esc/B cancela a captura). Cada ação tem binding primário de teclado/mouse e de gamepad, além de alternates fixos (setas, D-pad, `P`...). Se a nova entrada já for de outra ação do mesmo contexto, elas **trocam** de lugar; pausa, confirmar e cancelar são protegidas e nunca ficam sem botão. Dá para restaurar os controles padrão sem mexer no resto das configurações. Vibração (dano, boss, vitória) tem intensidade própria e pode ser desligada. Conectar um controle avisa na tela; desconectar o que está em uso pausa a arena com segurança.
 
 ## Áudio, configurações, pausa e tutorial
 
 O jogo tem **áudio 100% procedural**, sem arquivos de som: efeitos sintetizados em runtime (tiro, acertos, mortes, XP, level up, compra, dash, elites/eventos, boss, vitória/derrota) com limites anti-spam, e música ambiente em loop que muda entre hub, preparação e boss, com tom levemente diferente por terreno.
 
-**Esc/P** pausa de verdade na arena (continuar, configurações, ajuda, reiniciar ou voltar ao hub) e abre o menu no hub. **F2** abre as configurações: volumes geral/SFX/música e mute, sensibilidade do mouse, inverter Y, tremor de câmera, intensidade de flashes, hitstop, números de dano, tamanho do HUD/fontes, telegraphs em alto contraste, qualidade de partículas, tela cheia, resolução e VSync — tudo aplicado na hora, persistido separado do save de progresso e com botão de restaurar padrões. **H** abre a ajuda com objetivo, controles e leitura de combate.
+**Esc/P** (ou **Start**) pausa de verdade na arena (continuar, configurações, ajuda, reiniciar ou voltar ao hub) e abre o menu no hub. **F2** abre as configurações: volumes geral/SFX/música e mute, sensibilidade do mouse, inverter Y, deadzone/curva/sensibilidade do gamepad, mira assistida, vibração, remapeamento de controles, tremor de câmera, intensidade de flashes, hitstop, números de dano, tamanho do HUD/fontes, telegraphs em alto contraste, qualidade de partículas, tela cheia, resolução e VSync — tudo aplicado na hora, persistido separado do save de progresso e com botão de restaurar padrões. **H** abre a ajuda com objetivo, controles e leitura de combate.
 
 Na primeira vez, um **tutorial contextual** curto acompanha os primeiros passos (mover/câmera, terrenos/loja, atirar/dash, XP, cartas e invocação do boss com **B**), avançando pelas suas ações sem bloquear o jogo; dá para pular com **Ctrl+Enter** e rever depois pela ajuda.
 
@@ -150,7 +168,8 @@ res://
 │   ├── shared/                 # Movimento/fachada do jogador e componentes de HP, câmera, arma e visual
 │   └── tsuba/                  # Cena e modelos da Tsuba
 ├── core/
-│   ├── game_settings.gd        # Configurações/acessibilidade persistentes
+│   ├── game_settings.gd        # Configurações/acessibilidade/controles persistentes
+│   ├── input_manager.gd        # Dispositivo atual, prompts, vibração e hot-plug
 │   ├── audio_manager.gd        # SFX e música procedurais
 │   ├── polish_overlay.gd       # Pausa, configurações, ajuda, tutorial e feedback
 │   ├── dev_mode.gd             # Autoload do Modo Dev (F1)

@@ -1,7 +1,7 @@
 extends Node
 
-## Configurações persistentes de acessibilidade, áudio, câmera e vídeo
-## (item 11). Ficam separadas do save de meta-progressão para resetar
+## Configurações persistentes de acessibilidade, áudio, câmera, vídeo e
+## controles (itens 11 e 14: gamepad + remapeamento). Ficam separadas do save de meta-progressão para resetar
 ## preferências nunca apagar moedas/compras/progresso.
 ##
 ## Arquivo: user://starrush_settings.json (JSON versionado, com .bak e
@@ -9,7 +9,7 @@ extends Node
 
 signal settings_changed(key: String)
 
-const SETTINGS_VERSION := 1
+const SETTINGS_VERSION := 2
 const DEFAULT_SETTINGS_PATH := "user://starrush_settings.json"
 const RESOLUTIONS := [
 	Vector2i(1280, 720),
@@ -39,6 +39,16 @@ func default_values() -> Dictionary:
 		# Câmera/controles.
 		"mouse_sensitivity": 1.0, # multiplicador sobre a sensibilidade base
 		"invert_y": false,
+		# Gamepad (item 14).
+		"gamepad_deadzone": 0.18,
+		"gamepad_sensitivity": 1.0,
+		"gamepad_curve": 1.6, # expoente da curva do analógico direito
+		"gamepad_invert_y": false,
+		"aim_assist": 0.45, # 0 desliga; mira assistida leve só no gamepad
+		"vibration_enabled": true,
+		"vibration_intensity": 0.8,
+		# Remapeamento: só overrides; vazio = padrões de ACTION_DEFS.
+		"input_bindings": {},
 		# Game feel / acessibilidade.
 		"camera_shake": 0.65, # 0 desliga
 		"flash_intensity": 0.65, # 0 desliga flashes de tela
@@ -139,6 +149,7 @@ func save_settings() -> bool:
 func apply_all() -> void:
 	_apply_audio()
 	_apply_display()
+	apply_input_bindings()
 
 
 func resolution() -> Vector2i:
@@ -157,8 +168,16 @@ func _sanitize(key: String, value: Variant) -> Variant:
 	match key:
 		"master_volume", "sfx_volume", "music_volume", "camera_shake", "flash_intensity":
 			return clampf(float(value), 0.0, 1.0)
-		"mouse_sensitivity":
+		"mouse_sensitivity", "gamepad_sensitivity":
 			return clampf(float(value), 0.35, 2.2)
+		"gamepad_deadzone":
+			return clampf(float(value), 0.05, 0.40)
+		"gamepad_curve":
+			return clampf(float(value), 1.0, 2.5)
+		"aim_assist", "vibration_intensity":
+			return clampf(float(value), 0.0, 1.0)
+		"input_bindings":
+			return _sanitize_bindings(value)
 		"hud_scale":
 			return clampf(float(value), 0.85, 1.25)
 		"particle_quality":
@@ -167,7 +186,8 @@ func _sanitize(key: String, value: Variant) -> Variant:
 			return clampi(int(value), 0, RESOLUTIONS.size() - 1)
 		"tutorial_step":
 			return clampi(int(value), 0, 99)
-		"mute_all", "invert_y", "hitstop_enabled", "damage_numbers", \
+		"mute_all", "invert_y", "gamepad_invert_y", "vibration_enabled", \
+		"hitstop_enabled", "damage_numbers", \
 		"high_contrast_telegraphs", "fullscreen", "vsync", "tutorial_seen":
 			return bool(value)
 		_:
@@ -220,3 +240,316 @@ func _apply_display() -> void:
 	else:
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
 		DisplayServer.window_set_size(resolution())
+
+
+# ------------------------------------------------- controles / remapeamento
+#
+# Cada ação tem um binding PRIMÁRIO remapeável por categoria (teclado/mouse
+# e gamepad) mais alternates fixos (setas, D-pad, P, C...) que sempre valem.
+# Conflito de primário dentro do mesmo grupo de contexto troca os bindings
+# entre as ações (nenhuma fica vazia); compartilhar entre grupos é permitido
+# porque os contextos não coexistem (ex.: B = dash no gameplay e cancelar
+# nos menus, Y = invocar na preparação e próximo terreno no resultado).
+# Pausa/confirmar/cancelar são protegidas: nunca ficam sem binding.
+
+static func _key(code: int) -> Dictionary:
+	return {"type": "key", "code": code}
+
+
+static func _mouse(code: int) -> Dictionary:
+	return {"type": "mouse", "code": code}
+
+
+static func _joy_button(code: int) -> Dictionary:
+	return {"type": "joy_button", "code": code}
+
+
+static func _joy_axis(code: int, value: float) -> Dictionary:
+	return {"type": "joy_axis", "code": code, "value": value}
+
+
+const ACTION_DEFS: Array = [
+	{"id": "move_forward", "label": "Mover ↑", "group": "gameplay",
+		"keyboard": {"type": "key", "code": KEY_W}, "gamepad": {"type": "joy_axis", "code": JOY_AXIS_LEFT_Y, "value": -1.0},
+		"fixed_keyboard": [{"type": "key", "code": KEY_UP}], "fixed_gamepad": [{"type": "joy_button", "code": JOY_BUTTON_DPAD_UP}]},
+	{"id": "move_back", "label": "Mover ↓", "group": "gameplay",
+		"keyboard": {"type": "key", "code": KEY_S}, "gamepad": {"type": "joy_axis", "code": JOY_AXIS_LEFT_Y, "value": 1.0},
+		"fixed_keyboard": [{"type": "key", "code": KEY_DOWN}], "fixed_gamepad": [{"type": "joy_button", "code": JOY_BUTTON_DPAD_DOWN}]},
+	{"id": "move_left", "label": "Mover ←", "group": "gameplay",
+		"keyboard": {"type": "key", "code": KEY_A}, "gamepad": {"type": "joy_axis", "code": JOY_AXIS_LEFT_X, "value": -1.0},
+		"fixed_keyboard": [{"type": "key", "code": KEY_LEFT}], "fixed_gamepad": [{"type": "joy_button", "code": JOY_BUTTON_DPAD_LEFT}]},
+	{"id": "move_right", "label": "Mover →", "group": "gameplay",
+		"keyboard": {"type": "key", "code": KEY_D}, "gamepad": {"type": "joy_axis", "code": JOY_AXIS_LEFT_X, "value": 1.0},
+		"fixed_keyboard": [{"type": "key", "code": KEY_RIGHT}], "fixed_gamepad": [{"type": "joy_button", "code": JOY_BUTTON_DPAD_RIGHT}]},
+	{"id": "jump", "label": "Pular", "group": "gameplay",
+		"keyboard": {"type": "key", "code": KEY_SPACE}, "gamepad": {"type": "joy_button", "code": JOY_BUTTON_A}},
+	{"id": "dash", "label": "Dash / correr", "group": "gameplay",
+		"keyboard": {"type": "key", "code": KEY_SHIFT}, "gamepad": {"type": "joy_button", "code": JOY_BUTTON_B},
+		"fixed_gamepad": [{"type": "joy_button", "code": JOY_BUTTON_LEFT_STICK}]},
+	{"id": "primary_attack", "label": "Atirar", "group": "gameplay",
+		"keyboard": {"type": "mouse", "code": MOUSE_BUTTON_LEFT}, "gamepad": {"type": "joy_axis", "code": JOY_AXIS_TRIGGER_RIGHT, "value": 1.0}},
+	{"id": "interact", "label": "Interagir / portal", "group": "gameplay",
+		"keyboard": {"type": "key", "code": KEY_E}, "gamepad": {"type": "joy_button", "code": JOY_BUTTON_X}},
+	{"id": "summon_boss", "label": "Invocar boss (2×)", "group": "gameplay",
+		"keyboard": {"type": "key", "code": KEY_B}, "gamepad": {"type": "joy_button", "code": JOY_BUTTON_Y}},
+	{"id": "fly_down", "label": "Descer (voo Dev)", "group": "gameplay",
+		"keyboard": {"type": "key", "code": KEY_CTRL}, "gamepad": {"type": "joy_axis", "code": JOY_AXIS_TRIGGER_LEFT, "value": 1.0},
+		"fixed_keyboard": [{"type": "key", "code": KEY_C}]},
+	{"id": "camera_left", "label": "Câmera ←", "group": "gameplay",
+		"keyboard": {}, "gamepad": {"type": "joy_axis", "code": JOY_AXIS_RIGHT_X, "value": -1.0}},
+	{"id": "camera_right", "label": "Câmera →", "group": "gameplay",
+		"keyboard": {}, "gamepad": {"type": "joy_axis", "code": JOY_AXIS_RIGHT_X, "value": 1.0}},
+	{"id": "camera_up", "label": "Câmera ↑", "group": "gameplay",
+		"keyboard": {}, "gamepad": {"type": "joy_axis", "code": JOY_AXIS_RIGHT_Y, "value": -1.0}},
+	{"id": "camera_down", "label": "Câmera ↓", "group": "gameplay",
+		"keyboard": {}, "gamepad": {"type": "joy_axis", "code": JOY_AXIS_RIGHT_Y, "value": 1.0}},
+	{"id": "zoom_in", "label": "Zoom +", "group": "gameplay",
+		"keyboard": {"type": "mouse", "code": MOUSE_BUTTON_WHEEL_UP}, "gamepad": {"type": "joy_button", "code": JOY_BUTTON_RIGHT_SHOULDER}},
+	{"id": "zoom_out", "label": "Zoom −", "group": "gameplay",
+		"keyboard": {"type": "mouse", "code": MOUSE_BUTTON_WHEEL_DOWN}, "gamepad": {"type": "joy_button", "code": JOY_BUTTON_LEFT_SHOULDER}},
+	{"id": "reroll_cards", "label": "Reroll de cartas", "group": "system",
+		"keyboard": {"type": "key", "code": KEY_Q}, "gamepad": {"type": "joy_button", "code": JOY_BUTTON_LEFT_SHOULDER}},
+	{"id": "ban_card", "label": "Banir carta", "group": "system",
+		"keyboard": {"type": "key", "code": KEY_SHIFT}, "gamepad": {"type": "joy_axis", "code": JOY_AXIS_TRIGGER_LEFT, "value": 1.0}},
+	{"id": "restart_encounter", "label": "Reiniciar run", "group": "system",
+		"keyboard": {"type": "key", "code": KEY_R}, "gamepad": {"type": "joy_button", "code": JOY_BUTTON_BACK}},
+	{"id": "next_terrain", "label": "Próximo terreno", "group": "system",
+		"keyboard": {"type": "key", "code": KEY_N}, "gamepad": {"type": "joy_button", "code": JOY_BUTTON_Y}},
+	{"id": "pause_game", "label": "Pausa / menu", "group": "system", "protected": true,
+		"keyboard": {"type": "key", "code": KEY_ESCAPE}, "gamepad": {"type": "joy_button", "code": JOY_BUTTON_START},
+		"fixed_keyboard": [{"type": "key", "code": KEY_P}]},
+	{"id": "open_settings", "label": "Configurações", "group": "system",
+		"keyboard": {"type": "key", "code": KEY_F2}, "gamepad": {}},
+	{"id": "open_help", "label": "Ajuda", "group": "system",
+		"keyboard": {"type": "key", "code": KEY_H}, "gamepad": {"type": "joy_button", "code": JOY_BUTTON_RIGHT_STICK}},
+	{"id": "toggle_dev_mode", "label": "Modo Dev", "group": "system",
+		"keyboard": {"type": "key", "code": KEY_F1}, "gamepad": {}},
+	{"id": "ui_accept", "label": "Confirmar (menus)", "group": "ui", "protected": true,
+		"keyboard": {"type": "key", "code": KEY_ENTER}, "gamepad": {"type": "joy_button", "code": JOY_BUTTON_A},
+		"fixed_keyboard": [{"type": "key", "code": KEY_KP_ENTER}, {"type": "key", "code": KEY_SPACE}]},
+	{"id": "ui_cancel", "label": "Cancelar / voltar", "group": "ui", "protected": true,
+		"keyboard": {"type": "key", "code": KEY_ESCAPE}, "gamepad": {"type": "joy_button", "code": JOY_BUTTON_B}},
+]
+
+
+func action_defs() -> Array:
+	return ACTION_DEFS
+
+
+func action_def(action: String) -> Dictionary:
+	for def in ACTION_DEFS:
+		if str(def.get("id", "")) == action:
+			return def
+	return {}
+
+
+## Binding primário atual (override salvo ou padrão). {} = sem binding.
+func get_binding(action: String, category: String) -> Dictionary:
+	var overrides: Dictionary = values.get("input_bindings", {})
+	var per_action: Dictionary = overrides.get(action, {})
+	if per_action.has(category):
+		return (per_action[category] as Dictionary).duplicate()
+	var def := action_def(action)
+	return (def.get(category, {}) as Dictionary).duplicate()
+
+
+func binding_label(binding: Dictionary) -> String:
+	if binding.is_empty():
+		return ""
+	var code := int(binding.get("code", 0))
+	match str(binding.get("type", "")):
+		"key":
+			match code:
+				KEY_ESCAPE: return "Esc"
+				KEY_SPACE: return "Espaço"
+				KEY_SHIFT: return "Shift"
+				KEY_CTRL: return "Ctrl"
+				KEY_ENTER: return "Enter"
+				KEY_KP_ENTER: return "Enter (num)"
+				KEY_UP: return "↑"
+				KEY_DOWN: return "↓"
+				KEY_LEFT: return "←"
+				KEY_RIGHT: return "→"
+				_:
+					var text := OS.get_keycode_string(code)
+					return text if not text.is_empty() else "Tecla %d" % code
+		"mouse":
+			match code:
+				MOUSE_BUTTON_LEFT: return "Clique esquerdo"
+				MOUSE_BUTTON_RIGHT: return "Clique direito"
+				MOUSE_BUTTON_MIDDLE: return "Clique do meio"
+				MOUSE_BUTTON_WHEEL_UP: return "Scroll ↑"
+				MOUSE_BUTTON_WHEEL_DOWN: return "Scroll ↓"
+				_: return "Mouse %d" % code
+		"joy_button":
+			match code:
+				JOY_BUTTON_A: return "A"
+				JOY_BUTTON_B: return "B"
+				JOY_BUTTON_X: return "X"
+				JOY_BUTTON_Y: return "Y"
+				JOY_BUTTON_BACK: return "Back"
+				JOY_BUTTON_GUIDE: return "Guide"
+				JOY_BUTTON_START: return "Start"
+				JOY_BUTTON_LEFT_STICK: return "L3"
+				JOY_BUTTON_RIGHT_STICK: return "R3"
+				JOY_BUTTON_LEFT_SHOULDER: return "LB"
+				JOY_BUTTON_RIGHT_SHOULDER: return "RB"
+				JOY_BUTTON_DPAD_UP: return "D-pad ↑"
+				JOY_BUTTON_DPAD_DOWN: return "D-pad ↓"
+				JOY_BUTTON_DPAD_LEFT: return "D-pad ←"
+				JOY_BUTTON_DPAD_RIGHT: return "D-pad →"
+				_: return "Botão %d" % code
+		"joy_axis":
+			var sign_text := "+" if float(binding.get("value", 1.0)) >= 0.0 else "−"
+			match code:
+				JOY_AXIS_LEFT_X: return "Analógico E " + ("→" if sign_text == "+" else "←")
+				JOY_AXIS_LEFT_Y: return "Analógico E " + ("↓" if sign_text == "+" else "↑")
+				JOY_AXIS_RIGHT_X: return "Analógico D " + ("→" if sign_text == "+" else "←")
+				JOY_AXIS_RIGHT_Y: return "Analógico D " + ("↓" if sign_text == "+" else "↑")
+				JOY_AXIS_TRIGGER_LEFT: return "LT"
+				JOY_AXIS_TRIGGER_RIGHT: return "RT"
+				_: return "Eixo %d%s" % [code, sign_text]
+	return ""
+
+
+static func bindings_equal(a: Dictionary, b: Dictionary) -> bool:
+	if a.is_empty() or b.is_empty():
+		return a.is_empty() and b.is_empty()
+	if str(a.get("type", "")) != str(b.get("type", "")):
+		return false
+	if int(a.get("code", -1)) != int(b.get("code", -2)):
+		return false
+	if str(a.get("type", "")) == "joy_axis":
+		return signf(float(a.get("value", 1.0))) == signf(float(b.get("value", 1.0)))
+	return true
+
+
+## Remapeia o primário de uma ação. Retorna {ok, message, swapped_with}.
+## Conflito no mesmo grupo troca os primários; conflito com alternate fixo
+## do mesmo grupo é recusado; ação protegida nunca fica vazia.
+func remap_binding(action: String, category: String, binding: Dictionary) -> Dictionary:
+	var def := action_def(action)
+	if def.is_empty() or category not in ["keyboard", "gamepad"]:
+		return {"ok": false, "message": "Ação desconhecida."}
+	if binding.is_empty() and bool(def.get("protected", false)):
+		return {"ok": false, "message": "%s é protegida e não pode ficar sem botão." % str(def.get("label", action))}
+	if not _binding_valid_for_category(binding, category):
+		return {"ok": false, "message": "Entrada incompatível com %s." % ("gamepad" if category == "gamepad" else "teclado/mouse")}
+	var group := str(def.get("group", ""))
+	var swapped_with := ""
+	if not binding.is_empty():
+		for other in ACTION_DEFS:
+			var other_id := str(other.get("id", ""))
+			if other_id == action or str(other.get("group", "")) != group:
+				continue
+			for fixed in other.get("fixed_" + category, []):
+				if bindings_equal(fixed, binding):
+					return {"ok": false, "message": "[%s] já é alternate fixo de %s." % [
+						binding_label(binding), str(other.get("label", other_id))]}
+			if bindings_equal(get_binding(other_id, category), binding):
+				swapped_with = other_id
+				break
+	var overrides: Dictionary = (values.get("input_bindings", {}) as Dictionary).duplicate(true)
+	var previous := get_binding(action, category)
+	if not swapped_with.is_empty():
+		var other_entry: Dictionary = overrides.get(swapped_with, {})
+		other_entry[category] = previous
+		overrides[swapped_with] = other_entry
+	var entry: Dictionary = overrides.get(action, {})
+	entry[category] = binding.duplicate()
+	overrides[action] = entry
+	values["input_bindings"] = overrides
+	save_settings()
+	apply_input_bindings()
+	settings_changed.emit("input_bindings")
+	var message := "%s agora é [%s]." % [str(def.get("label", action)), binding_label(binding)]
+	if not swapped_with.is_empty():
+		message += " Trocou com %s ([%s])." % [
+			str(action_def(swapped_with).get("label", swapped_with)), binding_label(previous)]
+	return {"ok": true, "message": message, "swapped_with": swapped_with}
+
+
+func reset_bindings() -> void:
+	values["input_bindings"] = {}
+	save_settings()
+	apply_input_bindings()
+	settings_changed.emit("input_bindings")
+
+
+## Aplica primários + alternates fixos no InputMap. As ações existem no
+## project.godot; add_action aqui é só rede de segurança para ui_*.
+func apply_input_bindings() -> void:
+	for def in ACTION_DEFS:
+		var action := str(def.get("id", ""))
+		if not InputMap.has_action(action):
+			InputMap.add_action(action)
+		InputMap.action_erase_events(action)
+		for category in ["keyboard", "gamepad"]:
+			var primary := get_binding(action, category)
+			if not primary.is_empty():
+				InputMap.action_add_event(action, _binding_to_event(primary))
+			for fixed in def.get("fixed_" + category, []):
+				InputMap.action_add_event(action, _binding_to_event(fixed))
+		var analog := action.begins_with("move_") or action.begins_with("camera_")
+		InputMap.action_set_deadzone(action, get_float("gamepad_deadzone") if analog else 0.35)
+
+
+func _binding_to_event(binding: Dictionary) -> InputEvent:
+	var code := int(binding.get("code", 0))
+	match str(binding.get("type", "")):
+		"key":
+			var event := InputEventKey.new()
+			event.device = -1
+			event.physical_keycode = code
+			return event
+		"mouse":
+			var event := InputEventMouseButton.new()
+			event.device = -1
+			event.button_index = code
+			return event
+		"joy_button":
+			var event := InputEventJoypadButton.new()
+			event.device = -1
+			event.button_index = code
+			return event
+		"joy_axis":
+			var event := InputEventJoypadMotion.new()
+			event.device = -1
+			event.axis = code
+			event.axis_value = signf(float(binding.get("value", 1.0)))
+			return event
+	return InputEventKey.new()
+
+
+func _binding_valid_for_category(binding: Dictionary, category: String) -> bool:
+	if binding.is_empty():
+		return true
+	var type := str(binding.get("type", ""))
+	if category == "keyboard":
+		return type in ["key", "mouse"]
+	return type in ["joy_button", "joy_axis"]
+
+
+func _sanitize_bindings(value: Variant) -> Dictionary:
+	var result := {}
+	if not (value is Dictionary):
+		return result
+	for action in value:
+		if action_def(str(action)).is_empty():
+			continue
+		var per_action: Variant = value[action]
+		if not (per_action is Dictionary):
+			continue
+		var clean := {}
+		for category in ["keyboard", "gamepad"]:
+			if not per_action.has(category):
+				continue
+			var binding: Variant = per_action[category]
+			if binding is Dictionary and _binding_valid_for_category(binding, category):
+				var entry := {"type": str(binding.get("type", "")), "code": int(binding.get("code", 0))}
+				if entry["type"] == "joy_axis":
+					entry["value"] = signf(float(binding.get("value", 1.0)))
+				clean[category] = entry
+		if not clean.is_empty():
+			result[str(action)] = clean
+	return result

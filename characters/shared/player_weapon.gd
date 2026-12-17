@@ -34,6 +34,7 @@ func try_fire(body: CharacterBody3D, camera: Camera3D, visual_root: Node3D) -> b
 	var hit := space_state.intersect_ray(query)
 	if not hit.is_empty():
 		aim_target = hit.position
+	aim_target = _apply_aim_assist(body, cam_origin, cam_dir, aim_target)
 
 	var spawn_pos := body.global_position + Vector3(0.0, 1.25, 0.0)
 	var bolt := PlayerBolt.new()
@@ -47,3 +48,40 @@ func try_fire(body: CharacterBody3D, camera: Camera3D, visual_root: Node3D) -> b
 	if flat_aim.length_squared() > 0.01 and body.velocity.length_squared() < 0.25:
 		visual_root.rotation.y = atan2(flat_aim.x, flat_aim.z)
 	return true
+
+
+## Mira assistida leve só no gamepad (item 14): puxa o ponto de mira em
+## direção ao alvo válido mais próximo do centro da câmera, proporcional à
+## configuração. Não escolhe alvo sozinha nem atravessa a mira do jogador:
+## fora do cone de ~7° ou desligada, o tiro vai exatamente para a câmera.
+func _apply_aim_assist(body: CharacterBody3D, cam_origin: Vector3, cam_dir: Vector3, aim_target: Vector3) -> Vector3:
+	var input_manager := get_node_or_null("/root/InputManager")
+	var settings := get_node_or_null("/root/GameSettings")
+	if input_manager == null or settings == null:
+		return aim_target
+	if not bool(input_manager.call("is_gamepad_active")):
+		return aim_target
+	var strength := float(settings.call("get_float", "aim_assist"))
+	if strength <= 0.001:
+		return aim_target
+	var best_pos := Vector3.ZERO
+	var best_angle := deg_to_rad(7.0)
+	var found := false
+	for group_name in ["damageable", "boss_hurtbox"]:
+		for node in body.get_tree().get_nodes_in_group(group_name):
+			if not (node is Node3D) or not is_instance_valid(node):
+				continue
+			var target_pos := (node as Node3D).global_position + Vector3.UP * 0.6
+			var to_target := target_pos - cam_origin
+			var distance := to_target.length()
+			if distance < 2.0 or distance > 65.0:
+				continue
+			var angle := cam_dir.angle_to(to_target / distance)
+			if angle < best_angle:
+				best_angle = angle
+				best_pos = target_pos
+				found = true
+	if not found:
+		return aim_target
+	# Blend parcial: assiste a correção fina sem virar auto-aim.
+	return aim_target.lerp(best_pos, clampf(strength, 0.0, 1.0) * 0.65)

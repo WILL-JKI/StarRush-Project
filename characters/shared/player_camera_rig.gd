@@ -84,6 +84,39 @@ func get_faded_instances() -> Array:
 	return _faded.keys()
 
 
+func _process(delta: float) -> void:
+	_process_gamepad_camera(delta)
+
+
+## Analógico direito gira a câmera com deadzone/curva/sensibilidade das
+## configurações (item 14). Menus abertos bloqueiam (navegação na UI).
+func _process_gamepad_camera(delta: float) -> void:
+	var input_manager := get_node_or_null("/root/InputManager")
+	if input_manager != null and not bool(input_manager.call("gameplay_input_allowed")):
+		return
+	var settings := get_node_or_null("/root/GameSettings")
+	var deadzone := float(settings.call("get_float", "gamepad_deadzone")) if settings != null else 0.18
+	var look := Vector2(
+		Input.get_axis("camera_left", "camera_right"),
+		Input.get_axis("camera_up", "camera_down")
+	)
+	if look.length() <= deadzone:
+		return
+	# Reescala pós-deadzone e aplica curva para mira fina perto do centro.
+	var magnitude := clampf((look.length() - deadzone) / maxf(0.01, 1.0 - deadzone), 0.0, 1.0)
+	var curve := float(settings.call("get_float", "gamepad_curve")) if settings != null else 1.6
+	var shaped := look.normalized() * pow(magnitude, curve)
+	var sensitivity := 2.6 * (float(settings.call("get_float", "gamepad_sensitivity")) if settings != null else 1.0)
+	var invert_y := bool(settings.call("get_bool", "gamepad_invert_y")) if settings != null else false
+	camera_pivot.rotation.y -= shaped.x * sensitivity * delta
+	var pitch_delta := -shaped.y * sensitivity * delta * (-1.0 if invert_y else 1.0)
+	camera_pivot.rotation.x = clampf(
+		camera_pivot.rotation.x + pitch_delta,
+		camera_min_pitch,
+		camera_max_pitch
+	)
+
+
 func _physics_process(delta: float) -> void:
 	if occlusion_fade_enabled and camera_mode == "third_person":
 		_update_occluders()
@@ -301,10 +334,9 @@ func _restore_all_occluders() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		apply_mouse_motion(event.relative)
-	elif event is InputEventMouseButton and event.pressed:
-		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
-			zoom_in()
-		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-			zoom_out()
+	elif event.is_action_pressed("zoom_in"):
+		zoom_in()
+	elif event.is_action_pressed("zoom_out"):
+		zoom_out()
 	# Esc abre a pausa (PolishOverlay), que libera/recaptura o mouse;
 	# toggle_mouse_capture() continua disponível para debug.

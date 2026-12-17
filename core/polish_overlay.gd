@@ -27,6 +27,12 @@ var _paused_before_overlay: bool = false
 var _mouse_before_overlay: int = Input.MOUSE_MODE_CAPTURED
 var _settings_controls: Dictionary = {}
 var _syncing_settings: bool = false
+## Remapeamento (item 14): captura da próxima entrada e botões por ação.
+var _capture: Dictionary = {} # {action, category} enquanto aguarda entrada
+var _binding_buttons: Dictionary = {} # "action|category" -> Button
+var _binding_feedback: Label
+var _help_text: Label
+var _pause_buttons: Dictionary = {}
 
 var _tutorial_panel: PanelContainer
 var _tutorial_label: Label
@@ -64,6 +70,13 @@ func _ready() -> void:
 			_scan_timer = 0.0
 		)
 	_refresh_tutorial()
+	_refresh_prompts()
+	var input_manager := get_node_or_null("/root/InputManager")
+	if input_manager != null and input_manager.has_signal("device_changed"):
+		input_manager.device_changed.connect(func(_device: String):
+			_refresh_prompts()
+			_refresh_tutorial()
+		)
 	_connect_achievement_signal.call_deferred()
 
 
@@ -87,40 +100,40 @@ func is_overlay_open() -> bool:
 
 func _input(event: InputEvent) -> void:
 	_track_tutorial_input(event)
-	if event is InputEventKey and event.pressed and not event.echo:
-		var key := (event as InputEventKey).keycode
+	if not _capture.is_empty():
+		if _handle_capture_input(event):
+			get_viewport().set_input_as_handled()
+		return
+	if event.is_action_pressed("pause_game") or event.is_action_pressed("ui_cancel"):
 		if _mode != "":
-			if event.is_action_pressed("pause_game"):
-				close_overlay()
-				get_viewport().set_input_as_handled()
-			elif event.is_action_pressed("open_settings"):
-				open_settings(_mode == "pause" or _return_to_pause)
-				get_viewport().set_input_as_handled()
-			elif event.is_action_pressed("open_help"):
-				open_help(_mode == "pause" or _return_to_pause)
-				get_viewport().set_input_as_handled()
+			close_overlay()
+			get_viewport().set_input_as_handled()
 			return
-		if event.is_action_pressed("open_settings"):
-			open_settings(false)
-			get_viewport().set_input_as_handled()
-		elif event.is_action_pressed("open_help"):
-			open_help(false)
-			get_viewport().set_input_as_handled()
-		elif event.is_action_pressed("pause_game"):
-			# Loja/terrenos/level up/DevMode fecham com Esc nas próprias
-			# telas; não abrir pausa por cima deles com Esc. P também fica
+		if event.is_action_pressed("pause_game"):
+			# Loja/terrenos/level up/DevMode fecham com Esc/B nas próprias
+			# telas; não abrir pausa por cima deles. Start também fica
 			# reservado nesses contextos para não empilhar menus.
 			if _blocking_panel_open():
 				return
 			open_pause()
 			get_viewport().set_input_as_handled()
-		elif key == KEY_ENTER or key == KEY_KP_ENTER:
-			if _tutorial_visible():
-				if event.ctrl_pressed:
-					dismiss_tutorial()
-				else:
-					advance_tutorial()
-				get_viewport().set_input_as_handled()
+		return
+	if event.is_action_pressed("open_settings"):
+		open_settings(_mode == "pause" or _return_to_pause)
+		get_viewport().set_input_as_handled()
+		return
+	if event.is_action_pressed("open_help"):
+		open_help(_mode == "pause" or _return_to_pause)
+		get_viewport().set_input_as_handled()
+		return
+	if event is InputEventKey and event.pressed and not event.echo:
+		var key := (event as InputEventKey).keycode
+		if (key == KEY_ENTER or key == KEY_KP_ENTER) and _mode == "" and _tutorial_visible():
+			if event.ctrl_pressed:
+				dismiss_tutorial()
+			else:
+				advance_tutorial()
+			get_viewport().set_input_as_handled()
 
 
 func _blocking_panel_open() -> bool:
@@ -196,6 +209,7 @@ func _open_overlay(mode: String, from_pause: bool) -> void:
 	_help_box.visible = mode == "help"
 	_refresh_pause_buttons()
 	_refresh_tutorial()
+	_grab_first_focus.call_deferred()
 
 
 func close_overlay() -> void:
@@ -321,17 +335,26 @@ func _refresh_tutorial() -> void:
 	_tutorial_panel.visible = visible
 	if not visible:
 		return
+	var im := get_node_or_null("/root/InputManager")
+	var pr := func(action: String) -> String:
+		return str(im.call("prompt", action)) if im != null else "[?]"
+	var gamepad := im != null and bool(im.call("is_gamepad_active"))
 	var texts := [
-		"① Mova-se com WASD e gire a câmera com o mouse.\nAproxime-se da PORTA: TERRENOS e pressione E.",
+		"① Mova-se com %s e gire a câmera com %s.\nAproxime-se da PORTA: TERRENOS e pressione %s." % [
+			"analógico esquerdo" if gamepad else "WASD", "analógico direito" if gamepad else "mouse", pr.call("interact")],
 		"② No painel, escolha a Floresta 1. A loja fica fora da run:\ncompre personagens, habilidades e opções com moedas.",
-		"③ Na preparação: clique esquerdo atira, Shift dá dash\n(toque) ou corre (segurar), Espaço pula.",
+		"③ Na preparação: %s atira, %s dá dash\n(toque) ou corre (segurar), %s pula." % [
+			pr.call("primary_attack"), pr.call("dash"), pr.call("jump")],
 		"④ Derrote monstros e colete as gemas verdes de XP.\nLeia o hazard do terreno no HUD e os objetivos opcionais.",
-		"⑤ Ao subir de nível, escolha 1 de 3 cartas (clique ou 1/2/3).\nMonte sinergias para preparar a build contra o boss.",
-		"⑥ Quando o timer zerar o boss surge. Sentiu-se pronto antes?\nPressione B duas vezes para invocar com bônus de moedas.",
+		"⑤ Ao subir de nível, escolha 1 de 3 cartas (%s).\nMonte sinergias para preparar a build contra o boss." % (
+			"D-pad/analógico + A" if gamepad else "clique ou 1/2/3"),
+		"⑥ Quando o timer zerar o boss surge. Sentiu-se pronto antes?\nPressione %s duas vezes para invocar com bônus de moedas." % pr.call("summon_boss"),
 	]
-	_tutorial_label.text = "TUTORIAL  %d/6\n%s\n[Enter] avançar  •  [Ctrl+Enter] pular  •  [H] ajuda" % [
+	_tutorial_label.text = "TUTORIAL  %d/6\n%s\n%s" % [
 		mini(6, tutorial_step() + 1),
 		texts[clampi(tutorial_step(), 0, texts.size() - 1)],
+		"Complete a ação para avançar  •  %s ajuda" % pr.call("open_help") if gamepad
+			else "[Enter] avançar  •  [Ctrl+Enter] pular  •  [H] ajuda",
 	]
 
 
@@ -339,6 +362,9 @@ func _track_tutorial_input(event: InputEvent) -> void:
 	if not _tutorial_visible():
 		return
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		_tutorial_flags["mouse"] = true
+	if event is InputEventJoypadMotion and (event as InputEventJoypadMotion).axis in [JOY_AXIS_RIGHT_X, JOY_AXIS_RIGHT_Y] \
+			and absf((event as InputEventJoypadMotion).axis_value) > 0.35:
 		_tutorial_flags["mouse"] = true
 	if event.is_action_pressed("move_left") or event.is_action_pressed("move_right") \
 			or event.is_action_pressed("move_forward") or event.is_action_pressed("move_back"):
@@ -740,7 +766,7 @@ func _build_ui() -> void:
 
 	_panel = PanelContainer.new()
 	_panel.name = "PolishPanel"
-	_panel.custom_minimum_size = Vector2(620, 0)
+	_panel.custom_minimum_size = Vector2(700, 0)
 	var style := StyleBoxFlat.new()
 	style.bg_color = Color(0.07, 0.09, 0.14, 0.99)
 	style.border_color = Color(0.45, 0.80, 1.0, 0.95)
@@ -879,16 +905,20 @@ func _build_pause_box() -> VBoxContainer:
 	var box := VBoxContainer.new()
 	box.name = "PauseBox"
 	box.add_theme_constant_override("separation", 8)
-	var continue_btn := _menu_button("Continuar  [Esc/P]", "PauseContinue")
+	var continue_btn := _menu_button("Continuar", "PauseContinue")
+	_pause_buttons["continue"] = continue_btn
 	continue_btn.pressed.connect(_on_continue_pressed)
 	box.add_child(continue_btn)
-	var settings_btn := _menu_button("Configurações  [F2]", "PauseSettings")
+	var settings_btn := _menu_button("Configurações", "PauseSettings")
+	_pause_buttons["settings"] = settings_btn
 	settings_btn.pressed.connect(func(): open_settings(true))
 	box.add_child(settings_btn)
-	var help_btn := _menu_button("Ajuda e controles  [H]", "PauseHelp")
+	var help_btn := _menu_button("Ajuda e controles", "PauseHelp")
+	_pause_buttons["help"] = help_btn
 	help_btn.pressed.connect(func(): open_help(true))
 	box.add_child(help_btn)
-	var restart_btn := _menu_button("Reiniciar run  [R]", "PauseRestart")
+	var restart_btn := _menu_button("Reiniciar run", "PauseRestart")
+	_pause_buttons["restart"] = restart_btn
 	restart_btn.pressed.connect(_on_restart_pressed)
 	box.add_child(restart_btn)
 	var hub_btn := _menu_button("Voltar ao hub", "PauseHub")
@@ -903,6 +933,7 @@ func _build_help_box() -> VBoxContainer:
 	box.add_theme_constant_override("separation", 8)
 	var text := Label.new()
 	text.name = "HelpText"
+	_help_text = text
 	text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	text.custom_minimum_size = Vector2(560, 0)
 	text.add_theme_font_size_override("font_size", 15)
@@ -930,7 +961,8 @@ Cada Floresta tem props, hazard e 3 objetivos secundários opcionais no HUD. Po�
 		close_overlay()
 	)
 	box.add_child(tutorial_btn)
-	var back_btn := _menu_button("Voltar  [Esc]", "HelpBack")
+	var back_btn := _menu_button("Voltar", "HelpBack")
+	_pause_buttons["help_back"] = back_btn
 	back_btn.pressed.connect(close_overlay)
 	box.add_child(back_btn)
 	return box
@@ -941,7 +973,7 @@ func _build_settings_box() -> VBoxContainer:
 	box.name = "SettingsBox"
 	box.add_theme_constant_override("separation", 8)
 	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(580, 430)
+	scroll.custom_minimum_size = Vector2(660, 440)
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	box.add_child(scroll)
 	var rows := VBoxContainer.new()
@@ -964,6 +996,33 @@ func _build_settings_box() -> VBoxContainer:
 	_add_check(rows, "damage_numbers", "Mostrar números de dano")
 	_add_check(rows, "high_contrast_telegraphs", "Telegraphs em alto contraste (amarelo/ciano)")
 	_add_slider(rows, "hud_scale", "Tamanho do HUD/fontes", 0.85, 1.25, 0.05, true)
+	rows.add_child(_section_label("CONTROLES — GAMEPAD"))
+	_add_slider(rows, "gamepad_deadzone", "Deadzone dos analógicos", 0.05, 0.40, 0.01, true)
+	_add_slider(rows, "gamepad_sensitivity", "Sensibilidade da câmera (gamepad)", 0.35, 2.2, 0.05, true)
+	_add_slider(rows, "gamepad_curve", "Curva do analógico direito", 1.0, 2.5, 0.1, false)
+	_add_check(rows, "gamepad_invert_y", "Inverter Y da câmera (gamepad)")
+	_add_slider(rows, "aim_assist", "Mira assistida (gamepad)", 0.0, 1.0, 0.05, true)
+	_add_check(rows, "vibration_enabled", "Vibração do controle")
+	_add_slider(rows, "vibration_intensity", "Intensidade da vibração", 0.0, 1.0, 0.05, true)
+	rows.add_child(_section_label("REMAPEAR — clique e aperte a nova tecla/botão (Esc/B cancela)"))
+	_binding_feedback = Label.new()
+	_binding_feedback.name = "BindingFeedback"
+	_binding_feedback.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_binding_feedback.add_theme_font_size_override("font_size", 13)
+	_binding_feedback.add_theme_color_override("font_color", Color(1.0, 0.85, 0.45))
+	rows.add_child(_binding_feedback)
+	_build_binding_rows(rows)
+	var reset_bindings_btn := _menu_button("Restaurar controles padrão", "SettingsResetBindings")
+	reset_bindings_btn.custom_minimum_size = Vector2(340, 38)
+	reset_bindings_btn.pressed.connect(func():
+		var settings := _settings()
+		if settings != null:
+			settings.call("reset_bindings")
+		_refresh_binding_rows()
+		_set_binding_feedback("Controles restaurados para o padrão.")
+		_play_ui("choice")
+	)
+	rows.add_child(reset_bindings_btn)
 	rows.add_child(_section_label("VÍDEO E PERFORMANCE"))
 	_add_option(rows, "particle_quality", "Qualidade de partículas", ["Baixa", "Média", "Alta"])
 	_add_option(rows, "resolution_index", "Resolução (janela)", ["1280×720", "1600×900", "1920×1080"])
@@ -979,7 +1038,8 @@ func _build_settings_box() -> VBoxContainer:
 		_play_ui("choice")
 	)
 	box.add_child(reset_btn)
-	var back_btn := _menu_button("Voltar  [Esc]", "SettingsBack")
+	var back_btn := _menu_button("Voltar", "SettingsBack")
+	_pause_buttons["settings_back"] = back_btn
 	back_btn.pressed.connect(close_overlay)
 	box.add_child(back_btn)
 	return box
@@ -1091,6 +1151,7 @@ func _refresh_settings_controls() -> void:
 		elif control is OptionButton:
 			(control as OptionButton).select(int(settings.call("get_int", key)))
 	_syncing_settings = false
+	_refresh_binding_rows()
 
 
 func _build_tutorial() -> void:
@@ -1117,3 +1178,221 @@ func _build_tutorial() -> void:
 	_tutorial_label.add_theme_font_size_override("font_size", 14)
 	_tutorial_label.add_theme_color_override("font_color", Color(0.92, 0.98, 1.0))
 	_tutorial_panel.add_child(_tutorial_label)
+
+
+# ------------------------------------------- prompts dinâmicos e remapeamento
+
+func _prompt(action: String) -> String:
+	var im := get_node_or_null("/root/InputManager")
+	return str(im.call("prompt", action)) if im != null else "[?]"
+
+
+func _is_gamepad() -> bool:
+	var im := get_node_or_null("/root/InputManager")
+	return im != null and bool(im.call("is_gamepad_active"))
+
+
+## Textos de botões/ajuda seguem o último dispositivo e os bindings atuais.
+func _refresh_prompts() -> void:
+	if _pause_buttons.has("continue"):
+		(_pause_buttons["continue"] as Button).text = "Continuar  %s" % _prompt("pause_game")
+	if _pause_buttons.has("settings"):
+		(_pause_buttons["settings"] as Button).text = "Configurações  %s" % _prompt("open_settings")
+	if _pause_buttons.has("help"):
+		(_pause_buttons["help"] as Button).text = "Ajuda e controles  %s" % _prompt("open_help")
+	if _pause_buttons.has("restart"):
+		(_pause_buttons["restart"] as Button).text = "Reiniciar run  %s" % _prompt("restart_encounter")
+	for key in ["help_back", "settings_back"]:
+		if _pause_buttons.has(key):
+			(_pause_buttons[key] as Button).text = "Voltar  %s" % _prompt("ui_cancel")
+	if _help_text != null:
+		_help_text.text = _help_body_text()
+	_refresh_binding_rows()
+
+
+func _help_body_text() -> String:
+	var gamepad := _is_gamepad()
+	var move_text := "Analógico esquerdo/D-pad" if gamepad else "WASD/setas"
+	var camera_text := "Analógico direito" if gamepad else "Mouse"
+	var zoom_text := "%s/%s" % [_prompt("zoom_out"), _prompt("zoom_in")]
+	var cards_text := "D-pad/analógico + %s" % _prompt("ui_accept") if gamepad else "1/2/3 ou clique"
+	return """OBJETIVO
+Escolha um terreno, prepare-se derrotando monstros e coletando XP, monte a build nas cartas e derrote o boss. Terrenos desbloqueiam em sequência; moedas alimentam a loja fora da run.
+
+CONTROLES (%s)
+• %s — mover  •  %s — câmera  •  %s — zoom
+• %s — atirar  •  %s — pular/pulo duplo/wall jump
+• %s (toque) — dash invulnerável  •  %s (segurar) — correr
+• %s — portal/interagir  •  %s duas vezes — invocar boss antes (bônus)
+• %s — reiniciar run  •  %s — próximo terreno no resultado
+• %s — escolher carta  •  %s — reroll  •  %s — banir carta focada
+• %s — pausa  •  %s — configurações  •  %s — ajuda  •  %s — Modo Dev
+Teclado/mouse e gamepad funcionam juntos; remapeie em Configurações > Remapear. Desconectar o controle em uso pausa a arena.
+
+LEITURA DE COMBATE
+Telegraph amarelo/vermelho = saia da área ou pule/dash. Círculo verde/ciano = zona segura. Escudeiro quase não toma dano de frente: flanqueie. Atirador é bloqueado por cobertura.
+
+TERRENOS E OBJETIVOS
+Cada Floresta tem props, hazard e 3 objetivos secundários opcionais no HUD. Poças de Geleia desaceleram; Conduítes descarregam após telegraph; Círculos do Compasso buffam dano/cadência; sombra do Eclipse desacelera e luz acelera. Objetivos pagam moedas bônus e nunca bloqueiam o próximo terreno.""" % [
+		"gamepad" if gamepad else "teclado/mouse",
+		move_text, camera_text, zoom_text,
+		_prompt("primary_attack"), _prompt("jump"),
+		_prompt("dash"), _prompt("dash"),
+		_prompt("interact"), _prompt("summon_boss"),
+		_prompt("restart_encounter"), _prompt("next_terrain"),
+		cards_text, _prompt("reroll_cards"), _prompt("ban_card"),
+		_prompt("pause_game"), _prompt("open_settings"), _prompt("open_help"), _prompt("toggle_dev_mode"),
+	]
+
+
+func _grab_first_focus() -> void:
+	if _mode == "":
+		return
+	var box := _pause_box if _mode == "pause" else (_settings_box if _mode == "settings" else _help_box)
+	var first := _first_focusable(box)
+	if first != null:
+		first.grab_focus()
+
+
+func _first_focusable(node: Node) -> Control:
+	for child in node.get_children():
+		if child is Control:
+			var control := child as Control
+			if control.visible and control.focus_mode != Control.FOCUS_NONE \
+					and not (control is BaseButton and (control as BaseButton).disabled):
+				return control
+			var nested := _first_focusable(child)
+			if nested != null:
+				return nested
+	return null
+
+
+func _build_binding_rows(rows: VBoxContainer) -> void:
+	var settings := _settings()
+	if settings == null:
+		return
+	var header := HBoxContainer.new()
+	header.add_theme_constant_override("separation", 10)
+	for pair in [["Ação", 240], ["Teclado/mouse", 190], ["Gamepad", 190]]:
+		var label := Label.new()
+		label.text = str(pair[0])
+		label.custom_minimum_size = Vector2(float(pair[1]), 0)
+		label.add_theme_font_size_override("font_size", 13)
+		label.add_theme_color_override("font_color", Color(0.65, 0.80, 0.95))
+		header.add_child(label)
+	rows.add_child(header)
+	for def in settings.call("action_defs"):
+		var action := str(def.get("id", ""))
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 10)
+		var label := Label.new()
+		label.text = str(def.get("label", action)) + (" 🔒" if bool(def.get("protected", false)) else "")
+		label.custom_minimum_size = Vector2(240, 0)
+		label.add_theme_font_size_override("font_size", 13)
+		row.add_child(label)
+		for category in ["keyboard", "gamepad"]:
+			var btn := Button.new()
+			btn.name = "Bind_%s_%s" % [action, category]
+			btn.custom_minimum_size = Vector2(190, 34)
+			btn.add_theme_font_size_override("font_size", 13)
+			var captured_action: String = action
+			var captured_category: String = category
+			btn.pressed.connect(func(): _start_capture(captured_action, captured_category))
+			row.add_child(btn)
+			_binding_buttons[action + "|" + category] = btn
+		rows.add_child(row)
+	_refresh_binding_rows()
+
+
+func _refresh_binding_rows() -> void:
+	var settings := _settings()
+	if settings == null:
+		return
+	for key in _binding_buttons:
+		var parts := str(key).split("|")
+		var btn := _binding_buttons[key] as Button
+		if btn == null:
+			continue
+		if not _capture.is_empty() and str(_capture.get("action", "")) == parts[0] \
+				and str(_capture.get("category", "")) == parts[1]:
+			btn.text = "Aperte uma entrada…"
+		else:
+			var label := str(settings.call("binding_label",
+				settings.call("get_binding", parts[0], parts[1])))
+			btn.text = "[%s]" % (label if not label.is_empty() else "—")
+
+
+func _set_binding_feedback(text: String) -> void:
+	if _binding_feedback != null:
+		_binding_feedback.text = text
+
+
+func _start_capture(action: String, category: String) -> void:
+	_capture = {"action": action, "category": category}
+	var settings := _settings()
+	var label := str(settings.call("action_def", action).get("label", action)) if settings != null else action
+	_set_binding_feedback("Remapeando %s (%s): aperte a nova entrada. Esc/B cancela." % [
+		label, "gamepad" if category == "gamepad" else "teclado/mouse"])
+	_refresh_binding_rows()
+	_play_ui("ui_click")
+
+
+func is_capturing_binding() -> bool:
+	return not _capture.is_empty()
+
+
+## Captura da próxima entrada. Retorna true se consumiu o evento.
+## Esc (teclado) ou B (gamepad) cancela sem alterar nada.
+func _handle_capture_input(event: InputEvent) -> bool:
+	var category := str(_capture.get("category", ""))
+	var binding: Dictionary = {}
+	if event is InputEventKey and (event as InputEventKey).pressed and not (event as InputEventKey).echo:
+		var key_event := event as InputEventKey
+		if key_event.keycode == KEY_ESCAPE or key_event.physical_keycode == KEY_ESCAPE:
+			_cancel_capture()
+			return true
+		if category != "keyboard":
+			return true
+		var code := key_event.physical_keycode if key_event.physical_keycode != 0 else key_event.keycode
+		binding = {"type": "key", "code": code}
+	elif event is InputEventMouseButton and (event as InputEventMouseButton).pressed:
+		if category != "keyboard":
+			return true
+		binding = {"type": "mouse", "code": (event as InputEventMouseButton).button_index}
+	elif event is InputEventJoypadButton and (event as InputEventJoypadButton).pressed:
+		var joy_event := event as InputEventJoypadButton
+		if joy_event.button_index == JOY_BUTTON_B:
+			_cancel_capture()
+			return true
+		if category != "gamepad":
+			return true
+		binding = {"type": "joy_button", "code": joy_event.button_index}
+	elif event is InputEventJoypadMotion:
+		var motion := event as InputEventJoypadMotion
+		var threshold := 0.55 if motion.axis in [JOY_AXIS_TRIGGER_LEFT, JOY_AXIS_TRIGGER_RIGHT] else 0.70
+		if absf(motion.axis_value) < threshold:
+			return false
+		if category != "gamepad":
+			return true
+		binding = {"type": "joy_axis", "code": motion.axis, "value": signf(motion.axis_value)}
+	else:
+		return false
+	if binding.is_empty():
+		return true
+	var action := str(_capture.get("action", ""))
+	_capture = {}
+	var settings := _settings()
+	if settings != null:
+		var result: Dictionary = settings.call("remap_binding", action, category, binding)
+		_set_binding_feedback(str(result.get("message", "")))
+		_play_ui("choice" if bool(result.get("ok", false)) else "ui_click")
+	_refresh_binding_rows()
+	_refresh_prompts()
+	return true
+
+
+func _cancel_capture() -> void:
+	_capture = {}
+	_set_binding_feedback("Remapeamento cancelado.")
+	_refresh_binding_rows()
+	_play_ui("ui_click")
