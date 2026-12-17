@@ -252,6 +252,9 @@ func _start_run() -> void:
 	run_build.setup(player, run_manager, _character_config)
 	$HUD/BossBarPanel.visible = false
 	_run_panel.visible = true
+	var audio := get_node_or_null("/root/AudioManager")
+	if audio != null:
+		audio.call("set_music_context", "preparation", TerrainCatalog.get_terrain_index(str(_terrain_config.get("id", ""))))
 	_show_banner(
 		"%s%s\nPrepare-se: o boss surge em %s" % [
 			str(_terrain_config.get("display_name", "")),
@@ -267,12 +270,21 @@ func _start_run() -> void:
 func _on_run_announcement(text: String, color: Color, seconds: float) -> void:
 	if _run_ended:
 		return
+	var audio := get_node_or_null("/root/AudioManager")
+	if audio != null:
+		if text.begins_with("★") or text.begins_with("ELITE"):
+			audio.call("play_sfx", "elite")
+		elif text.begins_with("EVENTO") or text.begins_with("Evento"):
+			audio.call("play_sfx", "event")
 	_show_banner(text, color, seconds)
 
 
 func _on_boss_warning(seconds_left: int) -> void:
 	if _run_ended:
 		return
+	var audio := get_node_or_null("/root/AudioManager")
+	if audio != null:
+		audio.call("play_sfx", "boss_warning", 0.9 + float(10 - seconds_left) * 0.035)
 	_show_banner(
 		"O BOSS SURGE EM %ds\n%s" % [seconds_left, str(_terrain_config.get("boss_label", ""))],
 		Color(1.0, 0.62, 0.3),
@@ -298,6 +310,14 @@ func _on_boss_time_reached() -> void:
 	if mode == "early":
 		headline = "BOSS INVOCADO ANTECIPADAMENTE!"
 	_show_banner("%s\n%s" % [headline, boss_name], Color(1.0, 0.45, 0.35), TRANSITION_BREATHER_SECONDS)
+	var audio := get_node_or_null("/root/AudioManager")
+	if audio != null:
+		audio.call("play_sfx", "boss_spawn")
+		audio.call("set_music_context", "boss", TerrainCatalog.get_terrain_index(str(_terrain_config.get("id", ""))))
+	var polish := get_node_or_null("/root/PolishOverlay")
+	if polish != null:
+		polish.call("flash", Color(1.0, 0.35, 0.20), 0.22)
+		polish.call("shake", 0.42)
 	if boss != null:
 		_freeze_boss_for_transition()
 		_show_spawn_ring(boss.global_position)
@@ -340,6 +360,9 @@ func _activate_boss_after_transition() -> void:
 			# Restaura o estado original (ex.: Serena começa sem hurtbox).
 			area.set_deferred("monitorable", bool(_boss_area_states.get(area.get_instance_id(), true)))
 		_show_banner("LUTEM!", Color(1.0, 0.8, 0.4), 1.0)
+		var audio := get_node_or_null("/root/AudioManager")
+		if audio != null:
+			audio.call("play_sfx", "boss_attack", 0.85)
 	if run_manager != null:
 		run_manager.confirm_boss_active()
 	_update_run_hud()
@@ -379,6 +402,13 @@ func get_last_run_result() -> Dictionary:
 
 
 func _on_run_level_up(_new_level: int, _pending: int) -> void:
+	var audio := get_node_or_null("/root/AudioManager")
+	if audio != null:
+		audio.call("play_sfx", "level_up")
+	var polish := get_node_or_null("/root/PolishOverlay")
+	if polish != null:
+		polish.call("flash", Color(0.35, 0.90, 1.0), 0.20)
+		polish.call("burst", player.global_position + Vector3.UP * 1.2, Color(0.45, 0.95, 1.0), 1.25)
 	_update_run_hud()
 	_try_open_level_up()
 
@@ -428,6 +458,9 @@ func _on_level_up_reroll() -> void:
 	if not _level_up_open or run_build == null or level_up_ui == null:
 		return
 	var outcome := run_build.reroll_offers(level_up_ui.current_offers())
+	var audio := get_node_or_null("/root/AudioManager")
+	if audio != null and bool(outcome.get("ok", false)):
+		audio.call("play_sfx", "ui_click", 1.15)
 	if bool(outcome.get("ok", false)):
 		level_up_ui.refresh_offers(
 			outcome.get("offers", []),
@@ -441,6 +474,9 @@ func _on_level_up_ban(upgrade_id: String) -> void:
 	if not _level_up_open or run_build == null or level_up_ui == null:
 		return
 	var outcome := run_build.ban_offer(upgrade_id, level_up_ui.current_offers())
+	var audio := get_node_or_null("/root/AudioManager")
+	if audio != null and bool(outcome.get("ok", false)):
+		audio.call("play_sfx", "ui_click", 0.82)
 	if bool(outcome.get("ok", false)):
 		level_up_ui.refresh_offers(
 			outcome.get("offers", []),
@@ -451,6 +487,9 @@ func _on_level_up_ban(upgrade_id: String) -> void:
 
 
 func _on_level_up_choice(upgrade_id: String) -> void:
+	var audio := get_node_or_null("/root/AudioManager")
+	if audio != null:
+		audio.call("play_sfx", "choice")
 	run_build.apply_upgrade(upgrade_id)
 	_level_up_open = false
 	if _run_ended:
@@ -475,6 +514,9 @@ func _close_level_up_for_end() -> void:
 func _show_banner(text: String, color: Color, seconds: float) -> void:
 	result_label.text = text
 	result_label.modulate = color
+	result_label.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.92))
+	result_label.add_theme_constant_override("shadow_offset_x", 2)
+	result_label.add_theme_constant_override("shadow_offset_y", 2)
 	result_label.visible = true
 	_banner_timer = seconds
 
@@ -862,6 +904,13 @@ func _restart_encounter() -> void:
 
 func _on_boss_phase_changed(phase: int) -> void:
 	if phase >= 2:
+		var audio := get_node_or_null("/root/AudioManager")
+		if audio != null:
+			audio.call("play_sfx", "boss_phase")
+		var polish := get_node_or_null("/root/PolishOverlay")
+		if polish != null:
+			polish.call("flash", Color(0.85, 0.30, 0.95), 0.24)
+			polish.call("shake", 0.48)
 		var phase2_title := str(_boss_config.get("phase2_hud_title", ""))
 		if not phase2_title.is_empty():
 			boss_title.text = phase2_title
@@ -965,9 +1014,23 @@ func _refresh_boss_bars() -> void:
 
 func _on_boss_state_changed(state_name: String) -> void:
 	boss_state_label.text = "Fase: " + state_name
+	var audio := get_node_or_null("/root/AudioManager")
+	if audio != null and not _run_ended:
+		audio.call("play_sfx", "boss_attack", randf_range(0.88, 1.12))
 
 
 func _on_boss_defeated() -> void:
+	var audio := get_node_or_null("/root/AudioManager")
+	if audio != null:
+		audio.call("play_sfx", "victory")
+		audio.call("set_music_context", "hub", TerrainCatalog.get_terrain_index(str(_terrain_config.get("id", ""))))
+	var polish := get_node_or_null("/root/PolishOverlay")
+	if polish != null:
+		polish.call("flash", Color(0.45, 0.95, 1.0), 0.30)
+		polish.call("shake", 0.55)
+		polish.call("hitstop", 0.07, 0.06)
+		if boss != null and is_instance_valid(boss):
+			polish.call("burst", boss.global_position + Vector3.UP * 1.5, Color(1.0, 0.85, 0.35), 2.0)
 	_close_level_up_for_end()
 	_transition_timer = 0.0
 	if _spawn_ring != null:
@@ -992,6 +1055,14 @@ func _on_player_hp_changed(current_hp: float, max_hp: float) -> void:
 
 
 func _on_player_defeated() -> void:
+	var audio := get_node_or_null("/root/AudioManager")
+	if audio != null:
+		audio.call("play_sfx", "defeat")
+		audio.call("set_music_context", "hub", 0)
+	var polish := get_node_or_null("/root/PolishOverlay")
+	if polish != null:
+		polish.call("flash", Color(0.75, 0.08, 0.08), 0.42)
+		polish.call("shake", 0.70)
 	_close_level_up_for_end()
 	_transition_timer = 0.0
 	if _spawn_ring != null:

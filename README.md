@@ -86,8 +86,18 @@ As ações ficam no **InputMap** do `project.godot` (`Project Settings > Input M
 | `toggle_dev_mode` | `F1` | Abrir/fechar o Modo Dev |
 | `fly_down` | `Ctrl` ou `C` | Descer no modo voo do Modo Dev |
 | — | Mouse / scroll | Girar a câmera / zoom |
-| — | `ESC` | Alternar captura do mouse e fechar painéis |
+| `pause_game` | `Esc` ou `P` | Pausar (arena) / abrir menu (hub); fecha painéis abertos primeiro |
+| `open_settings` | `F2` | Configurações de áudio, câmera, acessibilidade e vídeo |
+| `open_help` | `H` | Ajuda, controles e rever tutorial |
 | — | `Q` / `Shift+1/2/3` | No level up com Mesa de Estratégia: reroll das cartas / banir uma carta da run |
+
+## Áudio, configurações, pausa e tutorial
+
+O jogo tem **áudio 100% procedural**, sem arquivos de som: efeitos sintetizados em runtime (tiro, acertos, mortes, XP, level up, compra, dash, elites/eventos, boss, vitória/derrota) com limites anti-spam, e música ambiente em loop que muda entre hub, preparação e boss, com tom levemente diferente por terreno.
+
+**Esc/P** pausa de verdade na arena (continuar, configurações, ajuda, reiniciar ou voltar ao hub) e abre o menu no hub. **F2** abre as configurações: volumes geral/SFX/música e mute, sensibilidade do mouse, inverter Y, tremor de câmera, intensidade de flashes, hitstop, números de dano, tamanho do HUD/fontes, telegraphs em alto contraste, qualidade de partículas, tela cheia, resolução e VSync — tudo aplicado na hora, persistido separado do save de progresso e com botão de restaurar padrões. **H** abre a ajuda com objetivo, controles e leitura de combate.
+
+Na primeira vez, um **tutorial contextual** curto acompanha os primeiros passos (mover/câmera, terrenos/loja, atirar/dash, XP, cartas e invocação do boss com **B**), avançando pelas suas ações sem bloquear o jogo; dá para pular com **Ctrl+Enter** e rever depois pela ajuda.
 
 ## Modo Dev (F1)
 
@@ -126,6 +136,9 @@ res://
 │   ├── shared/                 # Movimento/fachada do jogador e componentes de HP, câmera, arma e visual
 │   └── tsuba/                  # Cena e modelos da Tsuba
 ├── core/
+│   ├── game_settings.gd        # Configurações/acessibilidade persistentes
+│   ├── audio_manager.gd        # SFX e música procedurais
+│   ├── polish_overlay.gd       # Pausa, configurações, ajuda, tutorial e feedback
 │   ├── dev_mode.gd             # Autoload do Modo Dev (F1)
 │   ├── meta_progression.gd     # Autoload do save/moeda/loja fora da run
 │   ├── shop_catalog.gd         # Catálogo da loja e dos personagens

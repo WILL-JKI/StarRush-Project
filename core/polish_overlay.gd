@@ -1,0 +1,1000 @@
+extends CanvasLayer
+
+## Polish/acessibilidade (item 11): pausa real, configurações, ajuda,
+## tutorial contextual e feedback visual (números de dano agregados com
+## cap, partículas em pool, flash de tela, shake de câmera e hitstop
+## breve/opcional). Autoload sempre processando, acima de loja/level up/
+## DevMode, sem guardar estado de gameplay.
+##
+## Atalhos: Esc/P pausa (arena) ou menu (hub), F2 configurações, H ajuda.
+## Painéis existentes (loja, terrenos, level up, DevMode) têm prioridade
+## no Esc: o overlay não rouba o fechamento deles.
+
+const DAMAGE_NUMBER_POOL := 28
+const BURST_POOL := 10
+
+var _root: Control
+var _dim: ColorRect
+var _flash: ColorRect
+var _panel: PanelContainer
+var _title_label: Label
+var _pause_box: VBoxContainer
+var _settings_box: VBoxContainer
+var _help_box: VBoxContainer
+var _mode: String = "" # "", "pause", "settings", "help"
+var _return_to_pause: bool = false
+var _paused_before_overlay: bool = false
+var _mouse_before_overlay: int = Input.MOUSE_MODE_CAPTURED
+var _settings_controls: Dictionary = {}
+var _syncing_settings: bool = false
+
+var _tutorial_panel: PanelContainer
+var _tutorial_label: Label
+var _tutorial_flags: Dictionary = {}
+
+var _scene_id: int = 0
+var _effects_root: Node3D
+var _damage_entries: Array[Dictionary] = []
+var _bursts: Array[GPUParticles3D] = []
+var _burst_index: int = 0
+var _flash_alpha: float = 0.0
+var _shake_trauma: float = 0.0
+var _hitstop_until_ms: int = 0
+var _last_hitstop_ms: int = -10000
+var _scan_timer: float = 0.0
+var _contrast_originals: Dictionary = {}
+var _particle_base_amounts: Dictionary = {}
+
+
+func _ready() -> void:
+	layer = 90
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	_build_ui()
+	_build_tutorial()
+	var settings := _settings()
+	if settings != null and settings.has_signal("settings_changed"):
+		settings.settings_changed.connect(func(_key: String):
+			_refresh_settings_controls()
+			_scan_timer = 0.0
+		)
+	_refresh_tutorial()
+
+
+func _settings() -> Node:
+	return get_node_or_null("/root/GameSettings")
+
+
+func _audio() -> Node:
+	return get_node_or_null("/root/AudioManager")
+
+
+func overlay_mode() -> String:
+	return _mode
+
+
+func is_overlay_open() -> bool:
+	return _mode != ""
+
+
+# ------------------------------------------------------------------ entrada
+
+func _input(event: InputEvent) -> void:
+	_track_tutorial_input(event)
+	if event is InputEventKey and event.pressed and not event.echo:
+		var key := (event as InputEventKey).keycode
+		if _mode != "":
+			if event.is_action_pressed("pause_game"):
+				close_overlay()
+				get_viewport().set_input_as_handled()
+			elif event.is_action_pressed("open_settings"):
+				open_settings(_mode == "pause" or _return_to_pause)
+				get_viewport().set_input_as_handled()
+			elif event.is_action_pressed("open_help"):
+				open_help(_mode == "pause" or _return_to_pause)
+				get_viewport().set_input_as_handled()
+			return
+		if event.is_action_pressed("open_settings"):
+			open_settings(false)
+			get_viewport().set_input_as_handled()
+		elif event.is_action_pressed("open_help"):
+			open_help(false)
+			get_viewport().set_input_as_handled()
+		elif event.is_action_pressed("pause_game"):
+			# Loja/terrenos/level up/DevMode fecham com Esc nas próprias
+			# telas; não abrir pausa por cima deles com Esc. P também fica
+			# reservado nesses contextos para não empilhar menus.
+			if _blocking_panel_open():
+				return
+			open_pause()
+			get_viewport().set_input_as_handled()
+		elif key == KEY_ENTER or key == KEY_KP_ENTER:
+			if _tutorial_visible():
+				if event.ctrl_pressed:
+					dismiss_tutorial()
+				else:
+					advance_tutorial()
+				get_viewport().set_input_as_handled()
+
+
+func _blocking_panel_open() -> bool:
+	var scene := get_tree().current_scene
+	if scene != null:
+		var level_ui := scene.get_node_or_null("LevelUpUI")
+		if level_ui != null and bool(level_ui.get("is_open")):
+			return true
+		var shop := scene.find_child("ShopPanel", true, false)
+		if shop != null and (shop as CanvasItem).visible:
+			return true
+		var config := scene.find_child("BossConfigPanel", true, false)
+		if config != null and (config as CanvasItem).visible:
+			return true
+	var dev := get_node_or_null("/root/DevMode")
+	if dev != null:
+		var panel := dev.find_child("PanelContainer", false, false)
+		# O painel do DevMode é filho direto sem nome próprio estável;
+		# qualquer PanelContainer visível no autoload conta como aberto.
+		for child in dev.get_children():
+			if child is PanelContainer and (child as PanelContainer).visible:
+				return true
+		if panel != null and (panel as CanvasItem).visible:
+			return true
+	return false
+
+
+func _result_panel_open() -> bool:
+	var scene := get_tree().current_scene
+	if scene == null:
+		return false
+	var end_panel := scene.find_child("RunEndPanel", true, false)
+	return end_panel != null and (end_panel as CanvasItem).visible
+
+
+# -------------------------------------------------------------------- menus
+
+func open_pause() -> void:
+	_open_overlay("pause", false)
+	_play_ui("pause")
+
+
+func open_settings(from_pause: bool = false) -> void:
+	_open_overlay("settings", from_pause)
+	_refresh_settings_controls()
+	_play_ui("ui_click")
+
+
+func open_help(from_pause: bool = false) -> void:
+	_open_overlay("help", from_pause)
+	_play_ui("ui_click")
+
+
+func _open_overlay(mode: String, from_pause: bool) -> void:
+	if _mode == "":
+		_paused_before_overlay = get_tree().paused
+		_mouse_before_overlay = Input.mouse_mode
+	_return_to_pause = from_pause and mode != "pause"
+	_mode = mode
+	get_tree().paused = true
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	_root.visible = true
+	_title_label.text = {
+		"pause": "PAUSA",
+		"settings": "CONFIGURAÇÕES",
+		"help": "AJUDA E CONTROLES",
+	}.get(mode, "MENU")
+	_pause_box.visible = mode == "pause"
+	_settings_box.visible = mode == "settings"
+	_help_box.visible = mode == "help"
+	_refresh_pause_buttons()
+	_refresh_tutorial()
+
+
+func close_overlay() -> void:
+	if _mode == "":
+		return
+	if _mode in ["settings", "help"] and _return_to_pause:
+		_return_to_pause = false
+		_open_overlay("pause", false)
+		_play_ui("ui_click")
+		return
+	_mode = ""
+	_return_to_pause = false
+	_root.visible = false
+	_refresh_tutorial()
+	get_tree().paused = _paused_before_overlay
+	if _blocking_panel_open() or _result_panel_open() or _paused_before_overlay:
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	else:
+		Input.mouse_mode = _mouse_before_overlay
+	_play_ui("ui_click")
+
+
+func _refresh_pause_buttons() -> void:
+	var in_arena := _in_arena()
+	for button_name in ["PauseRestart", "PauseHub"]:
+		var btn := _pause_box.find_child(button_name, false, false) as Button
+		if btn != null:
+			btn.disabled = not in_arena
+
+
+func _in_arena() -> bool:
+	var scene := get_tree().current_scene
+	return scene != null and scene.scene_file_path.ends_with("boss_arena.tscn")
+
+
+func _on_continue_pressed() -> void:
+	close_overlay()
+
+
+func _on_restart_pressed() -> void:
+	var scene := get_tree().current_scene
+	_mode = ""
+	_root.visible = false
+	get_tree().paused = false
+	Engine.time_scale = 1.0
+	if scene != null and scene.has_method("_restart_encounter"):
+		scene.call("_restart_encounter")
+	_play_ui("choice")
+
+
+func _on_hub_pressed() -> void:
+	_mode = ""
+	_root.visible = false
+	get_tree().paused = false
+	Engine.time_scale = 1.0
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	get_tree().change_scene_to_file("res://arenas/debug_hub.tscn")
+	_play_ui("choice")
+
+
+func _play_ui(sfx_id: String) -> void:
+	var audio := _audio()
+	if audio != null:
+		audio.call("play_sfx", sfx_id)
+
+
+# ----------------------------------------------------------------- tutorial
+
+func tutorial_step() -> int:
+	var settings := _settings()
+	return int(settings.call("get_int", "tutorial_step")) if settings != null else 99
+
+
+func _tutorial_visible() -> bool:
+	var settings := _settings()
+	return settings != null and not bool(settings.call("get_bool", "tutorial_seen"))
+
+
+func dismiss_tutorial() -> void:
+	var settings := _settings()
+	if settings != null:
+		settings.call("set_value", "tutorial_seen", true)
+	_refresh_tutorial()
+	_play_ui("choice")
+
+
+func restart_tutorial() -> void:
+	var settings := _settings()
+	if settings != null:
+		settings.call("set_value", "tutorial_seen", false, false)
+		settings.call("set_value", "tutorial_step", 0)
+	_tutorial_flags.clear()
+	_refresh_tutorial()
+
+
+func advance_tutorial() -> void:
+	var settings := _settings()
+	if settings == null or not _tutorial_visible():
+		return
+	var step := tutorial_step() + 1
+	_tutorial_flags.clear()
+	if step > 5:
+		dismiss_tutorial()
+		return
+	settings.call("set_value", "tutorial_step", step)
+	_refresh_tutorial()
+	_play_ui("choice")
+
+
+func _set_tutorial_step(step: int) -> void:
+	var settings := _settings()
+	if settings == null or not _tutorial_visible() or tutorial_step() == step:
+		return
+	_tutorial_flags.clear()
+	settings.call("set_value", "tutorial_step", step)
+	_refresh_tutorial()
+
+
+func _refresh_tutorial() -> void:
+	if _tutorial_panel == null:
+		return
+	var visible := _tutorial_visible() and _mode == ""
+	_tutorial_panel.visible = visible
+	if not visible:
+		return
+	var texts := [
+		"① Mova-se com WASD e gire a câmera com o mouse.\nAproxime-se da PORTA: TERRENOS e pressione E.",
+		"② No painel, escolha a Floresta 1. A loja fica fora da run:\ncompre personagens, habilidades e opções com moedas.",
+		"③ Na preparação: clique esquerdo atira, Shift dá dash\n(toque) ou corre (segurar), Espaço pula.",
+		"④ Derrote monstros e colete as gemas verdes de XP.\nElites e eventos pagam itens e moedas bônus.",
+		"⑤ Ao subir de nível, escolha 1 de 3 cartas (clique ou 1/2/3).\nMonte sinergias para preparar a build contra o boss.",
+		"⑥ Quando o timer zerar o boss surge. Sentiu-se pronto antes?\nPressione B duas vezes para invocar com bônus de moedas.",
+	]
+	_tutorial_label.text = "TUTORIAL  %d/6\n%s\n[Enter] avançar  •  [Ctrl+Enter] pular  •  [H] ajuda" % [
+		mini(6, tutorial_step() + 1),
+		texts[clampi(tutorial_step(), 0, texts.size() - 1)],
+	]
+
+
+func _track_tutorial_input(event: InputEvent) -> void:
+	if not _tutorial_visible():
+		return
+	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		_tutorial_flags["mouse"] = true
+	if event.is_action_pressed("move_left") or event.is_action_pressed("move_right") \
+			or event.is_action_pressed("move_forward") or event.is_action_pressed("move_back"):
+		_tutorial_flags["move"] = true
+	if event.is_action_pressed("primary_attack"):
+		_tutorial_flags["shoot"] = true
+	if event.is_action_pressed("dash"):
+		_tutorial_flags["dash"] = true
+	if event.is_action_pressed("interact"):
+		_tutorial_flags["interact"] = true
+
+
+func _update_tutorial_context() -> void:
+	if not _tutorial_visible() or _mode != "":
+		return
+	var step := tutorial_step()
+	var scene := get_tree().current_scene
+	var scene_path := scene.scene_file_path if scene != null else ""
+	if _in_arena() and step < 2:
+		_set_tutorial_step(2)
+		return
+	match step:
+		0:
+			if bool(_tutorial_flags.get("move", false)) and bool(_tutorial_flags.get("mouse", false)):
+				advance_tutorial()
+		1:
+			if _in_arena():
+				_set_tutorial_step(2)
+		2:
+			if bool(_tutorial_flags.get("shoot", false)) and bool(_tutorial_flags.get("dash", false)):
+				advance_tutorial()
+		3:
+			var manager := get_tree().get_first_node_in_group("run_manager")
+			if manager != null and int(manager.get("total_xp_collected")) > 0:
+				advance_tutorial()
+		4:
+			var build := get_tree().get_first_node_in_group("run_build")
+			if build != null and not (build.get("stacks") as Dictionary).is_empty():
+				advance_tutorial()
+		5:
+			var manager2 := get_tree().get_first_node_in_group("run_manager")
+			if manager2 != null and str(manager2.call("phase_name")) in ["boss", "victory", "defeated"]:
+				dismiss_tutorial()
+			elif scene_path.ends_with("debug_hub.tscn"):
+				pass
+
+
+# ----------------------------------------------------------------- feedback
+
+func damage_number(world_pos: Vector3, amount: float, color: Color = Color.WHITE, big: bool = false) -> void:
+	var settings := _settings()
+	if settings == null or not bool(settings.call("get_bool", "damage_numbers")) or amount <= 0.0:
+		return
+	_ensure_effects_root()
+	if _effects_root == null:
+		return
+	# Agrega acertos próximos e recentes (habilidades em área não viram
+	# dezenas de rótulos): soma no número existente e renova a vida dele.
+	for entry in _damage_entries:
+		if entry.get("active", false) and float(entry.get("age", 0.0)) < 0.35 \
+				and (entry["pos"] as Vector3).distance_to(world_pos) < 1.35:
+			entry["total"] = float(entry["total"]) + amount
+			entry["age"] = 0.0
+			entry["big"] = bool(entry["big"]) or big
+			_update_damage_label(entry)
+			return
+	var cap: int = [12, 20, DAMAGE_NUMBER_POOL][clampi(int(settings.call("get_int", "particle_quality")), 0, 2)]
+	var active_count := 0
+	var free_entry: Dictionary = {}
+	for entry in _damage_entries:
+		if entry.get("active", false):
+			active_count += 1
+		elif free_entry.is_empty():
+			free_entry = entry
+	if active_count >= cap:
+		return
+	if free_entry.is_empty():
+		if _damage_entries.size() >= DAMAGE_NUMBER_POOL:
+			return
+		var label := Label3D.new()
+		label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		label.no_depth_test = true
+		label.font_size = 42
+		label.pixel_size = 0.009
+		label.outline_size = 8
+		label.outline_modulate = Color(0.02, 0.03, 0.06, 0.9)
+		_effects_root.add_child(label)
+		free_entry = {"label": label, "active": false, "age": 0.0, "total": 0.0,
+			"pos": Vector3.ZERO, "color": Color.WHITE, "big": false}
+		_damage_entries.append(free_entry)
+	free_entry["active"] = true
+	free_entry["age"] = 0.0
+	free_entry["total"] = amount
+	free_entry["pos"] = world_pos + Vector3(randf_range(-0.35, 0.35), 0.55, randf_range(-0.35, 0.35))
+	free_entry["color"] = color
+	free_entry["big"] = big
+	_update_damage_label(free_entry)
+
+
+func damage_number_count() -> int:
+	var count := 0
+	for entry in _damage_entries:
+		if entry.get("active", false):
+			count += 1
+	return count
+
+
+func _update_damage_label(entry: Dictionary) -> void:
+	var label := entry["label"] as Label3D
+	label.text = "%.0f" % float(entry["total"])
+	label.modulate = entry["color"]
+	label.font_size = 58 if bool(entry["big"]) else 42
+	label.global_position = entry["pos"]
+	label.visible = true
+
+
+func burst(world_pos: Vector3, color: Color, amount_scale: float = 1.0) -> void:
+	var settings := _settings()
+	if settings == null:
+		return
+	_ensure_effects_root()
+	if _effects_root == null or _bursts.is_empty():
+		return
+	var quality := clampi(int(settings.call("get_int", "particle_quality")), 0, 2)
+	var particles := _bursts[_burst_index % _bursts.size()]
+	_burst_index += 1
+	particles.amount = maxi(4, int([10, 18, 28][quality] * amount_scale))
+	var material := particles.process_material as ParticleProcessMaterial
+	if material != null:
+		material.color = color
+	particles.global_position = world_pos
+	particles.restart()
+	particles.emitting = true
+
+
+func flash(color: Color, strength: float = 0.35) -> void:
+	var settings := _settings()
+	if settings == null:
+		return
+	var intensity := float(settings.call("get_float", "flash_intensity"))
+	if intensity <= 0.001:
+		return
+	_flash.color = Color(color.r, color.g, color.b, 1.0)
+	_flash_alpha = clampf(strength, 0.0, 0.65) * intensity
+	_flash.color.a = _flash_alpha
+
+
+func shake(amount: float) -> void:
+	var settings := _settings()
+	if settings == null:
+		return
+	_shake_trauma = clampf(
+		_shake_trauma + amount * float(settings.call("get_float", "camera_shake")),
+		0.0, 1.0
+	)
+
+
+func hitstop(duration: float = 0.045, time_scale: float = 0.08) -> void:
+	var settings := _settings()
+	if settings == null or not bool(settings.call("get_bool", "hitstop_enabled")):
+		return
+	if get_tree().paused or _mode != "":
+		return
+	var now := Time.get_ticks_msec()
+	if now - _last_hitstop_ms < 220:
+		return
+	_last_hitstop_ms = now
+	Engine.time_scale = clampf(time_scale, 0.02, 0.5)
+	_hitstop_until_ms = now + int(duration * 1000.0)
+
+
+func _ensure_effects_root() -> void:
+	var scene := get_tree().current_scene
+	if scene == null:
+		return
+	if _effects_root != null and is_instance_valid(_effects_root) \
+			and scene.is_ancestor_of(_effects_root):
+		return
+	_damage_entries.clear()
+	_bursts.clear()
+	_effects_root = Node3D.new()
+	_effects_root.name = "PolishEffects"
+	scene.add_child(_effects_root)
+	for i in range(BURST_POOL):
+		var particles := GPUParticles3D.new()
+		particles.name = "Burst%d" % i
+		particles.amount = 18
+		particles.lifetime = 0.55
+		particles.one_shot = true
+		particles.explosiveness = 0.92
+		particles.emitting = false
+		var material := ParticleProcessMaterial.new()
+		material.direction = Vector3.UP
+		material.spread = 180.0
+		material.initial_velocity_min = 2.2
+		material.initial_velocity_max = 5.2
+		material.gravity = Vector3(0.0, -6.5, 0.0)
+		material.scale_min = 0.045
+		material.scale_max = 0.11
+		material.color = Color.WHITE
+		particles.process_material = material
+		var quad := QuadMesh.new()
+		quad.size = Vector2(0.16, 0.16)
+		var quad_mat := StandardMaterial3D.new()
+		quad_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		quad_mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+		quad_mat.vertex_color_use_as_albedo = true
+		quad_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		quad.material = quad_mat
+		particles.draw_pass_1 = quad
+		_effects_root.add_child(particles)
+		_bursts.append(particles)
+
+
+# ------------------------------------------------------------------- ciclo
+
+func _process(delta: float) -> void:
+	# Hitstop usa relógio real: o delta aqui já vem escalado.
+	if _hitstop_until_ms > 0 and Time.get_ticks_msec() >= _hitstop_until_ms:
+		_hitstop_until_ms = 0
+		if not get_tree().paused:
+			Engine.time_scale = 1.0
+	if _flash_alpha > 0.0:
+		_flash_alpha = maxf(0.0, _flash_alpha - delta * 2.8)
+		_flash.color.a = _flash_alpha
+	_update_shake(delta)
+	_update_damage_numbers(delta)
+	_update_tutorial_context()
+	_track_scene()
+	_scan_timer -= delta
+	if _scan_timer <= 0.0:
+		_scan_timer = 0.75
+		_apply_hud_scale()
+		_apply_particle_quality()
+		_apply_high_contrast()
+
+
+func _track_scene() -> void:
+	var scene := get_tree().current_scene
+	var id := scene.get_instance_id() if scene != null else 0
+	if id == _scene_id:
+		return
+	_scene_id = id
+	_effects_root = null
+	_damage_entries.clear()
+	_bursts.clear()
+	_contrast_originals.clear()
+	_particle_base_amounts.clear()
+	_scan_timer = 0.0
+	_refresh_tutorial()
+	if scene != null and not _in_arena():
+		var audio := _audio()
+		if audio != null:
+			audio.call("set_music_context", "hub", 0)
+
+
+func _update_shake(delta: float) -> void:
+	var camera := get_viewport().get_camera_3d()
+	if camera == null:
+		return
+	if _shake_trauma <= 0.001:
+		camera.h_offset = 0.0
+		camera.v_offset = 0.0
+		return
+	_shake_trauma = maxf(0.0, _shake_trauma - delta * 2.6)
+	var strength := _shake_trauma * _shake_trauma * 0.16
+	camera.h_offset = randf_range(-strength, strength)
+	camera.v_offset = randf_range(-strength, strength)
+
+
+func _update_damage_numbers(delta: float) -> void:
+	for entry in _damage_entries:
+		if not entry.get("active", false):
+			continue
+		entry["age"] = float(entry["age"]) + delta
+		var label := entry["label"] as Label3D
+		if not is_instance_valid(label):
+			entry["active"] = false
+			continue
+		var pos := entry["pos"] as Vector3
+		pos.y += delta * 1.35
+		entry["pos"] = pos
+		label.global_position = pos
+		var color := entry["color"] as Color
+		color.a = clampf(1.0 - float(entry["age"]) / 0.85, 0.0, 1.0)
+		label.modulate = color
+		if float(entry["age"]) >= 0.85:
+			entry["active"] = false
+			label.visible = false
+
+
+# ------------------------------------------------- acessibilidade aplicada
+
+func _apply_hud_scale() -> void:
+	var settings := _settings()
+	if settings == null:
+		return
+	var scale := float(settings.call("get_float", "hud_scale"))
+	var roots: Array[Node] = []
+	if get_tree().current_scene != null:
+		roots.append(get_tree().current_scene)
+	for autoload_name in ["DevMode"]:
+		var node := get_node_or_null("/root/" + autoload_name)
+		if node != null:
+			roots.append(node)
+	roots.append(self)
+	for root in roots:
+		for node in root.find_children("*", "Control", true, false):
+			var control := node as Control
+			if control == null:
+				continue
+			if not control.has_meta("polish_base_font_size"):
+				control.set_meta("polish_base_font_size", control.get_theme_font_size("font_size"))
+			var base := int(control.get_meta("polish_base_font_size"))
+			if base > 0:
+				control.add_theme_font_size_override("font_size", maxi(9, int(round(base * scale))))
+
+
+func _apply_particle_quality() -> void:
+	var settings := _settings()
+	var scene := get_tree().current_scene
+	if settings == null or scene == null:
+		return
+	var factor: float = [0.35, 0.7, 1.0][clampi(int(settings.call("get_int", "particle_quality")), 0, 2)]
+	for node in scene.find_children("*", "GPUParticles3D", true, false):
+		var particles := node as GPUParticles3D
+		var id := particles.get_instance_id()
+		if not _particle_base_amounts.has(id):
+			_particle_base_amounts[id] = particles.amount
+		particles.amount = maxi(2, int(round(float(_particle_base_amounts[id]) * factor)))
+
+
+func _apply_high_contrast() -> void:
+	var settings := _settings()
+	var scene := get_tree().current_scene
+	if settings == null or scene == null:
+		return
+	var enabled := bool(settings.call("get_bool", "high_contrast_telegraphs"))
+	for node in scene.find_children("*", "MeshInstance3D", true, false):
+		var mesh_inst := node as MeshInstance3D
+		var lower_name := mesh_inst.name.to_lower()
+		var is_telegraph := "telegraph" in lower_name or "warning" in lower_name \
+			or "danger" in lower_name or "safe" in lower_name \
+			or "spawnring" in lower_name or "rootrunering" in lower_name
+		if not is_telegraph:
+			continue
+		var id := mesh_inst.get_instance_id()
+		if enabled:
+			if not _contrast_originals.has(id):
+				_contrast_originals[id] = mesh_inst.material_override
+			var safe := "safe" in lower_name
+			var mat := StandardMaterial3D.new()
+			mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			mat.albedo_color = Color(0.15, 1.0, 0.95, 0.92) if safe else Color(1.0, 0.92, 0.08, 0.94)
+			mat.emission_enabled = true
+			mat.emission = mat.albedo_color
+			mat.emission_energy_multiplier = 3.2
+			mesh_inst.material_override = mat
+		elif _contrast_originals.has(id):
+			mesh_inst.material_override = _contrast_originals[id]
+			_contrast_originals.erase(id)
+
+
+# ----------------------------------------------------------------------- UI
+
+func _build_ui() -> void:
+	_root = Control.new()
+	_root.name = "PolishRoot"
+	_root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_root.mouse_filter = Control.MOUSE_FILTER_STOP
+	_root.visible = false
+	add_child(_root)
+
+	_dim = ColorRect.new()
+	_dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_dim.color = Color(0.01, 0.02, 0.045, 0.78)
+	_root.add_child(_dim)
+
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_root.add_child(center)
+
+	_panel = PanelContainer.new()
+	_panel.name = "PolishPanel"
+	_panel.custom_minimum_size = Vector2(620, 0)
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.07, 0.09, 0.14, 0.99)
+	style.border_color = Color(0.45, 0.80, 1.0, 0.95)
+	style.set_border_width_all(2)
+	style.set_corner_radius_all(12)
+	style.set_content_margin_all(18.0)
+	_panel.add_theme_stylebox_override("panel", style)
+	center.add_child(_panel)
+
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 10)
+	_panel.add_child(vbox)
+
+	_title_label = Label.new()
+	_title_label.name = "PolishTitle"
+	_title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_title_label.add_theme_font_size_override("font_size", 26)
+	vbox.add_child(_title_label)
+
+	_pause_box = _build_pause_box()
+	vbox.add_child(_pause_box)
+	_settings_box = _build_settings_box()
+	vbox.add_child(_settings_box)
+	_help_box = _build_help_box()
+	vbox.add_child(_help_box)
+
+	_flash = ColorRect.new()
+	_flash.name = "DamageFlash"
+	_flash.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_flash.color = Color(1, 0.2, 0.15, 0)
+	add_child(_flash)
+
+
+func _menu_button(text: String, button_name: String) -> Button:
+	var btn := Button.new()
+	btn.name = button_name
+	btn.text = text
+	btn.custom_minimum_size = Vector2(420, 44)
+	btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	btn.add_theme_font_size_override("font_size", 16)
+	return btn
+
+
+func _build_pause_box() -> VBoxContainer:
+	var box := VBoxContainer.new()
+	box.name = "PauseBox"
+	box.add_theme_constant_override("separation", 8)
+	var continue_btn := _menu_button("Continuar  [Esc/P]", "PauseContinue")
+	continue_btn.pressed.connect(_on_continue_pressed)
+	box.add_child(continue_btn)
+	var settings_btn := _menu_button("Configurações  [F2]", "PauseSettings")
+	settings_btn.pressed.connect(func(): open_settings(true))
+	box.add_child(settings_btn)
+	var help_btn := _menu_button("Ajuda e controles  [H]", "PauseHelp")
+	help_btn.pressed.connect(func(): open_help(true))
+	box.add_child(help_btn)
+	var restart_btn := _menu_button("Reiniciar run  [R]", "PauseRestart")
+	restart_btn.pressed.connect(_on_restart_pressed)
+	box.add_child(restart_btn)
+	var hub_btn := _menu_button("Voltar ao hub", "PauseHub")
+	hub_btn.pressed.connect(_on_hub_pressed)
+	box.add_child(hub_btn)
+	return box
+
+
+func _build_help_box() -> VBoxContainer:
+	var box := VBoxContainer.new()
+	box.name = "HelpBox"
+	box.add_theme_constant_override("separation", 8)
+	var text := Label.new()
+	text.name = "HelpText"
+	text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	text.custom_minimum_size = Vector2(560, 0)
+	text.add_theme_font_size_override("font_size", 15)
+	text.text = """OBJETIVO
+Escolha um terreno, prepare-se derrotando monstros e coletando XP, monte a build nas cartas e derrote o boss. Terrenos desbloqueiam em sequência; moedas alimentam a loja fora da run.
+
+CONTROLES
+• WASD/setas — mover  •  Mouse — câmera  •  Scroll — zoom
+• Clique esquerdo — atirar  •  Espaço — pular/pulo duplo/wall jump
+• Shift (toque) — dash invulnerável  •  Shift (segurar) — correr
+• E — portal/interagir  •  B duas vezes — invocar boss antes (bônus)
+• R — reiniciar run  •  N — próximo terreno no resultado
+• 1/2/3 — escolher carta  •  Q — reroll  •  Shift+1/2/3 — banir carta
+• Esc/P — pausa  •  F2 — configurações  •  H — ajuda  •  F1 — Modo Dev
+
+LEITURA DE COMBATE
+Telegraph amarelo/vermelho = saia da área ou pule/dash. Círculo verde/ciano = zona segura. Escudeiro quase não toma dano de frente: flanqueie. Atirador é bloqueado por cobertura."""
+	box.add_child(text)
+	var tutorial_btn := _menu_button("Rever tutorial contextual", "HelpTutorial")
+	tutorial_btn.pressed.connect(func():
+		restart_tutorial()
+		close_overlay()
+	)
+	box.add_child(tutorial_btn)
+	var back_btn := _menu_button("Voltar  [Esc]", "HelpBack")
+	back_btn.pressed.connect(close_overlay)
+	box.add_child(back_btn)
+	return box
+
+
+func _build_settings_box() -> VBoxContainer:
+	var box := VBoxContainer.new()
+	box.name = "SettingsBox"
+	box.add_theme_constant_override("separation", 8)
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(580, 430)
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	box.add_child(scroll)
+	var rows := VBoxContainer.new()
+	rows.name = "SettingsRows"
+	rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rows.add_theme_constant_override("separation", 7)
+	scroll.add_child(rows)
+
+	rows.add_child(_section_label("ÁUDIO"))
+	_add_slider(rows, "master_volume", "Volume geral", 0.0, 1.0, 0.05, true)
+	_add_slider(rows, "sfx_volume", "Efeitos (SFX)", 0.0, 1.0, 0.05, true)
+	_add_slider(rows, "music_volume", "Música", 0.0, 1.0, 0.05, true)
+	_add_check(rows, "mute_all", "Silenciar tudo")
+	rows.add_child(_section_label("CÂMERA E ACESSIBILIDADE"))
+	_add_slider(rows, "mouse_sensitivity", "Sensibilidade do mouse", 0.35, 2.2, 0.05, true)
+	_add_check(rows, "invert_y", "Inverter eixo Y da câmera")
+	_add_slider(rows, "camera_shake", "Tremor de câmera", 0.0, 1.0, 0.05, true)
+	_add_slider(rows, "flash_intensity", "Intensidade de flashes", 0.0, 1.0, 0.05, true)
+	_add_check(rows, "hitstop_enabled", "Hitstop breve em acertos fortes")
+	_add_check(rows, "damage_numbers", "Mostrar números de dano")
+	_add_check(rows, "high_contrast_telegraphs", "Telegraphs em alto contraste (amarelo/ciano)")
+	_add_slider(rows, "hud_scale", "Tamanho do HUD/fontes", 0.85, 1.25, 0.05, true)
+	rows.add_child(_section_label("VÍDEO E PERFORMANCE"))
+	_add_option(rows, "particle_quality", "Qualidade de partículas", ["Baixa", "Média", "Alta"])
+	_add_option(rows, "resolution_index", "Resolução (janela)", ["1280×720", "1600×900", "1920×1080"])
+	_add_check(rows, "fullscreen", "Tela cheia")
+	_add_check(rows, "vsync", "VSync")
+
+	var reset_btn := _menu_button("Restaurar padrões", "SettingsReset")
+	reset_btn.pressed.connect(func():
+		var settings := _settings()
+		if settings != null:
+			settings.call("reset_settings")
+		_refresh_settings_controls()
+		_play_ui("choice")
+	)
+	box.add_child(reset_btn)
+	var back_btn := _menu_button("Voltar  [Esc]", "SettingsBack")
+	back_btn.pressed.connect(close_overlay)
+	box.add_child(back_btn)
+	return box
+
+
+func _section_label(text: String) -> Label:
+	var label := Label.new()
+	label.text = text
+	label.add_theme_font_size_override("font_size", 15)
+	label.add_theme_color_override("font_color", Color(0.55, 0.90, 1.0))
+	return label
+
+
+func _setting_row(parent: VBoxContainer, label_text: String) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	var label := Label.new()
+	label.text = label_text
+	label.custom_minimum_size = Vector2(270, 0)
+	label.add_theme_font_size_override("font_size", 14)
+	row.add_child(label)
+	parent.add_child(row)
+	return row
+
+
+func _add_slider(parent: VBoxContainer, key: String, label_text: String,
+		min_value: float, max_value: float, step: float, percent: bool) -> void:
+	var row := _setting_row(parent, label_text)
+	var slider := HSlider.new()
+	slider.name = "Setting_" + key
+	slider.min_value = min_value
+	slider.max_value = max_value
+	slider.step = step
+	slider.custom_minimum_size = Vector2(190, 28)
+	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(slider)
+	var value_label := Label.new()
+	value_label.custom_minimum_size = Vector2(58, 0)
+	value_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	row.add_child(value_label)
+	_settings_controls[key] = {"control": slider, "value_label": value_label, "percent": percent}
+	slider.value_changed.connect(func(value: float):
+		if _syncing_settings:
+			return
+		var settings := _settings()
+		if settings != null:
+			settings.call("set_value", key, value)
+		_update_slider_label(key, value)
+	)
+
+
+func _add_check(parent: VBoxContainer, key: String, label_text: String) -> void:
+	var row := _setting_row(parent, label_text)
+	var check := CheckBox.new()
+	check.name = "Setting_" + key
+	check.text = "Ligado"
+	row.add_child(check)
+	_settings_controls[key] = {"control": check}
+	check.toggled.connect(func(on: bool):
+		if _syncing_settings:
+			return
+		var settings := _settings()
+		if settings != null:
+			settings.call("set_value", key, on)
+		_play_ui("ui_click")
+	)
+
+
+func _add_option(parent: VBoxContainer, key: String, label_text: String, options: Array) -> void:
+	var row := _setting_row(parent, label_text)
+	var option := OptionButton.new()
+	option.name = "Setting_" + key
+	option.custom_minimum_size = Vector2(190, 32)
+	for text in options:
+		option.add_item(str(text))
+	row.add_child(option)
+	_settings_controls[key] = {"control": option}
+	option.item_selected.connect(func(index: int):
+		if _syncing_settings:
+			return
+		var settings := _settings()
+		if settings != null:
+			settings.call("set_value", key, index)
+		_play_ui("ui_click")
+	)
+
+
+func _update_slider_label(key: String, value: float) -> void:
+	var entry: Dictionary = _settings_controls.get(key, {})
+	var label := entry.get("value_label") as Label
+	if label == null:
+		return
+	label.text = "%d%%" % int(round(value * 100.0)) if bool(entry.get("percent", false)) else "%.2f" % value
+
+
+func _refresh_settings_controls() -> void:
+	var settings := _settings()
+	if settings == null or _settings_controls.is_empty():
+		return
+	_syncing_settings = true
+	for key in _settings_controls:
+		var entry: Dictionary = _settings_controls[key]
+		var control := entry.get("control") as Control
+		if control is HSlider:
+			(control as HSlider).value = float(settings.call("get_float", key))
+			_update_slider_label(key, (control as HSlider).value)
+		elif control is CheckBox:
+			(control as CheckBox).set_pressed_no_signal(bool(settings.call("get_bool", key)))
+		elif control is OptionButton:
+			(control as OptionButton).select(int(settings.call("get_int", key)))
+	_syncing_settings = false
+
+
+func _build_tutorial() -> void:
+	_tutorial_panel = PanelContainer.new()
+	_tutorial_panel.name = "TutorialPanel"
+	_tutorial_panel.anchor_top = 1.0
+	_tutorial_panel.anchor_bottom = 1.0
+	_tutorial_panel.offset_left = 18.0
+	_tutorial_panel.offset_top = -158.0
+	_tutorial_panel.offset_right = 500.0
+	_tutorial_panel.offset_bottom = -18.0
+	_tutorial_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.05, 0.08, 0.13, 0.88)
+	style.border_color = Color(0.45, 0.90, 0.75, 0.9)
+	style.set_border_width_all(2)
+	style.set_corner_radius_all(10)
+	style.set_content_margin_all(12.0)
+	_tutorial_panel.add_theme_stylebox_override("panel", style)
+	add_child(_tutorial_panel)
+	_tutorial_label = Label.new()
+	_tutorial_label.name = "TutorialLabel"
+	_tutorial_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_tutorial_label.add_theme_font_size_override("font_size", 14)
+	_tutorial_label.add_theme_color_override("font_color", Color(0.92, 0.98, 1.0))
+	_tutorial_panel.add_child(_tutorial_label)

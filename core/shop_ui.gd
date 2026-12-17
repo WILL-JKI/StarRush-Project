@@ -172,6 +172,9 @@ func _add_character_rows(meta: Node) -> void:
 		elif unlocked:
 			btn.text = "Selecionar"
 			btn.pressed.connect(func():
+				var audio := get_node_or_null("/root/AudioManager")
+				if audio != null:
+					audio.call("play_sfx", "choice")
 				meta.call("select_character", character_id)
 				_feedback_label.text = "%s selecionado para a próxima run." % str(character.get("name", character_id))
 				_refresh()
@@ -267,11 +270,17 @@ func _on_buy_pressed(item_id: String) -> void:
 	_confirm_item_id = ""
 	var outcome: Dictionary = meta.call("buy_item", item_id)
 	if bool(outcome.get("ok", false)):
+		var audio := get_node_or_null("/root/AudioManager")
+		if audio != null:
+			audio.call("play_sfx", "purchase")
 		var item := ShopCatalogScript.get_item(item_id)
 		_feedback_label.text = "%s comprado! Saldo: %d moedas." % [
 			str(item.get("name", item_id)), int(meta.get("coins")),
 		]
 	else:
+		var audio := get_node_or_null("/root/AudioManager")
+		if audio != null:
+			audio.call("play_sfx", "ui_click", 0.72)
 		match str(outcome.get("reason", "")):
 			"insufficient_coins":
 				_feedback_label.text = "Moedas insuficientes: custa %d, saldo %d. Vença runs (derrota também paga parcial)." % [

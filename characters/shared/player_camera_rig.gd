@@ -44,9 +44,17 @@ func get_yaw() -> float:
 
 
 func apply_mouse_motion(relative: Vector2) -> void:
-	camera_pivot.rotation.y -= relative.x * camera_sensitivity
+	# Sensibilidade/inversão persistentes (item 11) multiplicam a base da cena.
+	var sensitivity := camera_sensitivity
+	var invert_y := false
+	var settings := get_node_or_null("/root/GameSettings")
+	if settings != null:
+		sensitivity *= float(settings.call("get_float", "mouse_sensitivity"))
+		invert_y = bool(settings.call("get_bool", "invert_y"))
+	camera_pivot.rotation.y -= relative.x * sensitivity
+	var pitch_delta := relative.y * sensitivity * (1.0 if invert_y else -1.0)
 	camera_pivot.rotation.x = clampf(
-		camera_pivot.rotation.x - relative.y * camera_sensitivity,
+		camera_pivot.rotation.x + pitch_delta,
 		camera_min_pitch,
 		camera_max_pitch
 	)
@@ -298,5 +306,5 @@ func _unhandled_input(event: InputEvent) -> void:
 			zoom_in()
 		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
 			zoom_out()
-	elif event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
-		toggle_mouse_capture()
+	# Esc abre a pausa (PolishOverlay), que libera/recaptura o mouse;
+	# toggle_mouse_capture() continua disponível para debug.

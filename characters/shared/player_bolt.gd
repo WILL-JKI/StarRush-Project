@@ -39,12 +39,14 @@ func _on_area_entered(area: Area3D) -> void:
 		var seg: Node3D = area.get_meta("segment_node", null)
 		if boss != null and boss.has_method("take_damage"):
 			boss.take_damage(damage, global_position, seg)
+			_feedback(true)
 			queue_free()
 	elif area.is_in_group("damageable"):
 		var target: Node = area.get_meta("damageable_ref", null)
 		var seg: Node3D = area.get_meta("segment_node", null)
 		if target != null and target.has_method("take_damage"):
 			target.take_damage(damage, global_position, seg)
+			_feedback(false)
 			queue_free()
 
 
@@ -77,3 +79,17 @@ func _build_visual() -> void:
 	mesh_instance.mesh = sphere_mesh
 	mesh_instance.material_override = mat
 	add_child(mesh_instance)
+
+
+func _feedback(is_boss: bool) -> void:
+	var audio := get_node_or_null("/root/AudioManager")
+	if audio != null:
+		audio.call("play_sfx", "hit", randf_range(0.92, 1.08))
+	var polish := get_node_or_null("/root/PolishOverlay")
+	if polish != null:
+		polish.call("damage_number", global_position, damage,
+			Color(1.0, 0.82, 0.35) if is_boss else Color.WHITE, is_boss)
+		polish.call("burst", global_position,
+			Color(1.0, 0.75, 0.35) if is_boss else Color(0.55, 0.92, 1.0), 0.55)
+		if is_boss:
+			polish.call("hitstop", 0.035, 0.12)
