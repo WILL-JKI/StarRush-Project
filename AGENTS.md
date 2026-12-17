@@ -31,17 +31,23 @@ res://
 │   └── dev_mode.gd             # Autoload global do Modo Dev [F1] (voo, god mode, atributos, teleporte)
 ├── bosses/                     # Chefes do Boss Rush (1 subpasta por boss)
 │   ├── boss_catalog.gd         # Catálogo de bosses (id, nome, cena, spawn e textos de HUD)
-│   └── destroyer_serpent/
-│       ├── destroyer_serpent.tscn
-│       ├── destroyer_serpent.gd
-│       ├── serpent_projectile.gd
-│       └── shaders/
-│           └── boss_core.gdshader
+│   ├── destroyer_serpent/
+│   │   ├── destroyer_serpent.tscn
+│   │   ├── destroyer_serpent.gd
+│   │   ├── serpent_projectile.gd
+│   │   └── shaders/
+│   │       └── boss_core.gdshader
+│   └── dance_sisters/
+│       ├── dance_sisters.tscn
+│       ├── dance_sisters.gd        # Controlador da batalha/coreografia
+│       ├── dance_sister_actor.gd   # Visual procedural e hurtbox de cada irmã
+│       ├── needle_projectile.gd
+│       └── dance_telegraph.gd
 ├── characters/                 # Personagens jogáveis e controlador compartilhado
 │   ├── shared/
 │   │   ├── player_controller.gd  # Movimento e fachada pública do jogador
 │   │   ├── player_health.gd      # HP, dano, invulnerabilidade e god mode
-│   │   ├── player_camera_rig.gd  # Mouse look, zoom e captura do mouse
+│   │   ├── player_camera_rig.gd  # Mouse look, zoom, captura do mouse e fade anti-oclusão
 │   │   ├── player_weapon.gd      # Ataque primário e instanciação do projétil
 │   │   ├── player_visual.gd      # Outline, animações e partículas
 │   │   └── player_bolt.gd
@@ -59,7 +65,9 @@ res://
 
 ### Jogador (`characters/shared/player_controller.gd`)
 - O nó raiz do jogador entra no grupo `"player"` em `_ready()` e implementa `take_damage(amount, source_pos)` e `reset_health()`. Ele coordena movimento (andar/correr/dash/pulos/wall jump/voo) e é a fachada pública compatível para arena, projéteis e `DevMode`.
-- Responsabilidades separadas em nós componentes filhos da cena do jogador: `Health` (`player_health.gd`: HP, dano, knockback, invulnerabilidade, god mode e sinais), `CameraRig` (`player_camera_rig.gd`: mouse look, pitch/yaw, zoom/scroll e captura do mouse/ESC), `Weapon` (`player_weapon.gd`: cooldown/dano, mira por raycast da câmera e `PlayerBolt`) e `PlayerVisual` (`player_visual.gd`: outline, `AnimationPlayer`, locomoção/pulo e partículas).
+- Responsabilidades separadas em nós componentes filhos da cena do jogador: `Health` (`player_health.gd`: HP, dano, knockback, invulnerabilidade, god mode e sinais), `CameraRig` (`player_camera_rig.gd`: mouse look, pitch/yaw, zoom/scroll, captura do mouse/ESC e fade anti-oclusão), `Weapon` (`player_weapon.gd`: cooldown/dano, mira por raycast da câmera e `PlayerBolt`) e `PlayerVisual` (`player_visual.gd`: outline, `AnimationPlayer`, locomoção/pulo e partículas).
+- **Câmera anti-oclusão**: o `SpringArm3D` usa `collision_mask = 0`, então blocos/terreno não puxam mais a câmera para perto e a distância do zoom é mantida. O `CameraRig` faz raycasts da câmera até a Tsuba (mais uma esfera ao redor da câmera para quando ela está dentro de um bloco) e deixa `GeometryInstance3D` de corpos estáticos oclusores semitransparentes (`transparency` alvo padrão 0.68), restaurando suavemente ao sair da linha de visão. Jogador, boss, hurtboxes e projéteis nunca desvanecem. Primeira pessoa ainda não existe; `camera_mode = "third_person"` marca o ponto de extensão futuro. Limitação: o fade é por instância inteira, então um terreno/mesh muito grande pode ficar semitransparente por inteiro enquanto oclui.
+- **Prisão/root do jogador**: `apply_root(duration, escape_inputs)`, `clear_root()`, `is_rooted()` e sinal `root_changed` no controlador. Preso, o movimento para mas câmera e disparo continuam livres; apertar dash/pulo/movimento 3 vezes quebra a prisão (dash de escape não desloca). Anel de runas + `Label3D` mostram progresso. `reset_health()` e o restart da arena limpam o root; modo voo também.
 - A fachada preserva sinais `hp_changed(current_hp, max_hp)`/`player_defeated` e propriedades dinâmicas delegadas como `current_hp`, `max_hp`, `god_mode`, `attack_damage`, configurações de câmera e outline. Ao ajustar exports de HP/câmera/arma/outline, edite o componente correspondente na cena; o `outline_color` customizado da Tsuba fica no nó `PlayerVisual` de `tsuba.tscn`.
 - **Controles definidos no `InputMap` do `project.godot`** (seção `[input]`; não registrar ações em runtime):
   - Movimento: `WASD` / setas (`move_left`, `move_right`, `move_forward`, `move_back`)
@@ -79,8 +87,12 @@ res://
   - expor `current_hp` e `max_hp` (`float`);
   - implementar `take_damage(amount, hit_pos, hit_segment)` e `reset_boss()`;
   - emitir `health_changed(current_hp, max_hp)` e `defeated`;
-  - opcionalmente emitir `state_changed(state_name)` e `phase_changed(phase)` para o HUD.
+- opcionalmente emitir `state_changed(state_name)` e `phase_changed(phase)` para o HUD.
+  - **Múltiplas barras (opcional)**: `get_health_bars() -> Array` de dicionários `{label, current, max, color, visible}` + sinal `health_bars_changed`. A `boss_arena` renderiza uma barra por entrada visível (boss comum sem o método ganha 1 barra a partir de `current_hp/max_hp`). `current_hp/max_hp` continuam existindo como agregado para compatibilidade.
+  - **Multiplicador de HP (opcional)**: `apply_health_multiplier(multiplier)`; sem ele, a arena escala `max_hp/current_hp` diretamente. Bosses com HPs separados devem implementar o método para escalar cada barra.
+  - **DevMode (opcional)**: `force_phase_two()` e `defeat_boss()`; sem eles, o DevMode usa dano genérico via `take_damage`.
 - O `DevMode` encontra o boss atual pelo grupo `"boss"` (não pelo nome do nó) e usa apenas esse contrato, com checagens de método/propriedade antes de forçar fase 2, resetar ou derrotar.
+- Projéteis de boss devem entrar no grupo `"boss_projectile"`; a `boss_arena` limpa esse grupo (e os `PlayerBolt`s) no restart com `R`, sem conhecer classes específicas de cada boss.
 
 ### Boss (`bosses/destroyer_serpent/destroyer_serpent.gd`)
 - Construído proceduralmente com formas geométricas (`MeshInstance3D`) e materiais compartilhados + `boss_core.gdshader`. Entra no grupo `"boss"` no `_ready()` e segue o contrato mínimo acima.
@@ -90,8 +102,16 @@ res://
 - **Fase 2**: ao atingir `<= 10%` do HP máximo na Fase 1, o boss entra em `PHASE_TRANSITION`, recarrega o HP até 100%, dobra de tamanho (`scale` e espaçamento dos segmentos) e intensifica o visual/ritmo de combate.
 - **Sinais**: `health_changed(current_hp, max_hp)`, `state_changed(state_name)`, `phase_changed(phase)`, `defeated`.
 
+### Boss (`bosses/dance_sisters/dance_sisters.gd`)
+- **Aurelia & Serena — Irmãs da Dança** (`dance_sisters`): duelistas procedurais originais com **duas barras de vida e estilos próprios**. O controlador (`dance_sisters.gd`) cuida da coreografia/estados; `dance_sister_actor.gd` constrói o visual temporário com primitivas, poses procedurais (incl. `cast`) e hurtbox de cada irmã, para facilitar substituir por modelo importado depois. Telegraphs planos ficam em `dance_telegraph.gd` e feitiços em `needle_projectile.gd` (generalizado com escala/rotação).
+- **Aurelia (1500 HP, verde-azulado/dourado)** é corpo a corpo: Passo Cortante, Valsa de Três Passos, Queda da Reverência e Círculo Cortante (circula o jogador e avança com a lâmina). Ela não usa mais projéteis.
+- **Serena (1300 HP, rosa/violeta)** observa flutuando na fase 1, com hurtbox inativa e sem barra visível. Quando Aurelia chega a **50% de HP**, Serena entra após reverência, a segunda barra aparece cheia e ela luta à distância circulando o jogador: Leque de Feitiços, Runas do Compasso (círculos que explodem após telegraph), Órbita Arcana (orbita lançando feitiços) e Passo de Véu (reposiciona longe com telegraph e dispara). Contato dela é fraco (8); o perigo é ranged.
+- **Combinados na fase 2**: Prisão de Runas + Investida (Serena telegrafa círculo sob o jogador; quem ficar dentro é preso por até 1.8s e precisa apertar dash/pulo/movimento 3x para soltar antes da investida telegrafada de Aurelia), Chamada e Resposta (lâmina x magia), Órbita Espelhada (Aurelia orbita perto, Serena orbita longe lançando feitiços, depois corte) e Queda e Runas (slam + runas escalonadas).
+- Dano vai para a irmã atingida (`segment_node`); cada uma pode cair separadamente (pose de derrota, hurtbox/contato off, sai da coreografia) e a sobrevivente continua solo no seu estilo, sem combinados e com recuperação um pouco mais rápida. `defeated` só emite quando as duas caem. Se Aurelia morrer ainda na fase 1, Serena entra mesmo assim. Dano genérico letal/`defeat_boss()` derruba as duas; `force_phase_two()` leva Aurelia a 50% e ativa Serena; multiplicador da arena escala as duas barras via `apply_health_multiplier`.
+- Danos iniciais: contato Aurelia 12 / Serena 8, investida 16–18, feitiço 9, runa 16, slam 24. Telegraphs, pausas de leitura e recuperação vulnerável em todos os ataques. Cada irmã ativa tem `Area3D` no grupo `"boss_hurtbox"` com metadados `boss_ref` e `segment_node` apontando para o ator atingido.
+
 ### Obstáculos e Projéteis
-- `PlayerBolt` e `SerpentProjectile` são destruídos ao colidir com `StaticBody3D` (paredes e obstáculos sólidos de `boss_arena.gd` servem como cobertura real além de teste de *wall jump*).
+- `PlayerBolt`, `SerpentProjectile` e `DanceNeedleProjectile` são destruídos ao colidir com `StaticBody3D` (paredes e obstáculos sólidos de `boss_arena.gd` servem como cobertura real além de teste de *wall jump*). Projéteis de boss usam o grupo comum `"boss_projectile"`.
 
 ---
 

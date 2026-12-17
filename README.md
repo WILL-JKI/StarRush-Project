@@ -1,6 +1,6 @@
 # StarRush
 
-Protótipo 3D de **Boss Rush** feito em **Godot 4.8**. Você controla a **Tsuba** em arenas de teste e enfrenta bosses a partir de um hub de debug. O boss atual é o **Destroyer Serpent**, uma serpente metálica procedural com vários ataques e uma fase 2 colossal.
+Protótipo 3D de **Boss Rush** feito em **Godot 4.8**. Você controla a **Tsuba** em arenas de teste e enfrenta bosses a partir de um hub de debug. Os bosses atuais são o **Destroyer Serpent**, uma serpente metálica procedural com vários ataques e uma fase 2 colossal, e **Aurelia & Serena — Irmãs da Dança**, duelistas procedurais com duas barras de vida: Aurelia corpo a corpo e Serena maga à distância, em coreografia sincronizada na fase 2.
 
 ## Requisitos
 
@@ -64,7 +64,8 @@ res://
 │   └── shaders/
 ├── bosses/
 │   ├── boss_catalog.gd         # Catálogo de bosses disponíveis
-│   └── destroyer_serpent/      # Cena, script, projétil e shader do boss atual
+│   ├── destroyer_serpent/      # Serpente metálica procedural e projétil
+│   └── dance_sisters/          # Irmãs da Dança: controlador, atores procedurais, agulhas e telegraphs
 ├── characters/
 │   ├── shared/                 # Movimento/fachada do jogador e componentes de HP, câmera, arma e visual
 │   └── tsuba/                  # Cena e modelos da Tsuba
@@ -84,9 +85,20 @@ Para um novo boss funcionar no hub, na arena e no Modo Dev, a cena raiz dele dev
 - expor `current_hp` e `max_hp` (`float`);
 - implementar `take_damage(amount, hit_pos, hit_segment)` e `reset_boss()`;
 - emitir `health_changed(current_hp, max_hp)` e `defeated`;
-- opcionalmente emitir `state_changed(state_name)` e `phase_changed(phase)` para atualizar o HUD.
+- opcionalmente emitir `state_changed(state_name)` e `phase_changed(phase)` para atualizar o HUD;
+- opcionalmente fornecer `get_health_bars()` (lista de `{label, current, max, color, visible}`) + sinal `health_bars_changed` para bosses com múltiplas barras — a arena renderiza uma barra por entrada e bosses comuns continuam com uma só;
+- opcionalmente implementar `apply_health_multiplier(multiplier)`, `force_phase_two()` e `defeat_boss()` para HPs separados e controles do Modo Dev.
 
-Depois disso, basta adicionar a entrada do boss no catálogo. Os detalhes e as convenções completas estão no `AGENTS.md`.
+Depois disso, basta adicionar a entrada do boss no catálogo. Projéteis de boss devem entrar no grupo `"boss_projectile"` para a arena limpar todos no restart. Os detalhes e as convenções completas estão no `AGENTS.md`.
+
+## Bosses
+
+- **The Destroyer (Serpente Metálica):** corpo segmentado procedural, ataques subterrâneos/aéreos, laser e fase 2 colossal com HP recarregado.
+- **Aurelia & Serena (Irmãs da Dança):** duas barras de vida e estilos próprios. Aurelia (1500 HP) é corpo a corpo — investidas telegrafadas, valsa de três passos, slam e círculo cortante — enquanto Serena observa sem hurtbox ativa. Quando Aurelia chega a metade da vida, Serena (1300 HP) entra como maga à distância: leque de feitiços, runas que explodem, órbita arcana e reposicionamento com véu, sempre circulando o jogador. Na fase 2 há combinados, como a Prisão de Runas: Serena prende o jogador (aperte Shift/Espaço/WASD 3x para soltar) enquanto Aurelia telegrafa e avança. Cada irmã pode cair separadamente e a outra continua solo. O visual atual é procedural e pode ser substituído por modelos importados depois.
+
+## Câmera
+
+A câmera mantém a distância do zoom ao passar por blocos/terreno: em vez de ser puxada para perto, o objeto entre a câmera e a Tsuba fica semitransparente até sair da linha de visão. Primeira pessoa é um plano futuro; por enquanto o modo é terceira pessoa com anti-oclusão.
 
 ## Validação
 

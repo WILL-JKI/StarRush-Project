@@ -1,4 +1,5 @@
 shader_type spatial;
+uniform float instance_alpha : hint_range(0.0, 1.0) = 1.0;
 render_mode specular_schlick_ggx;
 
 uniform vec4 base_color : source_color = vec4(0.115, 0.155, 0.225, 1.0);
@@ -23,6 +24,7 @@ float grid_line(vec2 coord, float spacing, float thickness) {
 }
 
 void fragment() {
+	ALPHA = instance_alpha;
 	float minor = grid_line(world_pos.xz, 4.0, 0.06);
 	float major = grid_line(world_pos.xz, 20.0, 0.16);
 

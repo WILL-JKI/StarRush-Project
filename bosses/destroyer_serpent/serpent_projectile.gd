@@ -10,6 +10,7 @@ var _age: float = 0.0
 
 
 func _ready() -> void:
+	add_to_group("boss_projectile")
 	body_entered.connect(_on_body_entered)
 	_build_visual()
 

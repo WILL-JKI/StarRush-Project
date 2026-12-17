@@ -1,4 +1,5 @@
 shader_type spatial;
+uniform float instance_alpha : hint_range(0.0, 1.0) = 1.0;
 render_mode diffuse_burley, specular_schlick_ggx;
 
 uniform vec4 grass_color_a : source_color = vec4(0.16, 0.44, 0.22, 1.0);
@@ -32,6 +33,7 @@ void vertex() {
 }
 
 void fragment() {
+	ALPHA = instance_alpha;
 	float n1 = value_noise(world_pos.xz * 0.08);
 	float n2 = value_noise(world_pos.xz * 0.24);
 	float meadow_mix = smoothstep(0.32, 0.68, n1 * 0.65 + n2 * 0.35);
