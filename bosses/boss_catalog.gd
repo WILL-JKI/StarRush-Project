@@ -6,9 +6,20 @@ extends RefCounted
 ## 2. Adicione uma entrada em BOSSES com um id único.
 ## 3. O debug_hub e a boss_arena passam a enxergar o boss sem código específico.
 
-const DEFAULT_BOSS_ID := "destroyer_serpent"
+const DEFAULT_BOSS_ID := "slime_king"
 
 const BOSSES: Array[Dictionary] = [
+	{
+		"id": "slime_king",
+		"display_name": "Rei Geleia (Soberano Gelatinoso)",
+		"scene_path": "res://bosses/slime_king/slime_king.tscn",
+		"spawn_position": Vector3(0.0, 0.0, -26.0),
+		"hud_title": "REI GELEIA",
+		"phase2_hud_title": "REI GELEIA  //  A COROA TREME",
+		"phase2_banner": "FASE FINAL!\nO REI GELEIA FICOU MAIS RÁPIDO!",
+		"defeated_banner": "REI GELEIA DERROTADO!\nPressione [R] para enfrentar novamente",
+		"initial_state_label": "Saltitando",
+	},
 	{
 		"id": "destroyer_serpent",
 		"display_name": "The Destroyer (Serpente Metálica)",
