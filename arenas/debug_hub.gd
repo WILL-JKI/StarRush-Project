@@ -2,6 +2,7 @@ extends Node3D
 
 const BossCatalog := preload("res://bosses/boss_catalog.gd")
 const TerrainCatalog := preload("res://arenas/terrain_catalog.gd")
+const ShopUIScript := preload("res://core/shop_ui.gd")
 
 @onready var player: CharacterBody3D = $Player
 @onready var prompt_label: Label = $HUD/PromptLabel
@@ -14,6 +15,9 @@ var _dummy_label: Label3D
 var _dummy_total_damage: float = 0.0
 var _terrain_buttons: Dictionary = {}
 var _terrain_status_label: Label
+var _shop_ui: ShopUI
+var _meta_status_label: Label
+var _expert_check: CheckBox
 
 
 func _ready() -> void:
@@ -50,9 +54,15 @@ func _ready() -> void:
 	hp_mult_option.select(1)
 
 	_build_terrain_selection()
+	_build_meta_row()
+	_shop_ui = ShopUIScript.new() as ShopUI
+	$HUD.add_child(_shop_ui)
 	boss_select.item_selected.connect(_on_boss_option_selected)
 	if dev != null and dev.has_signal("terrain_state_changed"):
 		dev.terrain_state_changed.connect(_refresh_terrain_selection)
+	var meta := get_node_or_null("/root/MetaProgression")
+	if meta != null and meta.has_signal("meta_changed"):
+		meta.meta_changed.connect(_refresh_terrain_selection)
 	_refresh_terrain_selection()
 
 
@@ -95,6 +105,64 @@ func _build_terrain_selection() -> void:
 	_terrain_status_label.add_theme_font_size_override("font_size", 13)
 	vbox.add_child(_terrain_status_label)
 	vbox.move_child(_terrain_status_label, 3)
+
+
+## Linha de meta-progressão no painel de terrenos: saldo, personagem,
+## Modo Expert e botão da loja (fora da run).
+func _build_meta_row() -> void:
+	var vbox := boss_config_panel.get_node("VBox") as VBoxContainer
+	_meta_status_label = Label.new()
+	_meta_status_label.name = "MetaStatus"
+	_meta_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_meta_status_label.add_theme_font_size_override("font_size", 13)
+	vbox.add_child(_meta_status_label)
+	vbox.move_child(_meta_status_label, 4)
+
+	var row := HBoxContainer.new()
+	row.name = "MetaRow"
+	row.add_theme_constant_override("separation", 12)
+	vbox.add_child(row)
+	vbox.move_child(row, 5)
+
+	_expert_check = CheckBox.new()
+	_expert_check.name = "ExpertCheck"
+	_expert_check.text = "Modo Expert (+50% moedas, boss +25% HP)"
+	_expert_check.toggled.connect(func(on: bool):
+		var meta := get_node_or_null("/root/MetaProgression")
+		if meta != null:
+			meta.call("set_expert_enabled", on)
+		_refresh_terrain_selection()
+	)
+	row.add_child(_expert_check)
+
+	var shop_btn := Button.new()
+	shop_btn.name = "OpenShop"
+	shop_btn.text = "Abrir Loja (personagens/habilidades/opções)"
+	shop_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	shop_btn.pressed.connect(func():
+		if _shop_ui != null:
+			_shop_ui.open_shop()
+	)
+	row.add_child(shop_btn)
+
+
+func _refresh_meta_row() -> void:
+	var meta := get_node_or_null("/root/MetaProgression")
+	if meta == null or _meta_status_label == null:
+		return
+	var character: Dictionary = meta.call("get_selected_character")
+	var dev := get_node_or_null("/root/DevMode")
+	var terrain_id := str(dev.get("selected_terrain_id")) if dev != null else ""
+	var swap_id := str(meta.call("get_boss_swap", terrain_id))
+	_meta_status_label.text = "Saldo: %d moedas  •  Personagem: %s%s" % [
+		int(meta.get("coins")),
+		str(character.get("name", "")),
+		"  •  Troca de Boss ativa: %s" % str(BossCatalog.get_boss(swap_id).get("display_name", swap_id)) if not swap_id.is_empty() else "",
+	]
+	if _expert_check != null:
+		_expert_check.disabled = not bool(meta.call("expert_unlocked"))
+		_expert_check.text = "Modo Expert (+50% moedas, boss +25% HP)" if bool(meta.call("expert_unlocked")) else "Modo Expert (comprar na loja)"
+		_expert_check.set_pressed_no_signal(bool(meta.get("expert_enabled")))
 
 
 func _refresh_terrain_selection() -> void:
@@ -149,6 +217,7 @@ func _refresh_terrain_selection() -> void:
 			completed_count,
 		]
 	_sync_boss_option_to_dev()
+	_refresh_meta_row()
 
 
 func _sync_boss_option_to_dev() -> void:
@@ -184,22 +253,40 @@ func _on_terrain_card_pressed(terrain_id: String) -> void:
 
 
 func _on_boss_option_selected(index: int) -> void:
-	# Troca manual de boss é um override de debug: o terreno (tema, duração)
-	# continua o selecionado, mas a arena instancia o boss escolhido aqui.
+	# Troca de boss: com o item da loja comprado e o terreno concluído, a
+	# escolha é legítima e persiste (recompensa normal, sem desbloquear
+	# terreno novo). Sem isso, é override de debug: não credita/conclui.
 	var dev := get_node_or_null("/root/DevMode")
 	if dev == null:
 		return
 	var boss_id := str(boss_select.get_item_metadata(index))
 	dev.set("selected_boss_id", boss_id)
-	var terrain := TerrainCatalog.get_terrain(str(dev.get("selected_terrain_id")))
-	if boss_id != str(terrain.get("boss_id", "")):
-		_terrain_status_label.text = "Boss manual (debug): %s. O terreno continua %s." % [
+	var terrain_id := str(dev.get("selected_terrain_id"))
+	var terrain := TerrainCatalog.get_terrain(terrain_id)
+	var meta := get_node_or_null("/root/MetaProgression")
+	var swap_legit := meta != null and bool(meta.call("boss_swap_unlocked")) \
+		and bool(meta.call("is_terrain_completed", terrain_id))
+	if swap_legit:
+		meta.call("set_boss_swap", terrain_id, boss_id if boss_id != str(terrain.get("boss_id", "")) else "")
+		if boss_id != str(terrain.get("boss_id", "")):
+			_terrain_status_label.text = "Troca de Boss ativa: %s em %s (terreno concluído; recompensa normal)." % [
+				str(BossCatalog.get_boss(boss_id).get("display_name", boss_id)),
+				str(terrain.get("display_name", "")),
+			]
+		_refresh_meta_row()
+	elif boss_id != str(terrain.get("boss_id", "")):
+		_terrain_status_label.text = "Boss manual (debug): %s. O terreno continua %s. Run não credita moedas nem conclui." % [
 			str(BossCatalog.get_boss(boss_id).get("display_name", boss_id)),
 			str(terrain.get("display_name", "")),
 		]
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if _shop_ui != null and _shop_ui.visible:
+		if event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
+			_shop_ui.close_shop()
+			get_viewport().set_input_as_handled()
+		return
 	if boss_config_panel.visible:
 		if event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
 			_close_boss_config()
@@ -234,6 +321,8 @@ func _on_enter_boss_arena_pressed() -> void:
 		var terrain := TerrainCatalog.get_terrain(str(dev.get("selected_terrain_id")))
 		dev.set("selected_boss_id", boss_id)
 		# Multiplicador final = dificuldade do terreno x ajuste manual do hub.
+		# Ajuste manual != 1.0 é debug: a run não credita moedas/conclui.
+		dev.set("manual_hp_adjustment", hp_mult)
 		dev.set("boss_hp_multiplier", float(terrain.get("boss_hp_multiplier", 1.0)) * hp_mult)
 	boss_config_panel.visible = false
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED

@@ -9,10 +9,13 @@ signal terrain_state_changed
 
 var selected_boss_id: String = BossCatalog.DEFAULT_BOSS_ID
 var boss_hp_multiplier: float = 1.0
+## Ajuste manual de HP do hub (0.5/1/2): diferente de 1.0 é debug e a run
+## não credita moedas nem conclui terreno.
+var manual_hp_adjustment: float = 1.0
 
-## Terreno selecionado, desbloqueios e conclusões, só em memória por
-## enquanto. O save/moeda/loja (item 7 da lista) vai persistir isso depois;
-## complete_terrain()/last_run_result são a API que ele vai consumir.
+## Terreno selecionado, desbloqueios e conclusões. A fonte persistente é o
+## autoload MetaProgression (save em user://, item 7); aqui fica o estado
+## de sessão, que o F1 pode mexer para teste sem gravar no save.
 var selected_terrain_id: String = TerrainCatalog.DEFAULT_TERRAIN_ID
 var unlocked_terrain_ids: Array[String] = [TerrainCatalog.DEFAULT_TERRAIN_ID]
 var completed_terrain_ids: Array[String] = []
@@ -32,6 +35,9 @@ var _boss_section: VBoxContainer
 var _run_section: VBoxContainer
 var _run_label: Label
 var _terrain_label: Label
+var _meta_label: Label
+var _reset_save_btn: Button
+var _reset_save_armed: bool = false
 var _hint_label: Label
 var _syncing_ui: bool = false
 
@@ -39,8 +45,38 @@ var _syncing_ui: bool = false
 func _ready() -> void:
 	layer = 50
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	_sync_progress_from_meta()
 	_build_ui()
 	_panel.visible = false
+	var meta := _get_meta()
+	if meta != null and meta.has_signal("meta_changed"):
+		meta.meta_changed.connect(_on_meta_changed)
+
+
+func _get_meta() -> Node:
+	return get_node_or_null("/root/MetaProgression")
+
+
+## Recarrega desbloqueios/conclusões do save (descarta mexidas de teste F1).
+func _sync_progress_from_meta() -> void:
+	var meta := _get_meta()
+	if meta == null:
+		return
+	unlocked_terrain_ids.clear()
+	for terrain_id in meta.get("unlocked_terrain_ids"):
+		unlocked_terrain_ids.append(str(terrain_id))
+	completed_terrain_ids.clear()
+	for terrain_id in meta.get("completed_terrain_ids"):
+		completed_terrain_ids.append(str(terrain_id))
+	if not unlocked_terrain_ids.has(TerrainCatalog.DEFAULT_TERRAIN_ID):
+		unlocked_terrain_ids.push_front(TerrainCatalog.DEFAULT_TERRAIN_ID)
+
+
+func _on_meta_changed() -> void:
+	_sync_progress_from_meta()
+	_refresh_terrain_label()
+	_refresh_meta_label()
+	terrain_state_changed.emit()
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -75,6 +111,13 @@ func select_terrain(terrain_id: String, force: bool = false) -> bool:
 		return false
 	selected_terrain_id = terrain_id
 	var boss_id := str(terrain.get("boss_id", ""))
+	# Troca de Boss comprada: terreno concluído pode ter boss alternativo
+	# legítimo escolhido na loja/hub (não conclui terreno pela 1ª vez).
+	var meta := _get_meta()
+	if meta != null and meta.has_method("get_boss_swap"):
+		var swap_id := str(meta.call("get_boss_swap", terrain_id))
+		if not swap_id.is_empty():
+			boss_id = swap_id
 	if BossCatalog.has_boss(boss_id):
 		selected_boss_id = boss_id
 	boss_hp_multiplier = float(terrain.get("boss_hp_multiplier", 1.0))
@@ -82,6 +125,8 @@ func select_terrain(terrain_id: String, force: bool = false) -> bool:
 	return true
 
 
+## Desbloqueio só de sessão (teste F1): não grava no save. O desbloqueio
+## real vem de concluir o terreno anterior numa run legítima.
 func unlock_terrain(terrain_id: String) -> bool:
 	if not TerrainCatalog.has_terrain(terrain_id):
 		return false
@@ -134,21 +179,29 @@ func complete_terrain(terrain_id: String) -> String:
 	return newly_unlocked
 
 
-## Registra o resultado da run; em vitória legítima conclui o terreno.
-## Retorna o id recém-desbloqueado ou "".
-func record_run_result(result: Dictionary) -> String:
+## Registra o resultado da run no save: credita moedas uma única vez por
+## run_id (vitória ou derrota parcial), estatísticas e conclusão do terreno
+## em vitória legítima. Retorna o outcome do MetaProgression:
+## {credited_coins, already_credited, newly_unlocked_terrain_id}.
+func record_run_result(result: Dictionary) -> Dictionary:
 	last_run_result = result.duplicate(true)
-	var newly_unlocked := ""
-	if bool(result.get("victory", false)) and bool(result.get("legitimate", false)):
-		newly_unlocked = complete_terrain(str(result.get("terrain_id", "")))
+	var outcome := {
+		"credited_coins": 0,
+		"already_credited": false,
+		"newly_unlocked_terrain_id": "",
+	}
+	var meta := _get_meta()
+	if meta != null and meta.has_method("record_run_result"):
+		outcome = meta.call("record_run_result", result)
+		_sync_progress_from_meta()
 	terrain_state_changed.emit()
-	return newly_unlocked
+	return outcome
 
 
-## Reseta o progresso em memória (teste): só a Floresta 1 desbloqueada.
+## Desfaz mexidas de teste do F1 e volta ao progresso gravado no save.
+## Para apagar o save de verdade, use o botão "Resetar Save" (confirmação).
 func reset_progress() -> void:
-	completed_terrain_ids.clear()
-	unlocked_terrain_ids = [TerrainCatalog.DEFAULT_TERRAIN_ID]
+	_sync_progress_from_meta()
 	last_run_result = {}
 	select_terrain(TerrainCatalog.DEFAULT_TERRAIN_ID, true)
 	terrain_state_changed.emit()
@@ -205,8 +258,12 @@ func _sync_from_scene() -> void:
 
 	_boss_section.visible = _get_boss() != null
 	_run_section.visible = _get_run_manager() != null
+	_reset_save_armed = false
+	if _reset_save_btn != null:
+		_reset_save_btn.text = "Resetar Save (apaga moedas/compras/progresso)"
 	_refresh_run_label()
 	_refresh_terrain_label()
+	_refresh_meta_label()
 	_syncing_ui = false
 
 
@@ -220,12 +277,42 @@ func _refresh_terrain_label() -> void:
 	var completed_names: Array[String] = []
 	for terrain_id in completed_terrain_ids:
 		completed_names.append(str(TerrainCatalog.get_terrain(terrain_id).get("display_name", terrain_id)))
+	var meta := _get_meta()
+	var meta_text := ""
+	if meta != null:
+		var character: Dictionary = meta.call("get_selected_character")
+		meta_text = "\nMoedas: %d | Personagem: %s | Expert: %s" % [
+			int(meta.get("coins")),
+			str(character.get("name", "")),
+			"ON" if bool(meta.get("expert_enabled")) else "off",
+		]
 	_terrain_label.text = "Terreno atual: %s (%s, %s)\nDesbloqueados: %s\nConcluídos: %s" % [
 		str(terrain.get("display_name", selected_terrain_id)),
 		TerrainCatalog.format_duration(int(terrain.get("duration_seconds", 0))),
 		str(terrain.get("boss_label", "")),
 		", ".join(unlocked_names),
 		", ".join(completed_names) if not completed_names.is_empty() else "nenhum",
+	] + meta_text
+
+
+func _refresh_meta_label() -> void:
+	if _meta_label == null:
+		return
+	var meta := _get_meta()
+	if meta == null:
+		_meta_label.text = "MetaProgression indisponível."
+		return
+	var character: Dictionary = meta.call("get_selected_character")
+	var stats: Dictionary = meta.get("stats")
+	_meta_label.text = "Moedas: %d | Personagem: %s\nCompras: %s\nExpert: %s | Troca de boss: %s\nRuns %d (V %d / D %d) | Abates %d | Moedas ganhas %d\nSave: %s" % [
+		int(meta.get("coins")),
+		str(character.get("name", "")),
+		", ".join(meta.get("purchases")) if not (meta.get("purchases") as Array).is_empty() else "nenhuma",
+		"ON" if bool(meta.get("expert_enabled")) else ("comprado, off" if bool(meta.call("expert_unlocked")) else "não comprado"),
+		"comprada" if bool(meta.call("boss_swap_unlocked")) else "não comprada",
+		int(stats.get("runs", 0)), int(stats.get("victories", 0)), int(stats.get("defeats", 0)),
+		int(stats.get("kills", 0)), int(stats.get("coins_earned", 0)),
+		str(meta.get("save_path")),
 	]
 
 
@@ -444,13 +531,53 @@ func _build_ui() -> void:
 	vbox.add_child(complete_btn)
 
 	var reset_progress_btn := Button.new()
-	reset_progress_btn.text = "Resetar Progresso (teste)"
+	reset_progress_btn.text = "Restaurar Progresso do Save (desfaz teste)"
 	reset_progress_btn.pressed.connect(func():
 		reset_progress()
 		_refresh_terrain_label()
 	)
 	vbox.add_child(reset_progress_btn)
+
+	vbox.add_child(HSeparator.new())
+	var meta_lbl := Label.new()
+	meta_lbl.text = "Save / Loja (meta-progressão)"
+	vbox.add_child(meta_lbl)
+	_meta_label = Label.new()
+	_meta_label.add_theme_font_size_override("font_size", 11)
+	_meta_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	vbox.add_child(_meta_label)
+
+	var grant_coins_btn := Button.new()
+	grant_coins_btn.text = "Dar +500 Moedas (teste, persiste)"
+	grant_coins_btn.pressed.connect(func():
+		var meta := _get_meta()
+		if meta != null:
+			meta.call("dev_grant_coins", 500)
+		_refresh_meta_label()
+		_refresh_terrain_label()
+	)
+	vbox.add_child(grant_coins_btn)
+
+	_reset_save_btn = Button.new()
+	_reset_save_btn.text = "Resetar Save (apaga moedas/compras/progresso)"
+	_reset_save_btn.pressed.connect(func():
+		if not _reset_save_armed:
+			_reset_save_armed = true
+			_reset_save_btn.text = "Tem certeza? Clique de novo para apagar o save"
+			return
+		_reset_save_armed = false
+		_reset_save_btn.text = "Resetar Save (apaga moedas/compras/progresso)"
+		var meta := _get_meta()
+		if meta != null:
+			meta.call("reset_save")
+		_sync_progress_from_meta()
+		select_terrain(TerrainCatalog.DEFAULT_TERRAIN_ID, true)
+		_refresh_meta_label()
+		_refresh_terrain_label()
+	)
+	vbox.add_child(_reset_save_btn)
 	_refresh_terrain_label()
+	_refresh_meta_label()
 
 	_run_section = VBoxContainer.new()
 	_run_section.add_theme_constant_override("separation", 6)

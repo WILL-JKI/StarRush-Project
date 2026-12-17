@@ -99,6 +99,18 @@ const UPGRADES: Array[Dictionary] = [
 		"description": "Lança periodicamente um míssil que persegue o inimigo mais próximo e explode.",
 		"tags": ["habilidade", "projétil", "dano"], "unlock_id": "", "prerequisites": {},
 	},
+	{
+		"id": "chain_lightning", "name": "Corrente Elétrica", "category": "habilidade",
+		"rarity": "épico", "max_stacks": 5, "ability": "chain_lightning",
+		"description": "Um raio atinge o inimigo próximo e salta para os vizinhos. Mais stacks = mais saltos e dano. (Desbloqueada na loja.)",
+		"tags": ["habilidade", "raio", "dano", "loja"], "unlock_id": "shop_chain_lightning", "prerequisites": {},
+	},
+	{
+		"id": "meteor_rain", "name": "Chuva de Meteoros", "category": "habilidade",
+		"rarity": "épico", "max_stacks": 5, "ability": "meteor_rain",
+		"description": "Meteoros telegrafados caem sobre os inimigos em área. Mais stacks = mais meteoros e dano. (Desbloqueada na loja.)",
+		"tags": ["habilidade", "área", "dano", "loja"], "unlock_id": "shop_meteor_rain", "prerequisites": {},
+	},
 ]
 
 const FALLBACKS: Array[Dictionary] = [
@@ -111,7 +123,7 @@ const FALLBACKS: Array[Dictionary] = [
 	{
 		"id": "fallback_coins", "name": "Bolsa de Moedas", "category": "especial",
 		"rarity": "especial", "max_stacks": 999, "stat": "run_coins", "value": 10.0,
-		"description": "+10 moedas da run (loja fora da run vem depois).",
+		"description": "+10 moedas permanentes ao fim da run (para a loja fora da run).",
 		"tags": ["moeda", "fallback"], "unlock_id": "", "prerequisites": {},
 	},
 ]

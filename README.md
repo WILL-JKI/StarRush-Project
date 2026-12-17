@@ -2,7 +2,7 @@
 
 Protótipo 3D de **Boss Rush** feito em **Godot 4.8**. Você controla a **Tsuba** em arenas de teste e enfrenta bosses a partir de um hub de debug. Os bosses atuais são o **Rei Geleia**, uma geleia coroada simples e fácil de acertar para novos jogadores; o **Destroyer Serpent**, uma serpente metálica procedural com vários ataques e uma fase 2 colossal; e **Aurelia & Serena — Irmãs da Dança**, duelistas procedurais com duas barras de vida: Aurelia corpo a corpo e Serena maga à distância, em coreografia sincronizada na fase 2.
 
-O loop pretendido é estilo Vampire Survivors/Megabonk: escolher um **terreno** (Floresta 1, 2, 3, 4...), se preparar derrotando monstros e juntando upgrades, e então enfrentar o boss dono do terreno. A seleção de terrenos, a fundação da preparação, a escolha de upgrades e a transição formal para o boss já existem: ao entrar, o timer do terreno começa, monstros surgem em horda e dropam XP; subir de nível pausa o jogo e oferece 3 cartas; nos últimos 10 segundos há aviso de contagem e, quando o tempo acaba (ou ao invocar antes com **B**), o boss do terreno surge com telegraph e um breve respiro antes de a luta começar. Derrotar o boss conclui o terreno e desbloqueia o próximo.
+O loop pretendido é estilo Vampire Survivors/Megabonk: escolher um **terreno** (Floresta 1, 2, 3, 4...), se preparar derrotando monstros e juntando upgrades, e então enfrentar o boss dono do terreno. A seleção de terrenos, a fundação da preparação, a escolha de upgrades e a transição formal para o boss já existem: ao entrar, o timer do terreno começa, monstros surgem em horda e dropam XP; subir de nível pausa o jogo e oferece 3 cartas; nos últimos 10 segundos há aviso de contagem e, quando o tempo acaba (ou ao invocar antes com **B**), o boss do terreno surge com telegraph e um breve respiro antes de a luta começar. Derrotar o boss conclui o terreno e desbloqueia o próximo. As moedas da run são permanentes e alimentam a **loja fora da run** no hub (personagens, habilidades novas no pool de level up e opções como Modo Expert e Troca de Boss), com progresso salvo entre sessões.
 
 ## Requisitos
 
@@ -35,7 +35,7 @@ Cada terreno tem duração de preparação, boss próprio e tema visual, e os te
 | Floresta 3 | 10 min | Aurelia & Serena | Concluir a Floresta 2 |
 | Floresta 4 | 10 min | Em breve (boss futuro) | Concluir a Floresta 3 |
 
-Selecionar um terreno sincroniza o boss e o multiplicador de HP de dificuldade; o ajuste manual de HP do hub multiplica por cima. A troca manual de boss continua disponível como override de debug. Os desbloqueios/conclusões ainda ficam só em memória (save e loja fora da run vêm depois, no item 7); para testar a Floresta 2/3 sem jogar a anterior, use **F1** e os botões de desbloquear/concluir terrenos. A Floresta 4 continua "em breve" mesmo após concluir a Floresta 3, até o quarto boss existir.
+Selecionar um terreno sincroniza o boss e o multiplicador de HP de dificuldade; o ajuste manual de HP do hub multiplica por cima (ajuste ≠ 1.0x é debug: a run não credita moedas nem conclui). A troca manual de boss é override de debug, exceto com a **Troca de Boss** comprada em terreno já concluído, quando vira escolha legítima e persistida. Desbloqueios, conclusões, moedas e compras persistem no save (`user://starrush_save.json`); para testar a Floresta 2/3 sem jogar a anterior, use **F1** e os botões de desbloquear/concluir terrenos (só na sessão, sem gravar). A Floresta 4 continua "em breve" mesmo após concluir a Floresta 3, até o quarto boss existir.
 
 ## Preparação (run)
 
@@ -43,11 +43,25 @@ Ao entrar na arena, começa a preparação: HUD com terreno, tempo restante, ní
 
 ### Invocação antecipada, escala e recompensa
 
-Depois de 45s de preparação, **B** arma a invocação antecipada mostrando bônus e custo, e **B** de novo confirma (sem acidente de tecla única). Invocar antes rende bônus de moedas proporcional ao tempo restante (até +80% da recompensa base) e deixa o boss até +12% mais forte. O HP do boss também escala moderadamente com o nível da build versus o nível esperado do terreno (±3% por nível, entre ×0,85 e ×1,25), para build forte não trivializar nem build fraca bater numa parede; o HUD mostra a escala aplicada. Vitória paga a recompensa base do terreno (100/180/260 moedas) + bônus; derrota paga parcial de 15% a 50% conforme o avanço. A tela de resultado resume terreno, boss, nível, abates, build e recompensa, com **R** repetir, **N** ir ao próximo terreno desbloqueado e **E** voltar ao hub. Trocar o boss manualmente no hub é debug e não conclui nem desbloqueia terreno. As moedas ainda são placeholder em memória até a loja do item 7.
+Depois de 45s de preparação, **B** arma a invocação antecipada mostrando bônus e custo, e **B** de novo confirma (sem acidente de tecla única). Invocar antes rende bônus de moedas proporcional ao tempo restante (até +80% da recompensa base) e deixa o boss até +12% mais forte. O HP do boss também escala moderadamente com o nível da build versus o nível esperado do terreno (±3% por nível, entre ×0,85 e ×1,25), para build forte não trivializar nem build fraca bater numa parede; o HUD mostra a escala aplicada. Vitória paga a recompensa base do terreno (100/180/260 moedas) + bônus; derrota paga parcial de 15% a 50% conforme o avanço. A tela de resultado resume terreno, boss, nível, abates, build e recompensa, com **R** repetir, **N** ir ao próximo terreno desbloqueado e **E** voltar ao hub. Trocar o boss manualmente no hub é debug e não conclui nem desbloqueia terreno (salvo Troca de Boss comprada em terreno concluído, com recompensa normal). As moedas são permanentes: creditadas uma única vez por run no save, inclusive na derrota parcial; run de debug (spawn pelo F1, HP manual, god mode/voo, boss manual) não credita.
 
 ### Upgrades da run
 
-O pool mistura status e habilidades automáticas, com raridades (comum/incomum/raro/épico) e limite de stacks por carta; o HUD mostra um resumo da build. Status: dano, cadência, velocidade, vida máxima, velocidade do projétil, magnetismo de XP, recarga do dash, regeneração, armadura e ganho de XP. Habilidades: **Lâminas Orbitais** ao redor da Tsuba, **Pulso Nova** periódico em área e **Míssil Buscador** que persegue o inimigo próximo — todas ferem monstros e bosses e escalam com stacks. A build é só da run: reiniciar com **R** limpa os upgrades e restaura os stats base. No futuro, a loja fora da run vai desbloquear novas habilidades/personagens/modos para esse pool.
+O pool mistura status e habilidades automáticas, com raridades (comum/incomum/raro/épico) e limite de stacks por carta; o HUD mostra um resumo da build. Status: dano, cadência, velocidade, vida máxima, velocidade do projétil, magnetismo de XP, recarga do dash, regeneração, armadura e ganho de XP. Habilidades: **Lâminas Orbitais** ao redor da Tsuba, **Pulso Nova** periódico em área e **Míssil Buscador** que persegue o inimigo próximo — todas ferem monstros e bosses e escalam com stacks. A build é só da run: reiniciar com **R** limpa os upgrades e restaura os stats base do personagem. Habilidades compradas na loja (**Corrente Elétrica** e **Chuva de Meteoros**) entram nesse pool de cartas; sem comprar, nunca aparecem.
+
+## Loja fora da run e save
+
+No painel de terrenos do hub, **Abrir Loja** mostra saldo, personagem e estatísticas, com abas **Personagens / Habilidades / Opções** e compra com confirmação:
+
+| Item | Preço | Efeito |
+| --- | ---: | --- |
+| Yuna, a Cometa (personagem) | 300 | +12% velocidade, dash recarrega 15% mais rápido, −10% vida máxima |
+| Corrente Elétrica (habilidade) | 180 | Entra no pool: raio que salta entre inimigos |
+| Chuva de Meteoros (habilidade) | 240 | Entra no pool: meteoros telegrafados em área (exige concluir a Floresta 1) |
+| Modo Expert (opção) | 250 | Horda mais densa/forte, boss +25% HP, recompensa +50% (exige concluir a Floresta 1) |
+| Troca de Boss (opção) | 600 | Em terreno concluído, enfrentar outro boss com recompensa normal (exige concluir a Floresta 1) |
+
+A loja vende desbloqueios horizontais, não status permanente. O **Modo Expert** liga/desliga no hub ou na loja e aparece no HUD e no resultado. A **Troca de Boss** nunca conclui nem desbloqueia terreno pela primeira vez. Tudo persiste em `user://starrush_save.json` (JSON versionado, com backup `.bak` e recuperação de arquivo corrompido); o **F1** tem dar moedas de teste e resetar o save com confirmação.
 
 ## Controles
 
@@ -76,7 +90,8 @@ O autoload `DevMode` (`core/dev_mode.gd`) abre um painel de debug com:
 - ajuste de velocidade, corrida, pulo, velocidade de voo e dano do disparo;
 - cura do jogador;
 - controles do boss atual (forçar fase 2, resetar e derrotar), encontrados pelo grupo `"boss"`;
-- terreno atual/desbloqueados/concluídos e botões para desbloquear, concluir o terreno atual ou resetar o progresso (teste);
+- terreno atual/desbloqueados/concluídos e botões para desbloquear/concluir na sessão (teste, sem gravar) ou restaurar o progresso do save;
+- save/loja: saldo, compras, personagem, expert, estatísticas, dar +500 moedas (teste) e resetar o save com confirmação;
 - controles da run: timer −60s/10s, spawnar o boss agora (debug, sem bônus), invocar antecipado legítimo (com bônus), limpar/spawnar monstros, dar XP, upgrades e leitura de escala/último resultado;
 - teleporte rápido entre hub, Boss Arena, planície natural e arena inicial.
 
@@ -104,6 +119,12 @@ res://
 │   └── tsuba/                  # Cena e modelos da Tsuba
 ├── core/
 │   ├── dev_mode.gd             # Autoload do Modo Dev (F1)
+│   ├── meta_progression.gd     # Autoload do save/moeda/loja fora da run
+│   ├── shop_catalog.gd         # Catálogo da loja e dos personagens
+│   ├── shop_ui.gd              # Painel da loja no hub
+│   ├── upgrade_catalog.gd      # Cartas de level up
+│   ├── run_build.gd            # Build da run e habilidades automáticas
+│   ├── level_up_ui.gd          # Escolha 1 de 3 no level up
 │   └── run_manager.gd          # Timer, spawner, XP/nível, transição, escala e recompensa
 ├── enemies/                    # Monstros procedurais da preparação
 ├── pickups/                    # Gemas de XP com magnetismo

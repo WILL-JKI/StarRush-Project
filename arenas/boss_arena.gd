@@ -52,9 +52,15 @@ var _boss_scale_breakdown: Dictionary = {}
 var _spawned_boss_id: String = ""
 var _last_run_result: Dictionary = {}
 var _result_recorded: bool = false
+# Meta-progressão (item 7): personagem, expert, idempotência da recompensa.
+var _run_id: String = ""
+var _character_config: Dictionary = {}
+var _expert_mode: bool = false
+var _accessory: MeshInstance3D
 
 
 func _ready() -> void:
+	_resolve_meta()
 	_resolve_terrain()
 	_apply_terrain_theme()
 	_build_terrain_label()
@@ -63,6 +69,7 @@ func _ready() -> void:
 	_build_test_obstacles()
 	_build_grass_patches()
 	_player_spawn = player.global_position
+	_apply_character_visual()
 	_build_run_hud()
 	_build_summon_prompt()
 	_build_end_panel()
@@ -81,6 +88,45 @@ func _ready() -> void:
 
 func get_terrain_config() -> Dictionary:
 	return _terrain_config
+
+
+## Personagem selecionado e Modo Expert vêm do save (loja fora da run).
+func _resolve_meta() -> void:
+	_character_config = {}
+	_expert_mode = false
+	var meta := get_node_or_null("/root/MetaProgression")
+	if meta != null:
+		_character_config = meta.call("get_selected_character")
+		_expert_mode = bool(meta.get("expert_enabled")) and bool(meta.call("expert_unlocked"))
+
+
+## Visual do personagem: cor do outline + acessório procedural flutuante
+## (a Yuna usa o mesmo modelo da Tsuba por enquanto, com fragmento de cometa).
+func _apply_character_visual() -> void:
+	if _character_config.is_empty():
+		return
+	var outline: Color = _character_config.get("outline_color", Color(0.45, 0.95, 1.0))
+	player.set("outline_color", outline)
+	var visual := player.get_node_or_null("PlayerVisual")
+	if visual != null and visual.has_method("apply_stencil_outline"):
+		visual.call("apply_stencil_outline")
+	if str(_character_config.get("accessory", "")).is_empty():
+		return
+	_accessory = MeshInstance3D.new()
+	_accessory.name = "CharacterAccessory"
+	var prism := PrismMesh.new()
+	prism.size = Vector3(0.28, 0.62, 0.28)
+	_accessory.mesh = prism
+	var mat := StandardMaterial3D.new()
+	var accent: Color = _character_config.get("accessory_color", Color(1.0, 0.45, 0.9))
+	mat.albedo_color = accent
+	mat.emission_enabled = true
+	mat.emission = accent
+	mat.emission_energy_multiplier = 2.4
+	_accessory.material_override = mat
+	_accessory.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_accessory.position = Vector3(0.62, 2.05, 0.0)
+	player.add_child(_accessory)
 
 
 func _resolve_terrain() -> void:
@@ -102,10 +148,11 @@ func _build_terrain_label() -> void:
 	var accent: Color = _terrain_config.get("theme", {}).get("accent", Color.WHITE)
 	_terrain_label.add_theme_color_override("font_color", accent.lightened(0.3))
 	_terrain_label.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.8))
-	_terrain_label.text = "%s — preparação de %s • %s" % [
+	_terrain_label.text = "%s — preparação de %s • %s%s" % [
 		str(_terrain_config.get("display_name", "")),
 		TerrainCatalog.format_duration(int(_terrain_config.get("duration_seconds", 0))),
 		str(_terrain_config.get("difficulty_label", "")),
+		" • EXPERT" if _expert_mode else "",
 	]
 	boss_vbox.add_child(_terrain_label)
 	boss_vbox.move_child(_terrain_label, 0)
@@ -179,21 +226,26 @@ func _start_run() -> void:
 	_spawned_boss_id = ""
 	_last_run_result = {}
 	_result_recorded = false
+	_run_id = "%d_%d" % [int(Time.get_unix_time_from_system() * 1000.0), randi()]
 	if _summon_prompt_label != null:
 		_summon_prompt_label.visible = false
 	if _spawn_ring != null:
 		_spawn_ring.visible = false
 	player.set_physics_process(true)
 	run_manager.setup(_terrain_config, player, _solid_footprints)
-	run_build.setup(player, run_manager)
+	run_manager.expert_mode = _expert_mode
+	var meta := get_node_or_null("/root/MetaProgression")
+	run_build.unlocked_upgrade_ids = meta.call("unlocked_ability_ids") if meta != null else []
+	run_build.setup(player, run_manager, _character_config)
 	run_build.reset_build()
 	run_manager.start_run()
-	run_build.setup(player, run_manager)
+	run_build.setup(player, run_manager, _character_config)
 	$HUD/BossBarPanel.visible = false
 	_run_panel.visible = true
 	_show_banner(
-		"%s\nPrepare-se: o boss surge em %s" % [
+		"%s%s\nPrepare-se: o boss surge em %s" % [
 			str(_terrain_config.get("display_name", "")),
+			" — MODO EXPERT" if _expert_mode else "",
 			_format_time(run_manager.time_remaining),
 		],
 		Color(0.55, 0.95, 0.65),
@@ -555,7 +607,9 @@ func _update_run_hud() -> void:
 	var boss_label := str(_terrain_config.get("boss_label", "Boss"))
 	if run_manager.phase == RunManager.Phase.PREPARATION:
 		_run_panel.visible = true
-		_run_title_label.text = "%s — preparação para %s" % [terrain_name, boss_label]
+		_run_title_label.text = "%s%s — preparação para %s" % [
+			terrain_name, " [EXPERT]" if _expert_mode else "", boss_label,
+		]
 		_run_timer_label.text = _format_time(run_manager.time_remaining)
 		_run_timer_label.modulate = Color(1.0, 0.45, 0.35) if run_manager.time_remaining <= 30.0 else Color.WHITE
 	else:
@@ -574,11 +628,12 @@ func _update_run_hud() -> void:
 		else:
 			stats_text += "\nInvocação antecipada [B] libera em %ds" % int(ceil(float(preview.get("seconds_until_available", 0.0))))
 	elif not _boss_scale_breakdown.is_empty():
-		stats_text += "\nHP do boss ×%.2f (terreno/manual ×%.2f • nível ×%.2f%s)" % [
+		stats_text += "\nHP do boss ×%.2f (terreno/manual ×%.2f • nível ×%.2f%s%s)" % [
 			float(_boss_scale_breakdown.get("total_multiplier", 1.0)),
 			float(_boss_scale_breakdown.get("base_multiplier", 1.0)),
 			float(_boss_scale_breakdown.get("level_scale", 1.0)),
 			" • antecipada ×%.2f" % float(_boss_scale_breakdown.get("early_scale", 1.0)) if float(_boss_scale_breakdown.get("early_scale", 1.0)) > 1.001 else "",
+			" • expert ×%.2f" % float(_boss_scale_breakdown.get("expert_scale", 1.0)) if float(_boss_scale_breakdown.get("expert_scale", 1.0)) > 1.001 else "",
 		]
 	_run_stats_label.text = stats_text
 	_level_label.text = "Nível %d  •  XP %d/%d%s" % [
@@ -627,6 +682,7 @@ func _spawn_selected_boss() -> void:
 		"expected_level": int(scale.get("expected_level", 1)),
 		"level_scale": float(scale.get("level_scale", 1.0)),
 		"early_scale": float(scale.get("early_scale", 1.0)),
+		"expert_scale": float(scale.get("expert_scale", 1.0)),
 		"total_multiplier": total_multiplier,
 		"summon_mode": run_manager.summon_mode if run_manager != null else "",
 	}
@@ -662,6 +718,9 @@ func _sync_boss_hud() -> void:
 
 
 func _process(delta: float) -> void:
+	if _accessory != null and is_instance_valid(_accessory):
+		_accessory.rotation.y += delta * 2.4
+		_accessory.position.y = 2.05 + sin(Time.get_ticks_msec() / 280.0) * 0.09
 	if run_manager != null and run_manager.phase in [RunManager.Phase.PREPARATION, RunManager.Phase.TRANSITION]:
 		_update_run_hud()
 	if _early_arm_timer > 0.0:
@@ -881,14 +940,18 @@ func _on_player_defeated() -> void:
 	player.set_physics_process(false)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	_banner_timer = 0.0
-	result_label.text = "TSUBA FOI ABATIDA!"
+	result_label.text = "%s FOI ABATIDA!" % str(_character_config.get("name", "Tsuba")).to_upper()
 	result_label.modulate = Color(1.0, 0.35, 0.3)
 	result_label.visible = true
 
 
-## Monta o resultado estruturado da run, registra no DevMode (memória) e
-## mostra o resumo. Vitória só conclui/desbloqueia se o boss derrotado for o
-## dono do terreno — troca manual de boss (debug) não desbloqueia nada.
+## Monta o resultado estruturado da run, registra no save (moedas uma vez
+## por run_id, estatísticas, conclusão) e mostra o resumo.
+## - `legitimate` (conclui/desbloqueia terreno): vitória contra o boss dono
+##   do terreno. Troca de Boss comprada NÃO conclui pela primeira vez.
+## - `credit_eligible` (moedas/estatísticas): run de verdade — sem spawn
+##   dev, sem ajuste manual de HP, sem god/fly e com boss do terreno ou
+##   troca legítima comprada em terreno concluído.
 func _record_run_result(victory: bool) -> void:
 	if _result_recorded or run_manager == null:
 		_end_panel.visible = true
@@ -898,6 +961,23 @@ func _record_run_result(victory: bool) -> void:
 	var terrain_id := str(_terrain_config.get("id", ""))
 	var terrain_boss_id := str(_terrain_config.get("boss_id", ""))
 	var legitimate := victory and not _spawned_boss_id.is_empty() and _spawned_boss_id == terrain_boss_id
+	var meta := get_node_or_null("/root/MetaProgression")
+	var swap_boss_id := str(meta.call("get_boss_swap", terrain_id)) if meta != null else ""
+	var boss_is_legit := _spawned_boss_id == terrain_boss_id \
+		or (not swap_boss_id.is_empty() and _spawned_boss_id == swap_boss_id) \
+		or _spawned_boss_id.is_empty()
+	var dev := get_node_or_null("/root/DevMode")
+	var manual_hp := float(dev.get("manual_hp_adjustment")) if dev != null else 1.0
+	var credit_reason := ""
+	if run_manager.summon_mode == "dev":
+		credit_reason = "boss spawnado pelo Modo Dev"
+	elif not is_equal_approx(manual_hp, 1.0):
+		credit_reason = "ajuste manual de HP do hub (debug)"
+	elif bool(player.get("god_mode")) or bool(player.get("fly_mode")):
+		credit_reason = "god mode/voo ativo"
+	elif not boss_is_legit:
+		credit_reason = "boss manual de debug"
+	var credit_eligible := credit_reason.is_empty()
 	var boss_hp_fraction := 1.0
 	if boss != null and is_instance_valid(boss) and "current_hp" in boss and "max_hp" in boss:
 		var max_hp := float(boss.get("max_hp"))
@@ -909,12 +989,19 @@ func _record_run_result(victory: bool) -> void:
 	var fallback_coins := run_build.run_coins if run_build != null else 0
 	var next_id := TerrainCatalog.get_next_terrain_id(terrain_id)
 	_last_run_result = {
+		"run_id": _run_id,
 		"victory": victory,
-		"legitimate": legitimate,
+		"legitimate": legitimate and credit_eligible,
+		"credit_eligible": credit_eligible,
+		"credit_reason": credit_reason,
 		"terrain_id": terrain_id,
 		"terrain_name": str(_terrain_config.get("display_name", terrain_id)),
 		"boss_id": _spawned_boss_id,
 		"boss_name": str(_boss_config.get("display_name", _terrain_config.get("boss_label", ""))),
+		"boss_swap": not swap_boss_id.is_empty() and _spawned_boss_id == swap_boss_id,
+		"character_id": str(_character_config.get("id", "tsuba")),
+		"character_name": str(_character_config.get("name", "Tsuba")),
+		"expert_mode": _expert_mode,
 		"summon_mode": run_manager.summon_mode,
 		"early_summon": run_manager.summon_mode == "early",
 		"preparation_seconds": run_manager.duration_seconds,
@@ -927,21 +1014,25 @@ func _record_run_result(victory: bool) -> void:
 		"boss_scale": _boss_scale_breakdown.duplicate(true),
 		"base_coins": int(reward.get("base_coins", 0)),
 		"bonus_coins": int(reward.get("bonus_coins", 0)),
+		"expert_bonus_coins": int(reward.get("expert_bonus_coins", 0)),
 		"fallback_coins": fallback_coins,
 		"total_coins": int(reward.get("total_coins", 0)) + fallback_coins,
+		"credited_coins": 0,
 		"next_terrain_id": next_id,
 		"unlocked_terrain_id": "",
 		"unlocked_terrain_name": "",
 	}
-	var dev := get_node_or_null("/root/DevMode")
 	var newly_unlocked := ""
 	if dev != null and dev.has_method("record_run_result"):
-		newly_unlocked = str(dev.call("record_run_result", _last_run_result))
+		var outcome: Dictionary = dev.call("record_run_result", _last_run_result)
+		newly_unlocked = str(outcome.get("newly_unlocked_terrain_id", ""))
+		_last_run_result["credited_coins"] = int(outcome.get("credited_coins", 0))
+		_last_run_result["already_credited"] = bool(outcome.get("already_credited", false))
 	if not newly_unlocked.is_empty():
 		_last_run_result["unlocked_terrain_id"] = newly_unlocked
 		_last_run_result["unlocked_terrain_name"] = str(TerrainCatalog.get_terrain(newly_unlocked).get("display_name", newly_unlocked))
-		if dev != null:
-			dev.set("last_run_result", _last_run_result.duplicate(true))
+	if dev != null:
+		dev.set("last_run_result", _last_run_result.duplicate(true))
 	_show_end_summary(victory, legitimate, newly_unlocked)
 
 
@@ -952,16 +1043,31 @@ func _show_end_summary(victory: bool, legitimate: bool, newly_unlocked: String) 
 	lines.append("%s — %s" % [str(_last_run_result.get("terrain_name", "")), str(_last_run_result.get("boss_name", ""))])
 	if bool(_last_run_result.get("early_summon", false)):
 		lines.append("Boss invocado antecipadamente (%s restantes)" % _format_time(float(_last_run_result.get("preparation_remaining", 0.0))))
+	if bool(_last_run_result.get("expert_mode", false)):
+		lines.append("Modo Expert ativo")
+	if bool(_last_run_result.get("boss_swap", false)):
+		lines.append("Troca de Boss ativa neste terreno concluído")
 	lines.append("Nível %d • Abates %d" % [int(_last_run_result.get("level", 1)), int(_last_run_result.get("kills", 0))])
 	lines.append(str(_last_run_result.get("build_summary", "")))
-	var reward_line := "Recompensa: +%d moedas" % int(_last_run_result.get("total_coins", 0))
+	var reward_line := "Recompensa: +%d moedas" % int(_last_run_result.get("credited_coins", 0))
+	var parts: Array[String] = ["base %d" % int(_last_run_result.get("base_coins", 0))]
 	if int(_last_run_result.get("bonus_coins", 0)) > 0:
-		reward_line += " (base %d + bônus %d)" % [int(_last_run_result.get("base_coins", 0)), int(_last_run_result.get("bonus_coins", 0))]
-	elif not victory:
-		reward_line += " (parcial pela run)"
+		parts.append("invocação +%d" % int(_last_run_result.get("bonus_coins", 0)))
+	if int(_last_run_result.get("expert_bonus_coins", 0)) > 0:
+		parts.append("expert +%d" % int(_last_run_result.get("expert_bonus_coins", 0)))
+	if int(_last_run_result.get("fallback_coins", 0)) > 0:
+		parts.append("bolsa +%d" % int(_last_run_result.get("fallback_coins", 0)))
+	reward_line += " (%s)" % " + ".join(parts)
+	if not victory and bool(_last_run_result.get("credit_eligible", false)):
+		reward_line += " — parcial pela run"
 	lines.append(reward_line)
-	if victory and not legitimate:
-		lines.append("Boss de debug: terreno não concluído.")
+	var meta := get_node_or_null("/root/MetaProgression")
+	if meta != null:
+		lines.append("Saldo na loja: %d moedas" % int(meta.get("coins")))
+	if not bool(_last_run_result.get("credit_eligible", false)):
+		lines.append("Run de debug (%s): sem moedas nem conclusão." % str(_last_run_result.get("credit_reason", "")))
+	elif victory and not legitimate:
+		lines.append("Troca de Boss: terreno já concluído, sem desbloqueio novo.")
 	if not newly_unlocked.is_empty():
 		lines.append("Novo terreno desbloqueado: %s!" % str(_last_run_result.get("unlocked_terrain_name", "")))
 	elif victory and legitimate:
