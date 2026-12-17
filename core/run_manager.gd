@@ -2,9 +2,10 @@ extends Node3D
 class_name RunManager
 
 ## Fundação da run: timer de preparação, spawner com curva de dificuldade,
-## XP/nível e abates. A arena escuta os sinais e cuida de HUD/boss; o item 4
-## (escolha de upgrades) consome pending_level_ups e o item 5 formaliza a
-## transição/invocação antecipada a partir de boss_time_reached.
+## XP/nível e abates. A arena escuta os sinais e cuida de HUD/boss; a escolha
+## de upgrades consome pending_level_ups e a transição formal (item 6) usa
+## boss_warning/boss_time_reached, invocação antecipada e o cálculo de
+## recompensa/escala daqui. Persistência da recompensa é o item 7 (loja).
 ##
 ## Totalmente genérico por terreno: duração, pool, densidade e multiplicadores
 ## vêm do catálogo de terrenos; nenhum boss é conhecido aqui.
@@ -12,12 +13,28 @@ class_name RunManager
 signal stats_changed
 signal phase_changed(phase: String)
 signal boss_time_reached
+signal boss_warning(seconds_left: int)
 signal level_up(new_level: int, pending: int)
 
 const RunEnemyScene := preload("res://enemies/run_enemy.gd")
 const XpGemScene := preload("res://pickups/xp_gem.gd")
 
-enum Phase { PREPARATION, BOSS, DEFEATED, VICTORY }
+enum Phase { PREPARATION, TRANSITION, BOSS, DEFEATED, VICTORY }
+
+## Regras da transição/invocação (item 6):
+## - aviso visual nos últimos WARNING_SECONDS da preparação;
+## - invocação antecipada libera após EARLY_SUMMON_MIN_ELAPSED segundos;
+## - bônus de moedas = base * EARLY_BONUS_FRACTION * fração de tempo restante;
+## - boss ganha até +EARLY_BOSS_HP_BONUS de HP ao ser invocado no início;
+## - escala por nível: ±LEVEL_SCALE_PER_LEVEL por nível fora do esperado,
+##   limitada a [LEVEL_SCALE_MIN, LEVEL_SCALE_MAX].
+const WARNING_SECONDS := 10
+const EARLY_SUMMON_MIN_ELAPSED := 45.0
+const EARLY_BONUS_FRACTION := 0.8
+const EARLY_BOSS_HP_BONUS := 0.12
+const LEVEL_SCALE_PER_LEVEL := 0.03
+const LEVEL_SCALE_MIN := 0.85
+const LEVEL_SCALE_MAX := 1.25
 
 var phase: int = Phase.PREPARATION
 var terrain: Dictionary = {}
@@ -44,6 +61,11 @@ var _enemy_pool: Array = []
 var _gems: Array = []
 var _gem_pool: Array = []
 var _started: bool = false
+var _last_warning_second: int = -1
+## Como o boss foi chamado: "timer", "early" (legítimo) ou "dev" (debug).
+var summon_mode: String = ""
+var preparation_elapsed_at_boss: float = 0.0
+var preparation_remaining_at_boss: float = 0.0
 
 
 func _ready() -> void:
@@ -72,6 +94,10 @@ func start_run() -> void:
 	_xp_fraction = 0.0
 	_spawn_timer = 0.45
 	_started = true
+	_last_warning_second = -1
+	summon_mode = ""
+	preparation_elapsed_at_boss = 0.0
+	preparation_remaining_at_boss = duration_seconds
 	phase_changed.emit(phase_name())
 	stats_changed.emit()
 
@@ -84,6 +110,8 @@ func phase_name() -> String:
 	match phase:
 		Phase.PREPARATION:
 			return "preparation"
+		Phase.TRANSITION:
+			return "transition"
 		Phase.BOSS:
 			return "boss"
 		Phase.DEFEATED:
@@ -212,13 +240,81 @@ func mark_boss_defeated() -> void:
 	stats_changed.emit()
 
 
-## Encerra a preparação e pede o boss à arena (item 5 formaliza a transição).
+## Spawn imediato de DEBUG (DevMode): não concede bônus de invocação
+## antecipada nem escala extra; o resultado registra summon_mode = "dev".
 func summon_boss_now() -> void:
 	if phase != Phase.PREPARATION:
 		return
-	time_remaining = 0.0
-	elapsed = duration_seconds
-	_begin_boss_phase()
+	_begin_transition("dev")
+
+
+## Prévia da invocação antecipada legítima para HUD/confirmação.
+func early_summon_preview() -> Dictionary:
+	var remaining_fraction := 0.0
+	if duration_seconds > 0.0:
+		remaining_fraction = clampf(time_remaining / duration_seconds, 0.0, 1.0)
+	var base_reward := int(terrain.get("base_reward_coins", 100))
+	return {
+		"available": phase == Phase.PREPARATION and elapsed >= EARLY_SUMMON_MIN_ELAPSED,
+		"seconds_until_available": maxf(0.0, EARLY_SUMMON_MIN_ELAPSED - elapsed),
+		"time_remaining": time_remaining,
+		"remaining_fraction": remaining_fraction,
+		"bonus_coins": int(round(float(base_reward) * EARLY_BONUS_FRACTION * remaining_fraction)),
+		"boss_hp_bonus_fraction": EARLY_BOSS_HP_BONUS * remaining_fraction,
+	}
+
+
+## Invocação antecipada legítima do jogador: encerra a preparação agora,
+## com bônus de moedas e boss levemente mais forte (ver constantes).
+func request_early_summon() -> bool:
+	if not bool(early_summon_preview().get("available", false)):
+		return false
+	_begin_transition("early")
+	return true
+
+
+## Escala de HP do boss por nível da build vs nível esperado do terreno e
+## pela invocação antecipada. Moderada de propósito: build forte não
+## trivializa, build fraca não encontra uma parede.
+func boss_level_scale() -> Dictionary:
+	var expected := int(terrain.get("expected_level", 7))
+	var level_scale := clampf(
+		1.0 + LEVEL_SCALE_PER_LEVEL * float(level - expected),
+		LEVEL_SCALE_MIN, LEVEL_SCALE_MAX
+	)
+	var early_scale := 1.0
+	if summon_mode == "early" and duration_seconds > 0.0:
+		early_scale = 1.0 + EARLY_BOSS_HP_BONUS * clampf(
+			preparation_remaining_at_boss / duration_seconds, 0.0, 1.0
+		)
+	return {
+		"expected_level": expected,
+		"level": level,
+		"level_scale": level_scale,
+		"early_scale": early_scale,
+		"combined_scale": level_scale * early_scale,
+	}
+
+
+## Recompensa em moedas (placeholder até a loja do item 7 persistir).
+## Vitória: base do terreno + bônus de invocação antecipada.
+## Derrota: parcial de 15% a 50% da base conforme o avanço (tempo de
+## preparação ou HP removido do boss). run_coins do fallback soma por fora.
+func calculate_reward(victory: bool, boss_hp_fraction: float = 1.0) -> Dictionary:
+	var base_reward := int(terrain.get("base_reward_coins", 100))
+	if victory:
+		var bonus := 0
+		if summon_mode == "early" and duration_seconds > 0.0:
+			bonus = int(round(
+				float(base_reward) * EARLY_BONUS_FRACTION
+				* clampf(preparation_remaining_at_boss / duration_seconds, 0.0, 1.0)
+			))
+		return {"base_coins": base_reward, "bonus_coins": bonus, "total_coins": base_reward + bonus}
+	var advance := progress()
+	if phase == Phase.BOSS or phase == Phase.TRANSITION or summon_mode != "":
+		advance = 0.5 + 0.5 * clampf(1.0 - boss_hp_fraction, 0.0, 1.0)
+	var partial := int(round(float(base_reward) * lerpf(0.15, 0.50, clampf(advance, 0.0, 1.0))))
+	return {"base_coins": partial, "bonus_coins": 0, "total_coins": partial}
 
 
 func dev_set_time_remaining(seconds: float) -> void:
@@ -228,7 +324,7 @@ func dev_set_time_remaining(seconds: float) -> void:
 	elapsed = duration_seconds - time_remaining
 	stats_changed.emit()
 	if time_remaining <= 0.0:
-		_begin_boss_phase()
+		_begin_transition("dev")
 
 
 func dev_clear_enemies() -> int:
@@ -263,22 +359,43 @@ func _physics_process(delta: float) -> void:
 			for i in range(int(snap["spawn_batch"])):
 				_spawn_one_enemy()
 			stats_changed.emit()
+		if time_remaining <= float(WARNING_SECONDS) and time_remaining > 0.0:
+			var seconds_left := int(ceil(time_remaining))
+			if seconds_left != _last_warning_second:
+				_last_warning_second = seconds_left
+				boss_warning.emit(seconds_left)
 		if time_remaining <= 0.0:
-			_begin_boss_phase()
+			_begin_transition("timer")
 	_update_separation()
 
 
-func _begin_boss_phase() -> void:
+## Inicia a transição: monstros somem sem XP, gemas continuam coletáveis e
+## a arena spawna o boss com respiro/telegraph antes de ativar a luta.
+func _begin_transition(mode: String) -> void:
 	if phase != Phase.PREPARATION:
 		return
-	phase = Phase.BOSS
-	# Monstros restantes somem sem dropar XP; gemas ficam coletáveis.
+	summon_mode = mode
+	preparation_elapsed_at_boss = elapsed
+	preparation_remaining_at_boss = time_remaining
+	if mode == "timer":
+		preparation_elapsed_at_boss = duration_seconds
+		preparation_remaining_at_boss = 0.0
+	phase = Phase.TRANSITION
 	for enemy in _enemies:
 		if is_instance_valid(enemy) and enemy.active:
 			enemy.deactivate()
 	phase_changed.emit(phase_name())
 	stats_changed.emit()
 	boss_time_reached.emit()
+
+
+## A arena chama ao fim do respiro da transição: a luta começa de verdade.
+func confirm_boss_active() -> void:
+	if phase != Phase.TRANSITION:
+		return
+	phase = Phase.BOSS
+	phase_changed.emit(phase_name())
+	stats_changed.emit()
 
 
 func _spawn_one_enemy() -> bool:
