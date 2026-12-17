@@ -66,7 +66,7 @@ res://
 │   ├── boss_catalog.gd         # Catálogo de bosses disponíveis
 │   └── destroyer_serpent/      # Cena, script, projétil e shader do boss atual
 ├── characters/
-│   ├── shared/                 # Controlador e projétil compartilhados do jogador
+│   ├── shared/                 # Movimento/fachada do jogador e componentes de HP, câmera, arma e visual
 │   └── tsuba/                  # Cena e modelos da Tsuba
 ├── core/
 │   └── dev_mode.gd             # Autoload do Modo Dev (F1)
