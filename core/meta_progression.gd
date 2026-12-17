@@ -1,20 +1,25 @@
 extends Node
 
-## Meta-progressão persistente (item 7): save versionado em user://, moeda
-## permanente, compras da loja, personagem selecionado, opções expert/troca
-## de boss, progresso de terrenos e estatísticas.
+## Meta-progressão persistente (itens 7 e 13): save versionado em user://,
+## moeda permanente, compras da loja, personagem selecionado, opções
+## expert/troca de boss, progresso de terrenos, estatísticas detalhadas,
+## conquistas/títulos, contadores do códice e histórico de runs.
 ##
 ## Autoload "MetaProgression" (carrega antes do DevMode, que sincroniza os
 ## desbloqueios de terreno a partir daqui).
 ##
-## Formato do save (JSON, `version` atual = 1):
+## Formato do save (JSON, `version` atual = 2; saves v1 migram):
 ## {
 ##   "version": 1,
 ##   "coins": int,
 ##   "completed_terrain_ids": [String], "unlocked_terrain_ids": [String],
 ##   "purchases": [item_id], "selected_character_id": String,
 ##   "expert_enabled": bool, "boss_swap": {terrain_id: boss_id},
-##   "stats": {"runs","victories","defeats","kills","coins_earned","objectives_completed"},
+##   "stats": {totais + by_terrain/by_boss/by_character/kills_by_archetype/
+##             encounters_by_archetype/elite_kills_by_modifier/items_by_id/
+##             events_by_type/abilities_used/synergies_used/evolutions_used},
+##   "achievements": {id: {"unlocked_at": unix, "reward_coins": int}},
+##   "selected_title": String, "run_history": [resumo] (últimas 20),
 ##   "credited_run_ids": [String]  # idempotência da recompensa (últimos 50)
 ## }
 ##
@@ -25,14 +30,18 @@ extends Node
 ## preenchidos com padrões — migração simples por versão.
 
 signal meta_changed
+signal achievements_unlocked(unlocks: Array)
 
 const ShopCatalogScript := preload("res://core/shop_catalog.gd")
 const TerrainCatalog := preload("res://arenas/terrain_catalog.gd")
 const BossCatalog := preload("res://bosses/boss_catalog.gd")
+const AchievementCatalogScript := preload("res://core/achievement_catalog.gd")
+const UpgradeCatalogScript := preload("res://core/upgrade_catalog.gd")
 
-const SAVE_VERSION := 1
+const SAVE_VERSION := 2
 const DEFAULT_SAVE_PATH := "user://starrush_save.json"
 const MAX_CREDITED_RUN_IDS := 50
+const MAX_RUN_HISTORY := 20
 
 var save_path: String = DEFAULT_SAVE_PATH
 var coins: int = 0
@@ -42,8 +51,13 @@ var purchases: Array[String] = []
 var selected_character_id: String = ShopCatalogScript.DEFAULT_CHARACTER_ID
 var expert_enabled: bool = false
 var boss_swap: Dictionary = {}
-var stats: Dictionary = {"runs": 0, "victories": 0, "defeats": 0, "kills": 0, "coins_earned": 0, "objectives_completed": 0}
+var stats: Dictionary = {}
+var achievements: Dictionary = {}
+var selected_title: String = ""
+var run_history: Array = []
 var credited_run_ids: Array[String] = []
+## Toasts de conquistas ainda não exibidos pelo PolishOverlay (sessão).
+var pending_achievement_toasts: Array = []
 ## Verdadeiro se o último load precisou recuperar de backup/corrupção.
 var recovered_from_corruption: bool = false
 
@@ -60,6 +74,24 @@ func configure_save_path(path: String) -> void:
 	meta_changed.emit()
 
 
+static func default_stats() -> Dictionary:
+	return {
+		"runs": 0, "victories": 0, "defeats": 0, "kills": 0,
+		"coins_earned": 0, "coins_spent": 0, "objectives_completed": 0,
+		"gems_collected": 0, "xp_collected": 0, "items_collected": 0,
+		"elites_defeated": 0, "events_completed": 0, "early_summons": 0,
+		"expert_runs": 0, "expert_victories": 0, "boss_swaps": 0,
+		"play_seconds": 0.0, "preparation_seconds": 0.0, "boss_seconds": 0.0,
+		"highest_level": 0, "damage_dealt": 0.0, "damage_taken": 0.0,
+		"no_damage_boss_victories": 0,
+		"by_terrain": {}, "by_boss": {}, "by_character": {},
+		"kills_by_archetype": {}, "encounters_by_archetype": {},
+		"elite_kills_by_modifier": {}, "elite_encounters_by_modifier": {},
+		"items_by_id": {}, "events_by_type": {},
+		"abilities_used": {}, "synergies_used": {}, "evolutions_used": {},
+	}
+
+
 func default_data() -> Dictionary:
 	return {
 		"version": SAVE_VERSION,
@@ -70,7 +102,10 @@ func default_data() -> Dictionary:
 		"selected_character_id": ShopCatalogScript.DEFAULT_CHARACTER_ID,
 		"expert_enabled": false,
 		"boss_swap": {},
-		"stats": {"runs": 0, "victories": 0, "defeats": 0, "kills": 0, "coins_earned": 0, "objectives_completed": 0},
+		"stats": default_stats(),
+		"achievements": {},
+		"selected_title": "",
+		"run_history": [],
 		"credited_run_ids": [],
 	}
 
@@ -86,6 +121,9 @@ func to_data() -> Dictionary:
 		"expert_enabled": expert_enabled,
 		"boss_swap": boss_swap.duplicate(true),
 		"stats": stats.duplicate(true),
+		"achievements": achievements.duplicate(true),
+		"selected_title": selected_title,
+		"run_history": run_history.duplicate(true),
 		"credited_run_ids": Array(credited_run_ids),
 	}
 
@@ -105,11 +143,124 @@ func _apply_data(data: Dictionary) -> void:
 		selected_character_id = ShopCatalogScript.DEFAULT_CHARACTER_ID
 	expert_enabled = bool(merged.get("expert_enabled", false)) and has_purchase("option_expert_mode")
 	boss_swap = (merged.get("boss_swap", {}) as Dictionary).duplicate(true) if merged.get("boss_swap", {}) is Dictionary else {}
-	var raw_stats: Dictionary = merged.get("stats", {}) if merged.get("stats", {}) is Dictionary else {}
-	stats = {"runs": 0, "victories": 0, "defeats": 0, "kills": 0, "coins_earned": 0, "objectives_completed": 0}
-	for key in stats:
-		stats[key] = maxi(0, int(raw_stats.get(key, 0)))
+	stats = _sanitize_stats(merged.get("stats", {}))
+	achievements = _sanitize_achievements(merged.get("achievements", {}))
+	selected_title = str(merged.get("selected_title", ""))
+	if not _is_title_unlocked(selected_title):
+		selected_title = ""
+	run_history = _sanitize_run_history(merged.get("run_history", []))
 	credited_run_ids = _string_array(merged.get("credited_run_ids", []))
+	_seed_migrated_progress(int(data.get("version", 1)))
+
+
+## Migração v1 -> v2: o save antigo só tinha totais. Terrenos concluídos
+## implicam ao menos uma vitória contra o boss dono; compras/personagens
+## alimentam o códice. Conquistas retroativas são avaliadas no load.
+func _seed_migrated_progress(source_version: int) -> void:
+	if source_version >= SAVE_VERSION:
+		return
+	for terrain_id in completed_terrain_ids:
+		if not TerrainCatalog.has_terrain(terrain_id):
+			continue
+		var terrain_entry := _nested_entry(stats, "by_terrain", terrain_id)
+		terrain_entry["runs"] = maxi(1, int(terrain_entry.get("runs", 0)))
+		terrain_entry["victories"] = maxi(1, int(terrain_entry.get("victories", 0)))
+		terrain_entry["completed"] = true
+		var boss_id := str(TerrainCatalog.get_terrain(terrain_id).get("boss_id", ""))
+		if not boss_id.is_empty():
+			var boss_entry := _nested_entry(stats, "by_boss", boss_id)
+			boss_entry["encounters"] = maxi(1, int(boss_entry.get("encounters", 0)))
+			boss_entry["victories"] = maxi(1, int(boss_entry.get("victories", 0)))
+
+
+func _sanitize_stats(value: Variant) -> Dictionary:
+	var result := default_stats()
+	var raw: Dictionary = value if value is Dictionary else {}
+	for key in result:
+		if result[key] is Dictionary:
+			result[key] = _sanitize_counter_map(raw.get(key, {}))
+		elif result[key] is float:
+			result[key] = maxf(0.0, float(raw.get(key, 0.0)))
+		else:
+			result[key] = maxi(0, int(raw.get(key, 0)))
+	return result
+
+
+func _sanitize_counter_map(value: Variant) -> Dictionary:
+	var result: Dictionary = {}
+	if not (value is Dictionary):
+		return result
+	for key in value:
+		var entry: Variant = value[key]
+		if entry is Dictionary:
+			var clean: Dictionary = {}
+			for sub_key in entry:
+				var sub_value: Variant = entry[sub_key]
+				if sub_value is bool:
+					clean[str(sub_key)] = bool(sub_value)
+				elif sub_value is float:
+					clean[str(sub_key)] = maxf(0.0, float(sub_value))
+				else:
+					clean[str(sub_key)] = maxi(0, int(sub_value))
+			result[str(key)] = clean
+		elif entry is float:
+			result[str(key)] = maxf(0.0, float(entry))
+		else:
+			result[str(key)] = maxi(0, int(entry))
+	return result
+
+
+func _sanitize_achievements(value: Variant) -> Dictionary:
+	var result: Dictionary = {}
+	if not (value is Dictionary):
+		return result
+	for achievement_id in value:
+		var id := str(achievement_id)
+		if not AchievementCatalogScript.has_achievement(id):
+			continue
+		var entry: Variant = value[achievement_id]
+		if entry is Dictionary:
+			result[id] = {
+				"unlocked_at": maxi(0, int(entry.get("unlocked_at", 0))),
+				"reward_coins": maxi(0, int(entry.get("reward_coins", 0))),
+			}
+		elif bool(entry):
+			result[id] = {"unlocked_at": 0, "reward_coins": 0}
+	return result
+
+
+func _sanitize_run_history(value: Variant) -> Array:
+	var result: Array = []
+	if value is Array:
+		for entry in value:
+			if entry is Dictionary:
+				result.append(_sanitize_history_entry(entry))
+			if result.size() >= MAX_RUN_HISTORY:
+				break
+	return result
+
+
+func _sanitize_history_entry(entry: Dictionary) -> Dictionary:
+	return {
+		"run_id": str(entry.get("run_id", "")),
+		"date_iso": str(entry.get("date_iso", "")),
+		"terrain_id": str(entry.get("terrain_id", "")),
+		"terrain_name": str(entry.get("terrain_name", "")),
+		"boss_id": str(entry.get("boss_id", "")),
+		"boss_name": str(entry.get("boss_name", "")),
+		"character_id": str(entry.get("character_id", "")),
+		"character_name": str(entry.get("character_name", "")),
+		"victory": bool(entry.get("victory", false)),
+		"expert_mode": bool(entry.get("expert_mode", false)),
+		"early_summon": bool(entry.get("early_summon", false)),
+		"level": maxi(0, int(entry.get("level", 0))),
+		"kills": maxi(0, int(entry.get("kills", 0))),
+		"coins": maxi(0, int(entry.get("coins", 0))),
+		"duration_seconds": maxf(0.0, float(entry.get("duration_seconds", 0.0))),
+		"build_summary": str(entry.get("build_summary", "")),
+		"build_stacks": _sanitize_counter_map(entry.get("build_stacks", {})),
+	}
+
 
 
 func _string_array(value: Variant) -> Array[String]:
@@ -135,6 +286,7 @@ func load_save() -> void:
 		var backup := _read_json(save_path + ".bak")
 		if not backup.is_empty():
 			_apply_data(backup)
+			_evaluate_achievements(true)
 			return
 		DirAccess.copy_absolute(
 			ProjectSettings.globalize_path(save_path),
@@ -143,6 +295,8 @@ func load_save() -> void:
 		_apply_data(default_data())
 		return
 	_apply_data(data)
+	# Migração/recompensas retroativas: grava uma vez se algo mudou.
+	_evaluate_achievements(true)
 
 
 func _read_json(path: String) -> Dictionary:
@@ -177,6 +331,7 @@ func save_game() -> bool:
 ## Apaga o progresso e volta ao padrão. Exige confirmação explícita de quem
 ## chama (UI/F1 usam dois cliques); aqui só executa.
 func reset_save() -> void:
+	pending_achievement_toasts.clear()
 	_apply_data(default_data())
 	save_game()
 	meta_changed.emit()
@@ -302,9 +457,264 @@ func buy_item(item_id: String) -> Dictionary:
 		return {"ok": false, "reason": "insufficient_coins", "price": price, "coins": coins}
 	coins -= price
 	purchases.append(item_id)
+	stats["coins_spent"] = int(stats.get("coins_spent", 0)) + price
+	var unlocks := _evaluate_achievements(false)
 	save_game()
 	meta_changed.emit()
-	return {"ok": true, "reason": "ok", "price": price, "coins": coins}
+	return {
+		"ok": true, "reason": "ok", "price": price, "coins": coins,
+		"achievement_unlocks": unlocks,
+	}
+
+
+# ------------------------------------------- conquistas/códice/estatísticas
+
+func _nested_entry(parent: Dictionary, map_key: String, entry_id: String) -> Dictionary:
+	if entry_id.is_empty():
+		return {}
+	if not (parent.get(map_key, {}) is Dictionary):
+		parent[map_key] = {}
+	var map: Dictionary = parent[map_key]
+	if not map.has(entry_id) or not (map[entry_id] is Dictionary):
+		map[entry_id] = {}
+	return map[entry_id]
+
+
+func _add_counter(map_key: String, entry_id: String, amount: int = 1) -> void:
+	if entry_id.is_empty() or amount == 0:
+		return
+	if not (stats.get(map_key, {}) is Dictionary):
+		stats[map_key] = {}
+	var map: Dictionary = stats[map_key]
+	map[entry_id] = maxi(0, int(map.get(entry_id, 0)) + amount)
+
+
+func _merge_counter_map(map_key: String, values: Variant) -> void:
+	if not (values is Dictionary):
+		return
+	for entry_id in values:
+		_add_counter(map_key, str(entry_id), maxi(0, int(values[entry_id])))
+
+
+func _counter_value(map_key: String, entry_id: String) -> int:
+	var map: Dictionary = stats.get(map_key, {}) if stats.get(map_key, {}) is Dictionary else {}
+	return maxi(0, int(map.get(entry_id, 0)))
+
+
+func _nested_counter(map_key: String, entry_id: String, field: String) -> int:
+	var map: Dictionary = stats.get(map_key, {}) if stats.get(map_key, {}) is Dictionary else {}
+	var entry: Dictionary = map.get(entry_id, {}) if map.get(entry_id, {}) is Dictionary else {}
+	return maxi(0, int(entry.get(field, 0)))
+
+
+func achievement_metric_value(metric: String) -> float:
+	if metric.begins_with("boss_victories:"):
+		return float(_nested_counter("by_boss", metric.trim_prefix("boss_victories:"), "victories"))
+	match metric:
+		"completed_terrains":
+			return float(completed_terrain_ids.size())
+		"purchases":
+			return float(purchases.size())
+		"characters_unlocked":
+			var count := 0
+			for character in ShopCatalogScript.get_characters():
+				if is_character_unlocked(str(character.get("id", ""))):
+					count += 1
+			return float(count)
+		"distinct_synergies":
+			return float((stats.get("synergies_used", {}) as Dictionary).size())
+		"distinct_evolutions":
+			return float((stats.get("evolutions_used", {}) as Dictionary).size())
+		_:
+			return float(stats.get(metric, 0))
+
+
+func is_achievement_unlocked(achievement_id: String) -> bool:
+	return achievements.has(achievement_id)
+
+
+func achievement_progress(achievement_id: String) -> Dictionary:
+	var achievement := AchievementCatalogScript.get_achievement(achievement_id)
+	if achievement.is_empty():
+		return {}
+	var target := maxf(1.0, float(achievement.get("target", 1)))
+	var value := achievement_metric_value(str(achievement.get("metric", "")))
+	return {
+		"achievement": achievement,
+		"value": value,
+		"target": target,
+		"fraction": clampf(value / target, 0.0, 1.0),
+		"unlocked": is_achievement_unlocked(achievement_id),
+	}
+
+
+func unlocked_achievement_count() -> int:
+	return achievements.size()
+
+
+func _is_title_unlocked(title: String) -> bool:
+	if title.is_empty():
+		return true
+	for achievement in AchievementCatalogScript.get_all():
+		if str(achievement.get("title", "")) == title \
+				and is_achievement_unlocked(str(achievement.get("id", ""))):
+			return true
+	return false
+
+
+func select_title(title: String) -> bool:
+	if not _is_title_unlocked(title):
+		return false
+	selected_title = title
+	save_game()
+	meta_changed.emit()
+	return true
+
+
+## Avalia conquistas a partir das métricas atuais. Cada uma paga moedas uma
+## única vez e entra na fila de toasts. `persist` grava quando chamado fora
+## de um fluxo que já vai salvar (load/migração e DevMode).
+func _evaluate_achievements(persist: bool) -> Array:
+	var unlocks: Array = []
+	for achievement in AchievementCatalogScript.get_all():
+		var achievement_id := str(achievement.get("id", ""))
+		if achievements.has(achievement_id):
+			continue
+		var value := achievement_metric_value(str(achievement.get("metric", "")))
+		if value < float(achievement.get("target", 1)):
+			continue
+		var reward := maxi(0, int(achievement.get("reward_coins", 0)))
+		achievements[achievement_id] = {
+			"unlocked_at": int(Time.get_unix_time_from_system()),
+			"reward_coins": reward,
+		}
+		coins += reward
+		var unlock := achievement.duplicate(true)
+		unlock["reward_coins"] = reward
+		unlocks.append(unlock)
+		pending_achievement_toasts.append(unlock.duplicate(true))
+	if not unlocks.is_empty():
+		if persist:
+			save_game()
+		achievements_unlocked.emit(unlocks.duplicate(true))
+	return unlocks
+
+
+func evaluate_achievements() -> Array:
+	var unlocks := _evaluate_achievements(false)
+	if not unlocks.is_empty():
+		save_game()
+		meta_changed.emit()
+	return unlocks
+
+
+func consume_achievement_toasts() -> Array:
+	var result := pending_achievement_toasts.duplicate(true)
+	pending_achievement_toasts.clear()
+	return result
+
+
+## DevMode/testes isolados: concede uma conquista sem farmar a recompensa
+## em moedas (o toast e o título funcionam para conferir a UI).
+func dev_grant_achievement(achievement_id: String) -> bool:
+	var achievement := AchievementCatalogScript.get_achievement(achievement_id)
+	if achievement.is_empty() or achievements.has(achievement_id):
+		return false
+	achievements[achievement_id] = {
+		"unlocked_at": int(Time.get_unix_time_from_system()),
+		"reward_coins": 0,
+		"dev_granted": true,
+	}
+	var unlock := achievement.duplicate(true)
+	unlock["reward_coins"] = 0
+	unlock["dev_granted"] = true
+	pending_achievement_toasts.append(unlock)
+	save_game()
+	achievements_unlocked.emit([unlock.duplicate(true)])
+	meta_changed.emit()
+	return true
+
+
+func dev_grant_next_achievement() -> String:
+	for achievement in AchievementCatalogScript.get_all():
+		var achievement_id := str(achievement.get("id", ""))
+		if not achievements.has(achievement_id):
+			return achievement_id if dev_grant_achievement(achievement_id) else ""
+	return ""
+
+
+## DevMode/testes isolados: soma estatística e avalia conquistas. Não deve
+## ser usado como recompensa de gameplay; serve para conferir UI/progresso.
+func dev_add_stat(stat_id: String, amount: float) -> Array:
+	if not default_stats().has(stat_id) or default_stats()[stat_id] is Dictionary:
+		return []
+	if default_stats()[stat_id] is float:
+		stats[stat_id] = maxf(0.0, float(stats.get(stat_id, 0.0)) + amount)
+	else:
+		stats[stat_id] = maxi(0, int(stats.get(stat_id, 0)) + int(amount))
+	var unlocks := _evaluate_achievements(false)
+	save_game()
+	meta_changed.emit()
+	return unlocks
+
+
+## Estado de uma entrada do códice: desbloqueio por encontrar/derrotar/
+## comprar/concluir, mais contadores persistentes.
+func codex_entry_state(category: String, entry_id: String) -> Dictionary:
+	var unlocked := false
+	var counters := ""
+	match category:
+		"bosses":
+			var encounters := _nested_counter("by_boss", entry_id, "encounters")
+			var victories := _nested_counter("by_boss", entry_id, "victories")
+			var defeats := _nested_counter("by_boss", entry_id, "defeats")
+			unlocked = encounters > 0 or victories > 0
+			counters = "Encontros %d • Vitórias %d • Derrotas %d" % [encounters, victories, defeats]
+		"enemies":
+			if entry_id.begins_with("elite_"):
+				var modifier := entry_id.trim_prefix("elite_")
+				var encounters := _counter_value("elite_encounters_by_modifier", modifier)
+				var kills := _counter_value("elite_kills_by_modifier", modifier)
+				unlocked = encounters > 0 or kills > 0
+				counters = "Encontros %d • Abates %d" % [encounters, kills]
+			else:
+				var encounters := _counter_value("encounters_by_archetype", entry_id)
+				var kills := _counter_value("kills_by_archetype", entry_id)
+				unlocked = encounters > 0 or kills > 0
+				counters = "Encontros %d • Abates %d" % [encounters, kills]
+		"abilities":
+			if entry_id.begins_with("synergy_"):
+				var synergy_id := entry_id.trim_prefix("synergy_")
+				var uses := _counter_value("synergies_used", synergy_id)
+				unlocked = uses > 0
+				counters = "Runs usando %d" % uses
+			else:
+				var upgrade := UpgradeCatalogScript.get_upgrade(entry_id)
+				var unlock_id := str(upgrade.get("unlock_id", ""))
+				var entry: Dictionary = (stats.get("abilities_used", {}) as Dictionary).get(entry_id, {}) \
+					if (stats.get("abilities_used", {}) as Dictionary).get(entry_id, {}) is Dictionary else {}
+				var uses := maxi(0, int(entry.get("runs", 0)))
+				var max_stacks := maxi(0, int(entry.get("max_stacks", 0)))
+				unlocked = uses > 0 or (not unlock_id.is_empty() and unlocked_ability_ids().has(unlock_id))
+				counters = "Runs usando %d • Maior stack ×%d" % [uses, max_stacks]
+		"terrains":
+			var runs := _nested_counter("by_terrain", entry_id, "runs")
+			var victories := _nested_counter("by_terrain", entry_id, "victories")
+			var defeats := _nested_counter("by_terrain", entry_id, "defeats")
+			var best_level := _nested_counter("by_terrain", entry_id, "best_level")
+			unlocked = is_terrain_unlocked(entry_id) or runs > 0
+			counters = "Runs %d • Vitórias %d • Derrotas %d • Melhor nível %d%s" % [
+				runs, victories, defeats, best_level,
+				" • CONCLUÍDO ✓" if is_terrain_completed(entry_id) else "",
+			]
+		"characters":
+			var runs := _nested_counter("by_character", entry_id, "runs")
+			var victories := _nested_counter("by_character", entry_id, "victories")
+			var defeats := _nested_counter("by_character", entry_id, "defeats")
+			unlocked = is_character_unlocked(entry_id)
+			counters = "Runs %d • Vitórias %d • Derrotas %d" % [runs, victories, defeats]
+	return {"unlocked": unlocked, "counters": counters}
+
 
 
 # ------------------------------------------------------------- run/progresso
@@ -347,6 +757,8 @@ func record_run_result(result: Dictionary) -> Dictionary:
 		"credited_coins": 0,
 		"already_credited": false,
 		"newly_unlocked_terrain_id": "",
+		"achievement_unlocks": [],
+		"achievement_reward_coins": 0,
 	}
 	var run_id := str(result.get("run_id", ""))
 	if not run_id.is_empty() and credited_run_ids.has(run_id):
@@ -361,18 +773,171 @@ func record_run_result(result: Dictionary) -> Dictionary:
 		credited_run_ids.append(run_id)
 		while credited_run_ids.size() > MAX_CREDITED_RUN_IDS:
 			credited_run_ids.pop_front()
-	stats["runs"] = int(stats.get("runs", 0)) + 1
-	if bool(result.get("victory", false)):
-		stats["victories"] = int(stats.get("victories", 0)) + 1
-	else:
-		stats["defeats"] = int(stats.get("defeats", 0)) + 1
-	stats["kills"] = int(stats.get("kills", 0)) + maxi(0, int(result.get("kills", 0)))
-	stats["coins_earned"] = int(stats.get("coins_earned", 0)) + total_coins
-	stats["objectives_completed"] = int(stats.get("objectives_completed", 0)) + maxi(0, int(result.get("objectives_completed", 0)))
+	_record_detailed_stats(result, total_coins)
 	if bool(result.get("victory", false)) and bool(result.get("legitimate", false)):
 		outcome["newly_unlocked_terrain_id"] = persist_terrain_completion(
 			str(result.get("terrain_id", ""))
 		)
+	_push_run_history(result, total_coins)
+	outcome["achievement_unlocks"] = _evaluate_achievements(false)
+	outcome["achievement_reward_coins"] = 0
+	for unlock in outcome["achievement_unlocks"]:
+		outcome["achievement_reward_coins"] = int(outcome["achievement_reward_coins"]) \
+			+ int(unlock.get("reward_coins", 0))
 	save_game()
 	meta_changed.emit()
 	return outcome
+
+
+func _record_detailed_stats(result: Dictionary, total_coins: int) -> void:
+	var victory := bool(result.get("victory", false))
+	var kills := maxi(0, int(result.get("kills", 0)))
+	var level := maxi(0, int(result.get("level", 0)))
+	stats["runs"] = int(stats.get("runs", 0)) + 1
+	stats["victories" if victory else "defeats"] = \
+		int(stats.get("victories" if victory else "defeats", 0)) + 1
+	stats["kills"] = int(stats.get("kills", 0)) + kills
+	stats["coins_earned"] = int(stats.get("coins_earned", 0)) + total_coins
+	stats["objectives_completed"] = int(stats.get("objectives_completed", 0)) \
+		+ maxi(0, int(result.get("objectives_completed", 0)))
+	stats["gems_collected"] = int(stats.get("gems_collected", 0)) \
+		+ maxi(0, int(result.get("gems_collected", 0)))
+	stats["xp_collected"] = int(stats.get("xp_collected", 0)) \
+		+ maxi(0, int(result.get("xp_collected", 0)))
+	stats["items_collected"] = int(stats.get("items_collected", 0)) \
+		+ maxi(0, int(result.get("items_collected", 0)))
+	stats["elites_defeated"] = int(stats.get("elites_defeated", 0)) \
+		+ maxi(0, int(result.get("elites_defeated", 0)))
+	stats["events_completed"] = int(stats.get("events_completed", 0)) \
+		+ maxi(0, int(result.get("events_completed", 0)))
+	if bool(result.get("early_summon", false)):
+		stats["early_summons"] = int(stats.get("early_summons", 0)) + 1
+	if bool(result.get("expert_mode", false)):
+		stats["expert_runs"] = int(stats.get("expert_runs", 0)) + 1
+		if victory:
+			stats["expert_victories"] = int(stats.get("expert_victories", 0)) + 1
+	if bool(result.get("boss_swap", false)):
+		stats["boss_swaps"] = int(stats.get("boss_swaps", 0)) + 1
+	stats["play_seconds"] = float(stats.get("play_seconds", 0.0)) \
+		+ maxf(0.0, float(result.get("duration_seconds", 0.0)))
+	stats["preparation_seconds"] = float(stats.get("preparation_seconds", 0.0)) \
+		+ maxf(0.0, float(result.get("preparation_elapsed", 0.0)))
+	stats["boss_seconds"] = float(stats.get("boss_seconds", 0.0)) \
+		+ maxf(0.0, float(result.get("boss_seconds", 0.0)))
+	stats["highest_level"] = maxi(int(stats.get("highest_level", 0)), level)
+	stats["damage_dealt"] = float(stats.get("damage_dealt", 0.0)) \
+		+ maxf(0.0, float(result.get("damage_dealt", 0.0)))
+	stats["damage_taken"] = float(stats.get("damage_taken", 0.0)) \
+		+ maxf(0.0, float(result.get("damage_taken", 0.0)))
+	if victory and bool(result.get("no_boss_damage", false)):
+		stats["no_damage_boss_victories"] = \
+			int(stats.get("no_damage_boss_victories", 0)) + 1
+
+	var terrain_entry := _nested_entry(stats, "by_terrain", str(result.get("terrain_id", "")))
+	if not terrain_entry.is_empty():
+		terrain_entry["runs"] = int(terrain_entry.get("runs", 0)) + 1
+		terrain_entry["victories" if victory else "defeats"] = \
+			int(terrain_entry.get("victories" if victory else "defeats", 0)) + 1
+		terrain_entry["kills"] = int(terrain_entry.get("kills", 0)) + kills
+		terrain_entry["objectives"] = int(terrain_entry.get("objectives", 0)) \
+			+ maxi(0, int(result.get("objectives_completed", 0)))
+		terrain_entry["best_level"] = maxi(int(terrain_entry.get("best_level", 0)), level)
+		if victory:
+			var duration := maxf(0.0, float(result.get("duration_seconds", 0.0)))
+			var fastest := float(terrain_entry.get("fastest_victory_seconds", 0.0))
+			if duration > 0.0 and (fastest <= 0.0 or duration < fastest):
+				terrain_entry["fastest_victory_seconds"] = duration
+
+	var boss_id := str(result.get("boss_id", ""))
+	if bool(result.get("boss_encountered", false)) and not boss_id.is_empty():
+		var boss_entry := _nested_entry(stats, "by_boss", boss_id)
+		boss_entry["encounters"] = int(boss_entry.get("encounters", 0)) + 1
+		boss_entry["victories" if victory else "defeats"] = \
+			int(boss_entry.get("victories" if victory else "defeats", 0)) + 1
+
+	var character_entry := _nested_entry(
+		stats, "by_character", str(result.get("character_id", ""))
+	)
+	if not character_entry.is_empty():
+		character_entry["runs"] = int(character_entry.get("runs", 0)) + 1
+		character_entry["victories" if victory else "defeats"] = \
+			int(character_entry.get("victories" if victory else "defeats", 0)) + 1
+		character_entry["kills"] = int(character_entry.get("kills", 0)) + kills
+		character_entry["best_level"] = maxi(
+			int(character_entry.get("best_level", 0)), level
+		)
+
+	_merge_counter_map("kills_by_archetype", result.get("kills_by_archetype", {}))
+	_merge_counter_map("encounters_by_archetype", result.get("encounters_by_archetype", {}))
+	_merge_counter_map("elite_kills_by_modifier", result.get("elite_kills_by_modifier", {}))
+	_merge_counter_map(
+		"elite_encounters_by_modifier", result.get("elite_encounters_by_modifier", {})
+	)
+	_merge_counter_map("items_by_id", result.get("items_by_id", {}))
+	_merge_events_by_type(result)
+	_record_build_usage(result)
+
+
+func _merge_events_by_type(result: Dictionary) -> void:
+	var started: Dictionary = result.get("events_started_by_type", {}) \
+		if result.get("events_started_by_type", {}) is Dictionary else {}
+	var completed: Dictionary = result.get("events_completed_by_type", {}) \
+		if result.get("events_completed_by_type", {}) is Dictionary else {}
+	var event_ids: Dictionary = {}
+	for event_id in started:
+		event_ids[str(event_id)] = true
+	for event_id in completed:
+		event_ids[str(event_id)] = true
+	for event_id in event_ids:
+		var entry := _nested_entry(stats, "events_by_type", event_id)
+		entry["started"] = int(entry.get("started", 0)) \
+			+ maxi(0, int(started.get(event_id, 0)))
+		entry["completed"] = int(entry.get("completed", 0)) \
+			+ maxi(0, int(completed.get(event_id, 0)))
+
+
+func _record_build_usage(result: Dictionary) -> void:
+	var stacks: Dictionary = result.get("build_stacks", {}) \
+		if result.get("build_stacks", {}) is Dictionary else {}
+	for upgrade_id in stacks:
+		var stack_count := maxi(0, int(stacks[upgrade_id]))
+		if stack_count <= 0:
+			continue
+		var entry := _nested_entry(stats, "abilities_used", str(upgrade_id))
+		entry["runs"] = int(entry.get("runs", 0)) + 1
+		entry["max_stacks"] = maxi(int(entry.get("max_stacks", 0)), stack_count)
+		var upgrade := UpgradeCatalogScript.get_upgrade(str(upgrade_id))
+		if str(upgrade.get("category", "")) == "evolução":
+			_add_counter("evolutions_used", str(upgrade_id))
+	for synergy_id in result.get("synergy_ids", []):
+		_add_counter("synergies_used", str(synergy_id))
+	for evolution_id in result.get("evolution_ids", []):
+		# Evoluções já contam pelos stacks; isto cobre resultados montados
+		# sem stack correspondente, sem duplicar quando os dois existem.
+		if int(stacks.get(str(evolution_id), 0)) <= 0:
+			_add_counter("evolutions_used", str(evolution_id))
+
+
+func _push_run_history(result: Dictionary, total_coins: int) -> void:
+	var entry := _sanitize_history_entry({
+		"run_id": str(result.get("run_id", "")),
+		"date_iso": str(result.get("date_iso", Time.get_datetime_string_from_system())),
+		"terrain_id": str(result.get("terrain_id", "")),
+		"terrain_name": str(result.get("terrain_name", "")),
+		"boss_id": str(result.get("boss_id", "")),
+		"boss_name": str(result.get("boss_name", "")),
+		"character_id": str(result.get("character_id", "")),
+		"character_name": str(result.get("character_name", "")),
+		"victory": bool(result.get("victory", false)),
+		"expert_mode": bool(result.get("expert_mode", false)),
+		"early_summon": bool(result.get("early_summon", false)),
+		"level": int(result.get("level", 0)),
+		"kills": int(result.get("kills", 0)),
+		"coins": total_coins,
+		"duration_seconds": float(result.get("duration_seconds", 0.0)),
+		"build_summary": str(result.get("build_summary", "")),
+		"build_stacks": result.get("build_stacks", {}),
+	})
+	run_history.push_front(entry)
+	while run_history.size() > MAX_RUN_HISTORY:
+		run_history.pop_back()

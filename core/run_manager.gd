@@ -103,6 +103,16 @@ var boss_damage_events: int = 0
 var dev_objective_used: bool = false
 var elites_defeated: int = 0
 var events_completed: int = 0
+## Estatísticas detalhadas da run (item 13), persistidas só se a run for
+## legítima/creditável; debug não alimenta conquistas nem códice.
+var kills_by_archetype: Dictionary = {}
+var encounters_by_archetype: Dictionary = {}
+var elite_kills_by_modifier: Dictionary = {}
+var elite_encounters_by_modifier: Dictionary = {}
+var items_by_id: Dictionary = {}
+var events_started_by_type: Dictionary = {}
+var events_completed_by_type: Dictionary = {}
+var damage_dealt_to_enemies: float = 0.0
 var active_event: Dictionary = {}
 var _next_event_at: float = 70.0
 var _event_spawn_timer: float = 0.0
@@ -159,6 +169,14 @@ func start_run() -> void:
 	_reset_objectives()
 	elites_defeated = 0
 	events_completed = 0
+	kills_by_archetype = {}
+	encounters_by_archetype = {}
+	elite_kills_by_modifier = {}
+	elite_encounters_by_modifier = {}
+	items_by_id = {}
+	events_started_by_type = {}
+	events_completed_by_type = {}
+	damage_dealt_to_enemies = 0.0
 	active_event = {}
 	_next_event_at = maxf(55.0, duration_seconds * 0.22)
 	_event_spawn_timer = 0.0
@@ -189,6 +207,24 @@ func phase_name() -> String:
 		Phase.VICTORY:
 			return "victory"
 	return "preparation"
+
+
+func _count(map: Dictionary, key: String) -> void:
+	if not key.is_empty():
+		map[key] = int(map.get(key, 0)) + 1
+
+
+func detailed_stats() -> Dictionary:
+	return {
+		"kills_by_archetype": kills_by_archetype.duplicate(true),
+		"encounters_by_archetype": encounters_by_archetype.duplicate(true),
+		"elite_kills_by_modifier": elite_kills_by_modifier.duplicate(true),
+		"elite_encounters_by_modifier": elite_encounters_by_modifier.duplicate(true),
+		"items_by_id": items_by_id.duplicate(true),
+		"events_started_by_type": events_started_by_type.duplicate(true),
+		"events_completed_by_type": events_completed_by_type.duplicate(true),
+		"damage_dealt_to_enemies": damage_dealt_to_enemies,
+	}
 
 
 func progress() -> float:
@@ -628,7 +664,9 @@ func _spawn_enemy_at(pool_entry: String, spawn_pos: Vector3, options: Dictionary
 	)
 	if _freeze_timer > 0.0:
 		enemy.freeze(_freeze_timer)
+	_count(encounters_by_archetype, enemy.archetype)
 	if enemy.is_elite:
+		_count(elite_encounters_by_modifier, enemy.elite_modifier)
 		var text := "★ %s SURGIU!" % enemy.elite_display_name().to_upper()
 		_last_elite_announcement = text
 		announcement.emit(text, Color(1.0, 0.82, 0.35), 2.2)
@@ -779,6 +817,7 @@ func _obtain_enemy() -> RunEnemy:
 			return enemy
 	var enemy := RunEnemyScene.new() as RunEnemy
 	enemy.died.connect(_on_enemy_died)
+	enemy.damage_taken.connect(_on_enemy_damage_taken)
 	enemy.summon_requested.connect(_on_enemy_summon_requested)
 	enemy.projectile_requested.connect(_on_enemy_projectile_requested)
 	enemy.exploded.connect(_on_enemy_exploded)
@@ -786,6 +825,10 @@ func _obtain_enemy() -> RunEnemy:
 	_enemies.append(enemy)
 	_enemy_pool.append(enemy)
 	return enemy
+
+
+func _on_enemy_damage_taken(_enemy: RunEnemy, amount: float) -> void:
+	damage_dealt_to_enemies += maxf(0.0, amount)
 
 
 func _on_enemy_died(enemy: RunEnemy) -> void:
@@ -802,6 +845,9 @@ func _on_enemy_died(enemy: RunEnemy) -> void:
 			polish.call("shake", 0.28)
 	if enemy.death_awards:
 		kills += 1
+		_count(kills_by_archetype, enemy.archetype)
+		if enemy.is_elite:
+			_count(elite_kills_by_modifier, enemy.elite_modifier)
 		_drop_xp(enemy.xp_value, enemy.global_position)
 		if enemy.event_id != "" and not active_event.is_empty() and enemy.event_id == str(active_event.get("id", "")):
 			_event_kills += 1
@@ -1101,6 +1147,7 @@ func start_event(event_id: String, force: bool = false) -> bool:
 		_:
 			active_event = {}
 			return false
+	_count(events_started_by_type, event_id)
 	event_changed.emit()
 	stats_changed.emit()
 	return true
@@ -1161,6 +1208,7 @@ func _complete_event(success: bool) -> void:
 	_next_event_at = elapsed + interval
 	if success:
 		events_completed += 1
+		_count(events_completed_by_type, id)
 		var coins := 15 if id == "hunt" else 8
 		item_bonus_coins += coins
 		drop_item(_random_item_id(), _player.global_position + Vector3(2.5, 0.0, 0.0))
@@ -1204,6 +1252,7 @@ func _obtain_item() -> RunItem:
 
 func _on_item_collected(item: RunItem) -> void:
 	items_collected += 1
+	_count(items_by_id, item.item_id)
 	var audio := get_node_or_null("/root/AudioManager")
 	if audio != null:
 		audio.call("play_sfx", "item")

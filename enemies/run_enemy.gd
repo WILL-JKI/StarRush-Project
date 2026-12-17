@@ -10,6 +10,8 @@ class_name RunEnemy
 ## metadados damageable_ref/segment_node, o mesmo padrão dos bosses.
 
 signal died(enemy: RunEnemy)
+## Dano efetivo após escudo/blindagem, limitado ao HP restante (estatísticas).
+signal damage_taken(enemy: RunEnemy, amount: float)
 signal summon_requested(enemy: RunEnemy, count: int)
 signal projectile_requested(enemy: RunEnemy, from_pos: Vector3, target_pos: Vector3, damage: float)
 signal exploded(enemy: RunEnemy, center: Vector3, radius: float, damage: float, self_destruct: bool)
@@ -278,7 +280,9 @@ func take_damage(amount: float, hit_pos: Vector3 = Vector3.ZERO, _hit_segment: N
 				last_damage_was_frontal_block = true
 	if is_elite and elite_modifier == "armored":
 		effective *= 0.55
+	var applied := minf(effective, maxf(0.0, current_hp))
 	current_hp -= effective
+	damage_taken.emit(self, applied)
 	_since_damage = 0.0
 	_flash_timer = 0.12
 	if _flash_shell != null:

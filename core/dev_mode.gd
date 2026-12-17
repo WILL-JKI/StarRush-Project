@@ -260,7 +260,7 @@ func _sync_from_scene() -> void:
 	_run_section.visible = _get_run_manager() != null
 	_reset_save_armed = false
 	if _reset_save_btn != null:
-		_reset_save_btn.text = "Resetar Save (apaga moedas/compras/progresso)"
+		_reset_save_btn.text = "Resetar Save (apaga moedas/compras/conquistas/histórico)"
 	_refresh_run_label()
 	_refresh_terrain_label()
 	_refresh_meta_label()
@@ -308,14 +308,19 @@ func _refresh_meta_label() -> void:
 		return
 	var character: Dictionary = meta.call("get_selected_character")
 	var stats: Dictionary = meta.get("stats")
-	_meta_label.text = "Moedas: %d | Personagem: %s\nCompras: %s\nExpert: %s | Troca de boss: %s\nRuns %d (V %d / D %d) | Abates %d | Objetivos %d | Moedas ganhas %d\nSave: %s" % [
+	_meta_label.text = "Moedas: %d | Personagem: %s%s\nCompras: %s\nExpert: %s | Troca de boss: %s\nRuns %d (V %d / D %d) | Abates %d | Objetivos %d | Moedas ganhas %d/gastas %d\nConquistas %d | Histórico %d runs | Maior nível %d | Dano %.0f/%.0f\nSave: %s" % [
 		int(meta.get("coins")),
 		str(character.get("name", "")),
+		" [%s]" % str(meta.get("selected_title")) if not str(meta.get("selected_title")).is_empty() else "",
 		", ".join(meta.get("purchases")) if not (meta.get("purchases") as Array).is_empty() else "nenhuma",
 		"ON" if bool(meta.get("expert_enabled")) else ("comprado, off" if bool(meta.call("expert_unlocked")) else "não comprado"),
 		"comprada" if bool(meta.call("boss_swap_unlocked")) else "não comprada",
 		int(stats.get("runs", 0)), int(stats.get("victories", 0)), int(stats.get("defeats", 0)),
 		int(stats.get("kills", 0)), int(stats.get("objectives_completed", 0)), int(stats.get("coins_earned", 0)),
+		int(stats.get("coins_spent", 0)),
+		int(meta.call("unlocked_achievement_count")), (meta.get("run_history") as Array).size(),
+		int(stats.get("highest_level", 0)), float(stats.get("damage_dealt", 0.0)),
+		float(stats.get("damage_taken", 0.0)),
 		str(meta.get("save_path")),
 	]
 
@@ -578,7 +583,7 @@ func _build_ui() -> void:
 
 	vbox.add_child(HSeparator.new())
 	var meta_lbl := Label.new()
-	meta_lbl.text = "Save / Loja (meta-progressão)"
+	meta_lbl.text = "Save / Loja / Conquistas (meta-progressão)"
 	vbox.add_child(meta_lbl)
 	_meta_label = Label.new()
 	_meta_label.add_theme_font_size_override("font_size", 11)
@@ -596,15 +601,37 @@ func _build_ui() -> void:
 	)
 	vbox.add_child(grant_coins_btn)
 
+	var grant_achievement_btn := Button.new()
+	grant_achievement_btn.name = "DevGrantAchievement"
+	grant_achievement_btn.text = "Conceder Próxima Conquista (teste, sem moedas)"
+	grant_achievement_btn.pressed.connect(func():
+		var meta := _get_meta()
+		if meta != null:
+			meta.call("dev_grant_next_achievement")
+		_refresh_meta_label()
+	)
+	vbox.add_child(grant_achievement_btn)
+
+	var grant_stat_btn := Button.new()
+	grant_stat_btn.name = "DevGrantStat"
+	grant_stat_btn.text = "Somar +100 Abates nas Estatísticas (teste)"
+	grant_stat_btn.pressed.connect(func():
+		var meta := _get_meta()
+		if meta != null:
+			meta.call("dev_add_stat", "kills", 100.0)
+		_refresh_meta_label()
+	)
+	vbox.add_child(grant_stat_btn)
+
 	_reset_save_btn = Button.new()
-	_reset_save_btn.text = "Resetar Save (apaga moedas/compras/progresso)"
+	_reset_save_btn.text = "Resetar Save (apaga moedas/compras/conquistas/histórico)"
 	_reset_save_btn.pressed.connect(func():
 		if not _reset_save_armed:
 			_reset_save_armed = true
 			_reset_save_btn.text = "Tem certeza? Clique de novo para apagar o save"
 			return
 		_reset_save_armed = false
-		_reset_save_btn.text = "Resetar Save (apaga moedas/compras/progresso)"
+		_reset_save_btn.text = "Resetar Save (apaga moedas/compras/conquistas/histórico)"
 		var meta := _get_meta()
 		if meta != null:
 			meta.call("reset_save")
