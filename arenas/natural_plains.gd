@@ -282,8 +282,8 @@ func _build_return_portal() -> void:
 		if body.is_in_group("player"):
 			_near_return_portal = true
 			var im := get_node_or_null("/root/InputManager")
-		prompt_label.text = "Pressione %s — Voltar ao Hub de Debug" % (
-			str(im.call("prompt", "interact")) if im != null else "[E]")
+			prompt_label.text = "Pressione %s — Voltar ao Hub de Debug" % (
+				str(im.call("prompt", "interact")) if im != null else "[E]")
 			prompt_label.visible = true
 	)
 	area.body_exited.connect(func(body: Node3D):

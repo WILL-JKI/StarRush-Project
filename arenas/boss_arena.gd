@@ -71,6 +71,7 @@ var _damage_taken: float = 0.0
 var _boss_damage_dealt: float = 0.0
 var _last_boss_hp: float = -1.0
 var _boss_fight_damage_events: int = 0
+var _initial_credit_reason: String = ""
 
 
 func _ready() -> void:
@@ -263,6 +264,21 @@ func _start_run() -> void:
 	_last_run_result = {}
 	_result_recorded = false
 	_run_id = "%d_%d" % [int(Time.get_unix_time_from_system() * 1000.0), randi()]
+	# QA item 15: terreno só desbloqueado na sessão (F1) ou estado dev
+	# persistente (god/voo/pulo alterado) não credita nem conclui.
+	_initial_credit_reason = ""
+	var dev_start := get_node_or_null("/root/DevMode")
+	if dev_start != null and dev_start.has_method("clear_run_taint"):
+		dev_start.call("clear_run_taint")
+	var meta_start := get_node_or_null("/root/MetaProgression")
+	if meta_start != null and meta_start.has_method("is_terrain_unlocked") \
+			and not bool(meta_start.call("is_terrain_unlocked", str(_terrain_config.get("id", "")))):
+		_initial_credit_reason = "terreno desbloqueado só na sessão (debug)"
+	elif bool(player.get("god_mode")) or bool(player.get("fly_mode")):
+		_initial_credit_reason = "god mode/voo ativo"
+	elif not is_equal_approx(float(player.get("jump_velocity")), 7.5) \
+			or not is_equal_approx(float(player.get("double_jump_velocity")), 7.5):
+		_initial_credit_reason = "atributo alterado pelo Modo Dev"
 	_run_started_msec = Time.get_ticks_msec()
 	_boss_started_msec = 0
 	_boss_encountered = false
@@ -638,7 +654,7 @@ func _build_run_hud() -> void:
 	var controls_label := $HUD/PlayerPanel/VBox/ControlsLabel as Label
 	_controls_label = controls_label
 	if controls_label != null:
-		controls_label.custom_minimum_size.x = 330.0
+		controls_label.custom_minimum_size.x = 318.0
 		controls_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		controls_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		controls_label.clip_text = false
@@ -765,12 +781,15 @@ func _update_run_hud() -> void:
 	var stats_text := "Nível %d • Abates %d • Monstros %d" % [
 		run_manager.level, run_manager.kills, run_manager.alive_enemy_count()
 	]
-	var event_text := run_manager.event_status_text()
+	# QA item 15: na fase boss o painel compacta (sem objetivos/hazard)
+	# para não sobrepor banner e barra de HP do boss.
+	var in_preparation := run_manager.phase == RunManager.Phase.PREPARATION
+	var event_text := run_manager.event_status_text() if in_preparation else ""
 	if event_text != "":
 		stats_text += "\n" + event_text
-	if terrain_identity != null:
+	if terrain_identity != null and in_preparation:
 		stats_text += "\n" + terrain_identity.status_text()
-	var objective_text := run_manager.objective_status_text()
+	var objective_text := run_manager.objective_status_text() if in_preparation else ""
 	if objective_text != "":
 		stats_text += "\n" + objective_text
 	var health_node := player.get_node_or_null("Health")
@@ -1177,16 +1196,18 @@ func _record_run_result(victory: bool) -> void:
 		or _spawned_boss_id.is_empty()
 	var dev := get_node_or_null("/root/DevMode")
 	var manual_hp := float(dev.get("manual_hp_adjustment")) if dev != null else 1.0
-	var credit_reason := ""
-	if run_manager.dev_objective_used:
-		credit_reason = "objetivo completado pelo Modo Dev"
-	elif run_manager.summon_mode == "dev":
+	var credit_reason := _initial_credit_reason
+	if credit_reason.is_empty() and not run_manager.dev_taint_reason.is_empty():
+		credit_reason = run_manager.dev_taint_reason
+	elif credit_reason.is_empty() and dev != null and not str(dev.get("run_taint_reason")).is_empty():
+		credit_reason = str(dev.get("run_taint_reason"))
+	elif credit_reason.is_empty() and run_manager.summon_mode == "dev":
 		credit_reason = "boss spawnado pelo Modo Dev"
-	elif not is_equal_approx(manual_hp, 1.0):
+	elif credit_reason.is_empty() and not is_equal_approx(manual_hp, 1.0):
 		credit_reason = "ajuste manual de HP do hub (debug)"
-	elif bool(player.get("god_mode")) or bool(player.get("fly_mode")):
+	elif credit_reason.is_empty() and (bool(player.get("god_mode")) or bool(player.get("fly_mode"))):
 		credit_reason = "god mode/voo ativo"
-	elif not boss_is_legit:
+	elif credit_reason.is_empty() and not boss_is_legit:
 		credit_reason = "boss manual de debug"
 	var credit_eligible := credit_reason.is_empty()
 	var boss_hp_fraction := 1.0
@@ -1289,7 +1310,7 @@ func _record_run_result(victory: bool) -> void:
 		_last_run_result["unlocked_terrain_name"] = str(TerrainCatalog.get_terrain(newly_unlocked).get("display_name", newly_unlocked))
 	if dev != null:
 		dev.set("last_run_result", _last_run_result.duplicate(true))
-	_show_end_summary(victory, legitimate, newly_unlocked)
+	_show_end_summary(victory, legitimate and credit_eligible, newly_unlocked)
 
 
 func _show_end_summary(victory: bool, legitimate: bool, newly_unlocked: String) -> void:
@@ -1378,11 +1399,11 @@ func _refresh_control_prompts() -> void:
 	var gamepad := im != null and bool(im.call("is_gamepad_active"))
 	if _controls_label != null:
 		_controls_label.text = (
-			"Analógico E mover | %s dash/correr | %s pular\n%s atirar | %s/%s zoom | %s reiniciar" % [
+			"Analógico E mover | %s dash | %s pular\n%s atirar | %s/%s zoom\n%s reiniciar" % [
 				_prompt("dash"), _prompt("jump"), _prompt("primary_attack"),
 				_prompt("zoom_out"), _prompt("zoom_in"), _prompt("restart_encounter")]
 			if gamepad else
-			"%s mover | %s dash/correr | %s pular\n%s atirar | Scroll zoom | %s reiniciar" % [
+			"%s mover | %s dash/correr | %s pular\n%s atirar | Scroll zoom\n%s reiniciar" % [
 				"WASD", _prompt("dash"), _prompt("jump"),
 				_prompt("primary_attack"), _prompt("restart_encounter")]
 		)

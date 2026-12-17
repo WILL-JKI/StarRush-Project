@@ -221,7 +221,12 @@ func apply_upgrade(upgrade_id: String) -> bool:
 	return true
 
 
+func _mark_dev_taint(reason: String) -> void:
+	if _run_manager != null and _run_manager.has_method("mark_dev_taint"):
+		_run_manager.call("mark_dev_taint", reason)
+
 func dev_apply_random_upgrade() -> String:
+	_mark_dev_taint("upgrade aplicado pelo Modo Dev")
 	var offers := draw_offers(1)
 	if offers.is_empty():
 		return ""
@@ -231,6 +236,7 @@ func dev_apply_random_upgrade() -> String:
 
 ## Aplica um stack de cada upgrade disponível (teste de build completa).
 func dev_apply_all_upgrades() -> int:
+	_mark_dev_taint("upgrades aplicados pelo Modo Dev")
 	var applied := 0
 	for upgrade in UpgradeCatalogScript.get_all():
 		if apply_upgrade(str(upgrade.get("id", ""))):
@@ -255,6 +261,7 @@ func _dev_grant_upgrade_stacks(upgrade_id: String, target_stacks: int) -> int:
 
 ## F1: monta os requisitos de uma sinergia (desbloqueio só na sessão).
 func dev_apply_synergy(synergy_id: String) -> bool:
+	_mark_dev_taint("sinergia montada pelo Modo Dev")
 	var synergy := UpgradeCatalogScript.get_synergy(synergy_id)
 	if synergy.is_empty():
 		return false
@@ -274,6 +281,7 @@ func dev_apply_synergy(synergy_id: String) -> bool:
 
 ## F1: deixa uma evolução elegível para aparecer na próxima escolha.
 func dev_prepare_evolution(evolution_id: String) -> bool:
+	_mark_dev_taint("evolução preparada pelo Modo Dev")
 	var evolution := UpgradeCatalogScript.get_upgrade(evolution_id)
 	if evolution.is_empty() or str(evolution.get("category", "")) != "evolução":
 		return false

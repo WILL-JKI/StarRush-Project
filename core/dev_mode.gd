@@ -12,6 +12,9 @@ var boss_hp_multiplier: float = 1.0
 ## Ajuste manual de HP do hub (0.5/1/2): diferente de 1.0 é debug e a run
 ## não credita moedas nem conclui terreno.
 var manual_hp_adjustment: float = 1.0
+## QA item 15: intervenção do F1 durante a run (atributos, cura, boss,
+## XP, hazard...) marca a run como debug até o próximo início de run.
+var run_taint_reason: String = ""
 
 ## Terreno selecionado, desbloqueios e conclusões. A fonte persistente é o
 ## autoload MetaProgression (save em user://, item 7); aqui fica o estado
@@ -55,6 +58,18 @@ func _ready() -> void:
 
 func _get_meta() -> Node:
 	return get_node_or_null("/root/MetaProgression")
+
+
+func mark_run_taint(reason: String) -> void:
+	if run_taint_reason.is_empty():
+		run_taint_reason = reason
+	var manager := _get_run_manager()
+	if manager != null and manager.has_method("mark_dev_taint"):
+		manager.call("mark_dev_taint", reason)
+
+
+func clear_run_taint() -> void:
+	run_taint_reason = ""
 
 
 ## Recarrega desbloqueios/conclusões do save (descarta mexidas de teste F1).
@@ -496,6 +511,8 @@ func _build_ui() -> void:
 			return
 		var p := _get_player()
 		if p != null:
+			if on:
+				mark_run_taint("modo voo do Modo Dev")
 			p.set("fly_mode", on)
 			p.set("velocity", Vector3.ZERO)
 	)
@@ -508,6 +525,8 @@ func _build_ui() -> void:
 			return
 		var p := _get_player()
 		if p != null:
+			if on:
+				mark_run_taint("god mode do Modo Dev")
 			p.set("god_mode", on)
 	)
 	vbox.add_child(_god_check)
@@ -536,6 +555,7 @@ func _build_ui() -> void:
 	var heal_btn := Button.new()
 	heal_btn.text = "Curar Jogador (100% HP)"
 	heal_btn.pressed.connect(func():
+		mark_run_taint("cura pelo Modo Dev")
 		var p := _get_player()
 		if p != null and p.has_method("reset_health"):
 			p.reset_health()
@@ -715,6 +735,7 @@ func _build_ui() -> void:
 				"spawn10":
 					manager.call("dev_spawn_enemies", 10)
 				"xp":
+					mark_run_taint("XP concedido pelo Modo Dev")
 					manager.call("add_xp", 25)
 				"levelup":
 					manager.call("dev_grant_level_up")
@@ -732,14 +753,17 @@ func _build_ui() -> void:
 					if build_all != null:
 						build_all.call("dev_apply_all_upgrades")
 				"reset_build":
+					mark_run_taint("build resetada pelo Modo Dev")
 					var build_reset := _get_run_build()
 					if build_reset != null:
 						build_reset.call("reset_build")
 				"strategy_test":
+					mark_run_taint("estratégia concedida pelo Modo Dev")
 					var build_strategy := _get_run_build()
 					if build_strategy != null:
 						build_strategy.call("set_strategy_options", true)
 				"terrain_hazard":
+					mark_run_taint("hazard ativado pelo Modo Dev")
 					var identity := get_tree().get_first_node_in_group("terrain_identity")
 					if identity != null and identity.has_method("dev_trigger_hazard"):
 						identity.call("dev_trigger_hazard")
@@ -783,6 +807,7 @@ func _build_ui() -> void:
 	var p2_btn := Button.new()
 	p2_btn.text = "Forçar Fase 2"
 	p2_btn.pressed.connect(func():
+		mark_run_taint("boss manipulado pelo Modo Dev")
 		var b := _get_boss()
 		if b != null and b.has_method("force_phase_two"):
 			b.call("force_phase_two")
@@ -797,6 +822,7 @@ func _build_ui() -> void:
 	var reset_boss_btn := Button.new()
 	reset_boss_btn.text = "Resetar Boss"
 	reset_boss_btn.pressed.connect(func():
+		mark_run_taint("boss manipulado pelo Modo Dev")
 		var b := _get_boss()
 		if b != null and b.has_method("reset_boss"):
 			b.reset_boss()
@@ -806,6 +832,7 @@ func _build_ui() -> void:
 	var kill_boss_btn := Button.new()
 	kill_boss_btn.text = "Derrotar Boss"
 	kill_boss_btn.pressed.connect(func():
+		mark_run_taint("boss manipulado pelo Modo Dev")
 		var b := _get_boss()
 		if b != null and b.has_method("defeat_boss"):
 			b.call("defeat_boss")
@@ -846,6 +873,7 @@ func _add_stat_row(parent: VBoxContainer, label_text: String, min_v: float, max_
 	spin.custom_minimum_size = Vector2(92, 0)
 	spin.value_changed.connect(func(v: float):
 		if not _syncing_ui:
+			mark_run_taint("atributo alterado pelo Modo Dev")
 			on_change.call(v)
 	)
 	row.add_child(spin)

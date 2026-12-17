@@ -134,7 +134,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 			return
 	# LB/RB (zoom_out/zoom_in) cicla as abas no gamepad.
-	if event.is_action_pressed("zoom_out") or event.is_action_pressed("zoom_in"):
+	if event is InputEventJoypadButton and (event.is_action_pressed("zoom_out") or event.is_action_pressed("zoom_in")):
 		var ids: Array = []
 		for tab in TABS:
 			ids.append(str(tab["id"]))

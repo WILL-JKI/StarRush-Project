@@ -156,6 +156,8 @@ func _refresh() -> void:
 	if _current_category == "personagens":
 		_add_character_rows(meta)
 	for item in ShopCatalogScript.items_in_category(_current_category):
+		if _current_category == "personagens":
+			continue # compra mesclada na linha do personagem (sem duplicar)
 		_add_item_row(meta, item)
 	if visible:
 		_focus_first.call_deferred()
@@ -187,8 +189,21 @@ func _add_character_rows(meta: Node) -> void:
 				_refresh()
 			)
 		else:
-			btn.text = "Bloqueado"
-			btn.disabled = true
+			# QA item 15: compra na própria linha (antes duplicava Yuna/Bram
+			# como "Bloqueado" + item de compra separado abaixo).
+			var item := ShopCatalogScript.get_item("character_" + character_id)
+			var price := int(item.get("price", 0))
+			var requires := str(item.get("requires_completed_terrain", ""))
+			var requirement_met := requires.is_empty() or bool(meta.call("is_terrain_completed", requires))
+			if item.is_empty() or not requirement_met:
+				btn.text = "Requisito: concluir %s" % str(TerrainCatalog.get_terrain(requires).get("display_name", requires)) if not requires.is_empty() else "Bloqueado"
+				btn.disabled = true
+			elif _confirm_item_id == str(item.get("id", "")):
+				btn.text = "Confirmar: %d moedas" % price
+				btn.pressed.connect(_on_buy_pressed.bind(str(item.get("id", ""))))
+			else:
+				btn.text = "Comprar: %d moedas" % price
+				btn.pressed.connect(_on_buy_pressed.bind(str(item.get("id", ""))))
 		(row.get_meta("hbox") as HBoxContainer).add_child(btn)
 		_items_box.add_child(row)
 

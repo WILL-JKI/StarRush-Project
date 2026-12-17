@@ -101,6 +101,10 @@ var gems_collected: int = 0
 var hazard_seconds: float = 0.0
 var boss_damage_events: int = 0
 var dev_objective_used: bool = false
+## QA item 15: qualquer intervenção do Modo Dev na run marca debug aqui
+## (timer, spawns, XP, eventos, itens, objetivo). Antes só objetivo/spawn
+## do boss marcavam, e dava para farmar recompensa/conclusão pelo F1.
+var dev_taint_reason: String = ""
 var elites_defeated: int = 0
 var events_completed: int = 0
 ## Estatísticas detalhadas da run (item 13), persistidas só se a run for
@@ -166,6 +170,7 @@ func start_run() -> void:
 	hazard_seconds = 0.0
 	boss_damage_events = 0
 	dev_objective_used = false
+	dev_taint_reason = ""
 	_reset_objectives()
 	elites_defeated = 0
 	events_completed = 0
@@ -192,6 +197,11 @@ func start_run() -> void:
 
 func restart_run() -> void:
 	start_run()
+
+
+func mark_dev_taint(reason: String) -> void:
+	if dev_taint_reason.is_empty():
+		dev_taint_reason = reason
 
 
 func phase_name() -> String:
@@ -310,6 +320,7 @@ func set_xp_modifiers(gain_multiplier: float, magnet_bonus: float) -> void:
 
 
 func dev_grant_level_up() -> void:
+	mark_dev_taint("level up concedido pelo Modo Dev")
 	level += 1
 	pending_level_ups += 1
 	xp_to_next = xp_required_for_level(level)
@@ -362,6 +373,7 @@ func mark_boss_defeated() -> void:
 func summon_boss_now() -> void:
 	if phase != Phase.PREPARATION:
 		return
+	mark_dev_taint("boss spawnado pelo Modo Dev")
 	_begin_transition("dev")
 
 
@@ -449,6 +461,7 @@ func calculate_reward(victory: bool, boss_hp_fraction: float = 1.0) -> Dictionar
 
 
 func dev_set_time_remaining(seconds: float) -> void:
+	mark_dev_taint("timer alterado pelo Modo Dev")
 	if phase != Phase.PREPARATION:
 		return
 	time_remaining = clampf(seconds, 0.0, duration_seconds)
@@ -459,6 +472,7 @@ func dev_set_time_remaining(seconds: float) -> void:
 
 
 func dev_clear_enemies() -> int:
+	mark_dev_taint("monstros limpos pelo Modo Dev")
 	var cleared := 0
 	for enemy in _enemies:
 		if is_instance_valid(enemy) and enemy.active and not enemy.dying:
@@ -469,6 +483,7 @@ func dev_clear_enemies() -> int:
 
 
 func dev_spawn_enemies(count: int) -> int:
+	mark_dev_taint("monstros spawnados pelo Modo Dev")
 	var spawned := 0
 	for i in range(count):
 		if _spawn_one_enemy():
@@ -479,6 +494,7 @@ func dev_spawn_enemies(count: int) -> int:
 
 ## DevMode/testes: spawn direto de arquétipo/elite/evento/item perto do jogador.
 func dev_spawn_archetype(archetype: String, elite_modifier: String = "") -> bool:
+	mark_dev_taint("inimigo spawnado pelo Modo Dev")
 	var pos := _dev_spawn_position()
 	return _spawn_enemy_at("forest_slime", pos, {"archetype": archetype, "elite_modifier": elite_modifier})
 
@@ -490,10 +506,12 @@ func dev_spawn_elite(modifier: String = "") -> bool:
 
 
 func dev_start_event(event_id: String) -> bool:
+	mark_dev_taint("evento iniciado pelo Modo Dev")
 	return start_event(event_id, true)
 
 
 func dev_drop_item(item_id: String) -> bool:
+	mark_dev_taint("item dropado pelo Modo Dev")
 	return drop_item(item_id, _dev_spawn_position(5.0))
 
 
@@ -1090,6 +1108,7 @@ func dev_complete_objective() -> bool:
 		if bool(state.get("completed", false)):
 			continue
 		dev_objective_used = true
+		mark_dev_taint("objetivo completado pelo Modo Dev")
 		state["progress"] = float(state.get("target", 1))
 		# Força a fonte correspondente quando ela é um contador simples.
 		match str(state.get("type", "")):
