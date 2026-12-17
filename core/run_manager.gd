@@ -15,9 +15,13 @@ signal phase_changed(phase: String)
 signal boss_time_reached
 signal boss_warning(seconds_left: int)
 signal level_up(new_level: int, pending: int)
+signal announcement(text: String, color: Color, seconds: float)
+signal event_changed
 
 const RunEnemyScene := preload("res://enemies/run_enemy.gd")
 const XpGemScene := preload("res://pickups/xp_gem.gd")
+const EnemyProjectileScene := preload("res://enemies/enemy_projectile.gd")
+const RunItemScene := preload("res://pickups/run_item.gd")
 
 enum Phase { PREPARATION, TRANSITION, BOSS, DEFEATED, VICTORY }
 
@@ -44,6 +48,19 @@ const EXPERT_ENEMY_SPEED_MULTIPLIER := 1.05
 const EXPERT_MAX_ENEMIES_BONUS := 20
 const EXPERT_BOSS_HP_SCALE := 1.25
 const EXPERT_REWARD_BONUS_FRACTION := 0.5
+## Item 9: elites, eventos e itens. Elites são raros, com cap simultâneo;
+## eventos acontecem só na preparação e nunca perto da transição.
+const ELITE_MODIFIER_IDS := ["swift", "armored", "explosive", "regenerating"]
+const ITEM_IDS := ["heal", "magnet", "nova", "shield", "freeze", "coins"]
+const MAX_ACTIVE_ITEMS := 12
+const ARCHETYPE_CAPS := {
+	"shooter": 18, "charger": 18, "shieldbearer": 14,
+	"summoner": 3, "bomber": 20,
+}
+const ARCHETYPE_UNLOCK_PROGRESS := {
+	"swift": 0.0, "bomber": 0.16, "shooter": 0.20, "charger": 0.30,
+	"tank": 0.30, "shieldbearer": 0.40, "summoner": 0.48,
+}
 
 var phase: int = Phase.PREPARATION
 var terrain: Dictionary = {}
@@ -69,6 +86,22 @@ var _enemies: Array = []
 var _enemy_pool: Array = []
 var _gems: Array = []
 var _gem_pool: Array = []
+var _projectiles: Array = []
+var _projectile_pool: Array = []
+var _items: Array = []
+var _item_pool: Array = []
+var item_bonus_coins: int = 0
+var items_collected: int = 0
+var elites_defeated: int = 0
+var events_completed: int = 0
+var active_event: Dictionary = {}
+var _next_event_at: float = 70.0
+var _event_spawn_timer: float = 0.0
+var _event_kills: int = 0
+var _event_gems_collected: int = 0
+var _freeze_timer: float = 0.0
+var _aura_timer: float = 0.0
+var _last_elite_announcement: String = ""
 var _started: bool = false
 var _last_warning_second: int = -1
 ## Como o boss foi chamado: "timer", "early" (legítimo) ou "dev" (debug).
@@ -106,6 +139,17 @@ func start_run() -> void:
 	_started = true
 	_last_warning_second = -1
 	summon_mode = ""
+	item_bonus_coins = 0
+	items_collected = 0
+	elites_defeated = 0
+	events_completed = 0
+	active_event = {}
+	_next_event_at = maxf(55.0, duration_seconds * 0.22)
+	_event_spawn_timer = 0.0
+	_event_kills = 0
+	_event_gems_collected = 0
+	_freeze_timer = 0.0
+	_aura_timer = 0.0
 	preparation_elapsed_at_boss = 0.0
 	preparation_remaining_at_boss = duration_seconds
 	phase_changed.emit(phase_name())
@@ -244,6 +288,9 @@ func mark_player_defeated() -> void:
 	for enemy in _enemies:
 		if is_instance_valid(enemy) and enemy.active:
 			enemy.set_physics_process(false)
+	for projectile in _projectiles:
+		if is_instance_valid(projectile) and projectile.active:
+			projectile.set_physics_process(false)
 	phase_changed.emit(phase_name())
 	stats_changed.emit()
 
@@ -335,12 +382,13 @@ func calculate_reward(victory: bool, boss_hp_fraction: float = 1.0) -> Dictionar
 		if phase == Phase.BOSS or phase == Phase.TRANSITION or summon_mode != "":
 			advance = 0.5 + 0.5 * clampf(1.0 - boss_hp_fraction, 0.0, 1.0)
 		base_coins = int(round(float(base_reward) * lerpf(0.15, 0.50, clampf(advance, 0.0, 1.0))))
-	var subtotal := base_coins + bonus
+	var subtotal := base_coins + bonus + item_bonus_coins
 	var expert_bonus := int(round(float(subtotal) * EXPERT_REWARD_BONUS_FRACTION)) if expert_mode else 0
 	return {
 		"base_coins": base_coins,
 		"bonus_coins": bonus,
 		"expert_bonus_coins": expert_bonus,
+		"item_bonus_coins": item_bonus_coins,
 		"total_coins": subtotal + expert_bonus,
 	}
 
@@ -374,11 +422,79 @@ func dev_spawn_enemies(count: int) -> int:
 	return spawned
 
 
+## DevMode/testes: spawn direto de arquétipo/elite/evento/item perto do jogador.
+func dev_spawn_archetype(archetype: String, elite_modifier: String = "") -> bool:
+	var pos := _dev_spawn_position()
+	return _spawn_enemy_at("forest_slime", pos, {"archetype": archetype, "elite_modifier": elite_modifier})
+
+
+func dev_spawn_elite(modifier: String = "") -> bool:
+	var chosen: String = modifier if ELITE_MODIFIER_IDS.has(modifier) else ELITE_MODIFIER_IDS[_rng.randi_range(0, ELITE_MODIFIER_IDS.size() - 1)]
+	var archetypes := ["chaser", "charger", "shieldbearer", "tank", "bomber"]
+	return dev_spawn_archetype(archetypes[_rng.randi_range(0, archetypes.size() - 1)], chosen)
+
+
+func dev_start_event(event_id: String) -> bool:
+	return start_event(event_id, true)
+
+
+func dev_drop_item(item_id: String) -> bool:
+	return drop_item(item_id, _dev_spawn_position(5.0))
+
+
+func _dev_spawn_position(distance: float = 10.0) -> Vector3:
+	if _player == null:
+		return Vector3.ZERO
+	var angle := _rng.randf() * TAU
+	var pos := _player.global_position + Vector3(cos(angle) * distance, 0.0, sin(angle) * distance)
+	pos.x = clampf(pos.x, -62.0, 62.0)
+	pos.z = clampf(pos.z, -62.0, 62.0)
+	pos.y = 0.0
+	return pos
+
+
+func active_item_count() -> int:
+	var count := 0
+	for item in _items:
+		if is_instance_valid(item) and item.active:
+			count += 1
+	return count
+
+
+func alive_elite_count() -> int:
+	var count := 0
+	for enemy in _enemies:
+		if is_instance_valid(enemy) and enemy.active and not enemy.dying and enemy.is_elite:
+			count += 1
+	return count
+
+
+func max_elites() -> int:
+	return 3 if expert_mode or str(terrain.get("id", "")) == "floresta_4" else 2
+
+
+func event_status_text() -> String:
+	if active_event.is_empty():
+		return ""
+	var id := str(active_event.get("id", ""))
+	var left := maxi(0, int(ceil(float(active_event.get("time_left", 0.0)))))
+	match id:
+		"swarm":
+			return "Evento: ENXAME — abates %d/%d (%ds)" % [_event_kills, int(active_event.get("goal", 12)), left]
+		"hunt":
+			return "Evento: CAÇADA — derrote o elite (%ds)" % left
+		"gem_rain":
+			return "Evento: CHUVA DE GEMAS — colete %d/%d (%ds)" % [_event_gems_collected, int(active_event.get("goal", 8)), left]
+	return ""
+
+
 func _physics_process(delta: float) -> void:
 	if not _started or phase == Phase.DEFEATED:
 		return
+	_freeze_timer = maxf(0.0, _freeze_timer - delta)
 	if phase == Phase.PREPARATION:
 		elapsed += delta
+		_update_events(delta)
 		time_remaining = maxf(0.0, duration_seconds - elapsed)
 		_spawn_timer -= delta
 		if _spawn_timer <= 0.0:
@@ -409,9 +525,18 @@ func _begin_transition(mode: String) -> void:
 		preparation_elapsed_at_boss = duration_seconds
 		preparation_remaining_at_boss = 0.0
 	phase = Phase.TRANSITION
+	active_event = {}
+	_freeze_timer = 0.0
 	for enemy in _enemies:
 		if is_instance_valid(enemy) and enemy.active:
 			enemy.deactivate()
+	for projectile in _projectiles:
+		if is_instance_valid(projectile):
+			projectile.deactivate()
+	for item in _items:
+		if is_instance_valid(item):
+			item.deactivate()
+	event_changed.emit()
 	phase_changed.emit(phase_name())
 	stats_changed.emit()
 	boss_time_reached.emit()
@@ -426,7 +551,7 @@ func confirm_boss_active() -> void:
 	stats_changed.emit()
 
 
-func _spawn_one_enemy() -> bool:
+func _spawn_one_enemy(options: Dictionary = {}) -> bool:
 	if phase != Phase.PREPARATION or _player == null:
 		return false
 	if alive_enemy_count() >= max_enemies():
@@ -434,10 +559,40 @@ func _spawn_one_enemy() -> bool:
 	var pool: Array = terrain.get("enemy_pool", [])
 	if pool.is_empty():
 		pool = ["forest_slime"]
-	var pool_entry := _pick_pool_entry(pool)
-	var spawn_pos := _pick_spawn_position()
+	var pool_entry := str(options.get("pool_entry", _pick_pool_entry(pool)))
+	var spawn_pos: Vector3 = options.get("position", _pick_spawn_position())
 	if spawn_pos == Vector3.INF:
 		return false
+	var spawn_options := options.duplicate()
+	spawn_options.erase("pool_entry")
+	spawn_options.erase("position")
+	# Elite raro no spawn comum; eventos/dev podem forçar via options.
+	if not spawn_options.has("elite_modifier") and elapsed >= 55.0 and alive_elite_count() < max_elites():
+		var terrain_index := 0
+		match str(terrain.get("id", "")):
+			"floresta_2": terrain_index = 1
+			"floresta_3": terrain_index = 2
+			"floresta_4": terrain_index = 3
+		var chance := 0.0035 + float(terrain_index) * 0.0015 + (0.0025 if expert_mode else 0.0)
+		if _rng.randf() < chance:
+			spawn_options["elite_modifier"] = ELITE_MODIFIER_IDS[_rng.randi_range(0, ELITE_MODIFIER_IDS.size() - 1)]
+	return _spawn_enemy_at(pool_entry, spawn_pos, spawn_options)
+
+
+func _spawn_enemy_at(pool_entry: String, spawn_pos: Vector3, options: Dictionary = {}) -> bool:
+	if phase != Phase.PREPARATION or _player == null:
+		return false
+	if alive_enemy_count() >= max_enemies() and not bool(options.get("ignore_cap", false)):
+		return false
+	var archetype := str(options.get("archetype", RunEnemy.archetype_for_pool(pool_entry)))
+	# Caps por arquétipo evitam horda só de atiradores/invocadores/etc.
+	if ARCHETYPE_CAPS.has(archetype) and not bool(options.get("ignore_archetype_cap", false)):
+		var same := 0
+		for enemy in _enemies:
+			if is_instance_valid(enemy) and enemy.active and not enemy.dying and enemy.archetype == archetype:
+				same += 1
+		if same >= int(ARCHETYPE_CAPS[archetype]):
+			return false
 	var enemy := _obtain_enemy()
 	var snap := difficulty_snapshot()
 	var accent: Color = terrain.get("theme", {}).get("accent", Color.WHITE)
@@ -448,23 +603,46 @@ func _spawn_one_enemy() -> bool:
 		float(snap["hp_multiplier"]),
 		float(snap["damage_multiplier"]),
 		float(snap["speed_multiplier"]),
-		accent
+		accent,
+		options
 	)
+	if _freeze_timer > 0.0:
+		enemy.freeze(_freeze_timer)
+	if enemy.is_elite:
+		var text := "★ %s SURGIU!" % enemy.elite_display_name().to_upper()
+		_last_elite_announcement = text
+		announcement.emit(text, Color(1.0, 0.82, 0.35), 2.2)
 	return true
 
 
 func _pick_pool_entry(pool: Array) -> String:
-	# Arquétipos pesados/rápidos entram conforme a preparação avança.
+	# Cada arquétipo entra num ponto da preparação e ganha peso depois;
+	# a Floresta 1 apresenta os novos aos poucos, as seguintes misturam tudo.
 	var p := progress()
 	var weighted: Array = []
 	for entry in pool:
 		var entry_id := str(entry)
 		var archetype := RunEnemy.archetype_for_pool(entry_id)
 		var weight := 1.0
-		if archetype == "swift":
-			weight = lerpf(0.15, 1.15, clampf(p / 0.35, 0.0, 1.0))
-		elif archetype == "tank":
-			weight = lerpf(0.0, 0.85, clampf((p - 0.30) / 0.45, 0.0, 1.0))
+		var unlock := float(ARCHETYPE_UNLOCK_PROGRESS.get(archetype, 0.0))
+		if p < unlock:
+			weight = 0.0
+		else:
+			match archetype:
+				"swift":
+					weight = lerpf(0.35, 1.15, clampf(p / 0.35, 0.0, 1.0))
+				"tank":
+					weight = lerpf(0.25, 0.85, clampf((p - unlock) / 0.45, 0.0, 1.0))
+				"shooter":
+					weight = lerpf(0.30, 0.80, clampf((p - unlock) / 0.50, 0.0, 1.0))
+				"charger":
+					weight = lerpf(0.30, 0.90, clampf((p - unlock) / 0.45, 0.0, 1.0))
+				"shieldbearer":
+					weight = lerpf(0.25, 0.70, clampf((p - unlock) / 0.40, 0.0, 1.0))
+				"summoner":
+					weight = lerpf(0.18, 0.45, clampf((p - unlock) / 0.35, 0.0, 1.0))
+				"bomber":
+					weight = lerpf(0.35, 0.95, clampf((p - unlock) / 0.45, 0.0, 1.0))
 		weighted.append({"id": entry_id, "weight": weight})
 	var total := 0.0
 	for item in weighted:
@@ -509,6 +687,9 @@ func _is_inside_solid(x: float, z: float) -> bool:
 	return false
 
 
+## Separação com grade espacial (célula 4m): só vizinhos das 9 células ao
+## redor são comparados, em vez de O(n²) com a horda inteira. A mesma
+## passada aplica a aura de velocidade dos invocadores a cada 0,25s.
 func _update_separation() -> void:
 	var alive: Array = []
 	for enemy in _enemies:
@@ -517,32 +698,59 @@ func _update_separation() -> void:
 	var n := alive.size()
 	if n == 0:
 		return
+	var cell_size := 4.0
+	var grid: Dictionary = {}
+	for i in range(n):
+		var pos: Vector3 = alive[i].global_position
+		var key := Vector2i(floori(pos.x / cell_size), floori(pos.z / cell_size))
+		if not grid.has(key):
+			grid[key] = []
+		(grid[key] as Array).append(i)
 	var separations: Array[Vector3] = []
 	separations.resize(n)
 	for i in range(n):
 		separations[i] = Vector3.ZERO
 	for i in range(n):
 		var a = alive[i]
-		for j in range(i + 1, n):
-			var b = alive[j]
-			var delta: Vector3 = a.global_position - b.global_position
-			delta.y = 0.0
-			var min_dist: float = a.radius + b.radius + 0.25
-			var dist_sq := delta.length_squared()
-			if dist_sq > min_dist * min_dist:
-				continue
-			if dist_sq < 0.0001:
-				delta = Vector3(_rng.randf_range(-1.0, 1.0), 0.0, _rng.randf_range(-1.0, 1.0))
-				dist_sq = delta.length_squared()
-			var dist := sqrt(dist_sq)
-			var push := delta / dist * (min_dist - dist) * 2.4
-			separations[i] += push
-			separations[j] -= push
+		var pos_a: Vector3 = a.global_position
+		var cell := Vector2i(floori(pos_a.x / cell_size), floori(pos_a.z / cell_size))
+		for cx in range(cell.x - 1, cell.x + 2):
+			for cz in range(cell.y - 1, cell.y + 2):
+				var bucket: Array = grid.get(Vector2i(cx, cz), [])
+				for j in bucket:
+					if j <= i:
+						continue
+					var b = alive[j]
+					var delta: Vector3 = pos_a - b.global_position
+					delta.y = 0.0
+					var min_dist: float = a.radius + b.radius + 0.25
+					var dist_sq := delta.length_squared()
+					if dist_sq > min_dist * min_dist:
+						continue
+					if dist_sq < 0.0001:
+						delta = Vector3(_rng.randf_range(-1.0, 1.0), 0.0, _rng.randf_range(-1.0, 1.0))
+						dist_sq = delta.length_squared()
+					var dist := sqrt(dist_sq)
+					var push := delta / dist * (min_dist - dist) * 2.4
+					separations[i] += push
+					separations[j] -= push
 	for i in range(n):
 		var sep := separations[i]
 		if sep.length() > 3.2:
 			sep = sep.normalized() * 3.2
 		alive[i].set_separation(sep)
+	# Aura do invocador: aliados num raio de 7m ficam mais rápidos.
+	_aura_timer -= get_physics_process_delta_time()
+	if _aura_timer <= 0.0:
+		_aura_timer = 0.25
+		for enemy in alive:
+			if enemy.archetype != "summoner":
+				continue
+			for ally in alive:
+				if ally == enemy:
+					continue
+				if ally.global_position.distance_squared_to(enemy.global_position) <= 49.0:
+					ally.apply_summoner_buff(0.45)
 
 
 func _obtain_enemy() -> RunEnemy:
@@ -551,6 +759,9 @@ func _obtain_enemy() -> RunEnemy:
 			return enemy
 	var enemy := RunEnemyScene.new() as RunEnemy
 	enemy.died.connect(_on_enemy_died)
+	enemy.summon_requested.connect(_on_enemy_summon_requested)
+	enemy.projectile_requested.connect(_on_enemy_projectile_requested)
+	enemy.exploded.connect(_on_enemy_exploded)
 	add_child(enemy)
 	_enemies.append(enemy)
 	_enemy_pool.append(enemy)
@@ -558,9 +769,77 @@ func _obtain_enemy() -> RunEnemy:
 
 
 func _on_enemy_died(enemy: RunEnemy) -> void:
-	kills += 1
-	_drop_xp(enemy.xp_value, enemy.global_position)
+	if enemy.death_awards:
+		kills += 1
+		_drop_xp(enemy.xp_value, enemy.global_position)
+		if enemy.event_id != "" and not active_event.is_empty() and enemy.event_id == str(active_event.get("id", "")):
+			_event_kills += 1
+			if str(active_event.get("id", "")) == "hunt" and enemy.is_elite:
+				_complete_event(true)
+			elif str(active_event.get("id", "")) == "swarm" and _event_kills >= int(active_event.get("goal", 12)):
+				_complete_event(true)
+		if enemy.is_elite:
+			elites_defeated += 1
+			item_bonus_coins += 12
+			drop_item(_random_item_id(), enemy.global_position)
+			announcement.emit("ELITE DERROTADO! +12 moedas e um item", Color(1.0, 0.82, 0.35), 2.0)
+		else:
+			var drop_chance := 0.006
+			if enemy.archetype in ["tank", "shieldbearer", "summoner"]:
+				drop_chance = 0.018
+			elif enemy.archetype in ["shooter", "charger", "bomber"]:
+				drop_chance = 0.011
+			if phase == Phase.PREPARATION and _rng.randf() < drop_chance:
+				drop_item(_random_item_id(), enemy.global_position)
 	stats_changed.emit()
+
+
+func _on_enemy_summon_requested(enemy: RunEnemy, count: int) -> void:
+	if phase != Phase.PREPARATION or not enemy.active or enemy.dying:
+		return
+	var owned := 0
+	for other in _enemies:
+		if is_instance_valid(other) and other.active and not other.dying and other.summoner_owner_id == enemy.get_instance_id():
+			owned += 1
+	var to_spawn := mini(count, maxi(0, 4 - owned))
+	for i in range(to_spawn):
+		var angle := _rng.randf() * TAU
+		var pos := enemy.global_position + Vector3(cos(angle) * 2.2, 0.0, sin(angle) * 2.2)
+		_spawn_enemy_at("forest_slime", pos, {
+			"archetype": "chaser",
+			"summoner_owner_id": enemy.get_instance_id(),
+			"event_id": enemy.event_id,
+		})
+
+
+func _on_enemy_projectile_requested(_enemy: RunEnemy, from_pos: Vector3, target_pos: Vector3, damage: float) -> void:
+	if phase != Phase.PREPARATION:
+		return
+	var projectile := _obtain_projectile()
+	projectile.configure(from_pos, target_pos, _player, damage, 16.0)
+	if _freeze_timer > 0.0:
+		projectile.freeze(_freeze_timer)
+
+
+func _on_enemy_exploded(_enemy: RunEnemy, center: Vector3, radius: float, damage: float, _self_destruct: bool) -> void:
+	if _player == null or not is_instance_valid(_player):
+		return
+	var flat := Vector2(center.x - _player.global_position.x, center.z - _player.global_position.z)
+	# Pular alto/dash escapam: altura conta e take_damage respeita invulnerabilidade.
+	if flat.length() <= radius and _player.global_position.y <= 2.1 and _player.has_method("take_damage"):
+		_player.call("take_damage", damage, center)
+
+
+func _obtain_projectile() -> EnemyProjectile:
+	for projectile in _projectile_pool:
+		if is_instance_valid(projectile) and not projectile.active:
+			return projectile
+	var projectile := EnemyProjectileScene.new() as EnemyProjectile
+	add_child(projectile)
+	_projectiles.append(projectile)
+	_projectile_pool.append(projectile)
+	return projectile
+
 
 
 func _drop_xp(value: int, pos: Vector3) -> void:
@@ -595,6 +874,10 @@ func _obtain_gem() -> XpGem:
 
 
 func _on_gem_collected(gem: XpGem) -> void:
+	if not active_event.is_empty() and str(active_event.get("id", "")) == "gem_rain":
+		_event_gems_collected += 1
+		if _event_gems_collected >= int(active_event.get("goal", 8)):
+			_complete_event(true)
 	add_xp(gem.value)
 
 
@@ -605,3 +888,191 @@ func _clear_field() -> void:
 	for gem in _gems:
 		if is_instance_valid(gem):
 			gem.deactivate()
+	for projectile in _projectiles:
+		if is_instance_valid(projectile):
+			projectile.deactivate()
+	for item in _items:
+		if is_instance_valid(item):
+			item.deactivate()
+	active_event = {}
+
+
+# ------------------------------------------------------------- eventos (item 9)
+## Eventos de preparação: enxame direcionado, caçada a elite e chuva de
+## gemas. Um por vez, nunca nos últimos 35s, recompensa item + moedas bônus.
+
+func start_event(event_id: String, force: bool = false) -> bool:
+	if phase != Phase.PREPARATION or _player == null:
+		return false
+	if not active_event.is_empty() and not force:
+		return false
+	if not force and time_remaining <= 35.0:
+		return false
+	_event_kills = 0
+	_event_gems_collected = 0
+	_event_spawn_timer = 0.0
+	match event_id:
+		"swarm":
+			active_event = {"id": "swarm", "time_left": 20.0, "goal": 12, "angle": _rng.randf() * TAU}
+			announcement.emit("EVENTO: ENXAME!\nDerrote 12 monstros do enxame", Color(1.0, 0.55, 0.30), 2.6)
+		"hunt":
+			active_event = {"id": "hunt", "time_left": 45.0, "goal": 1}
+			var modifier: String = ELITE_MODIFIER_IDS[_rng.randi_range(0, ELITE_MODIFIER_IDS.size() - 1)]
+			var archetypes := ["charger", "shieldbearer", "tank", "chaser"]
+			var pos := _pick_spawn_position()
+			if pos == Vector3.INF:
+				pos = _dev_spawn_position(22.0)
+			_spawn_enemy_at("forest_slime", pos, {
+				"archetype": archetypes[_rng.randi_range(0, archetypes.size() - 1)],
+				"elite_modifier": modifier,
+				"event_id": "hunt",
+				"ignore_archetype_cap": true,
+			})
+			announcement.emit("EVENTO: CAÇADA!\nDerrote o elite antes do tempo acabar", Color(1.0, 0.82, 0.35), 2.6)
+		"gem_rain":
+			active_event = {"id": "gem_rain", "time_left": 14.0, "goal": 8}
+			announcement.emit("EVENTO: CHUVA DE GEMAS!\nColete 8 gemas da chuva", Color(0.45, 0.95, 0.75), 2.6)
+		_:
+			active_event = {}
+			return false
+	event_changed.emit()
+	stats_changed.emit()
+	return true
+
+
+func _update_events(delta: float) -> void:
+	if active_event.is_empty():
+		if elapsed >= _next_event_at and time_remaining > 40.0:
+			var ids := ["swarm", "hunt", "gem_rain"]
+			start_event(ids[_rng.randi_range(0, ids.size() - 1)])
+		return
+	active_event["time_left"] = float(active_event.get("time_left", 0.0)) - delta
+	_event_spawn_timer -= delta
+	var id := str(active_event.get("id", ""))
+	if id == "swarm" and _event_spawn_timer <= 0.0:
+		_event_spawn_timer = 1.15
+		var base_angle := float(active_event.get("angle", 0.0))
+		for i in range(3):
+			var angle := base_angle + _rng.randf_range(-0.45, 0.45)
+			var dist := _rng.randf_range(24.0, 31.0)
+			var pos := _player.global_position + Vector3(cos(angle) * dist, 0.0, sin(angle) * dist)
+			pos.x = clampf(pos.x, -64.0, 64.0)
+			pos.z = clampf(pos.z, -64.0, 64.0)
+			pos.y = 0.0
+			if _is_inside_solid(pos.x, pos.z):
+				continue
+			_spawn_enemy_at("forest_sprite", pos, {
+				"archetype": "swift" if i < 2 else "chaser",
+				"event_id": "swarm",
+			})
+	elif id == "gem_rain" and _event_spawn_timer <= 0.0:
+		_event_spawn_timer = 0.7
+		var angle := _rng.randf() * TAU
+		var dist := _rng.randf_range(3.0, 11.0)
+		var pos := _player.global_position + Vector3(cos(angle) * dist, 0.0, sin(angle) * dist)
+		_drop_xp(2, pos)
+	if float(active_event.get("time_left", 0.0)) <= 0.0:
+		# Enxame/chuva também completam por sobreviver/coletar o bastante;
+		# caçada sem matar o elite falha sem recompensa.
+		var completed := false
+		if id == "swarm":
+			completed = _event_kills >= int(active_event.get("goal", 12))
+		elif id == "gem_rain":
+			completed = _event_gems_collected >= int(active_event.get("goal", 8))
+		_complete_event(completed)
+	else:
+		stats_changed.emit()
+
+
+func _complete_event(success: bool) -> void:
+	if active_event.is_empty():
+		return
+	var id := str(active_event.get("id", ""))
+	active_event = {}
+	var interval := _rng.randf_range(75.0, 105.0)
+	if expert_mode:
+		interval *= 0.85
+	_next_event_at = elapsed + interval
+	if success:
+		events_completed += 1
+		var coins := 15 if id == "hunt" else 8
+		item_bonus_coins += coins
+		drop_item(_random_item_id(), _player.global_position + Vector3(2.5, 0.0, 0.0))
+		announcement.emit("EVENTO COMPLETO! +%d moedas e um item" % coins, Color(0.55, 1.0, 0.65), 2.4)
+	else:
+		announcement.emit("Evento encerrado sem recompensa", Color(0.85, 0.85, 0.9), 1.8)
+	event_changed.emit()
+	stats_changed.emit()
+
+
+# --------------------------------------------------------------- itens (item 9)
+func _random_item_id() -> String:
+	# Cura/magnetismo aparecem mais; nova/relógio são os raros fortes.
+	var weighted := ["heal", "heal", "magnet", "magnet", "shield", "coins", "nova", "freeze"]
+	return weighted[_rng.randi_range(0, weighted.size() - 1)]
+
+
+func drop_item(item_id: String, pos: Vector3) -> bool:
+	if phase != Phase.PREPARATION:
+		return false
+	if active_item_count() >= MAX_ACTIVE_ITEMS:
+		return false
+	var item := _obtain_item()
+	item.configure(item_id, pos, _player)
+	stats_changed.emit()
+	return true
+
+
+func _obtain_item() -> RunItem:
+	for item in _item_pool:
+		if is_instance_valid(item) and not item.active:
+			return item
+	var item := RunItemScene.new() as RunItem
+	item.collected.connect(_on_item_collected)
+	add_child(item)
+	_items.append(item)
+	_item_pool.append(item)
+	return item
+
+
+func _on_item_collected(item: RunItem) -> void:
+	items_collected += 1
+	var id := item.item_id
+	var message := ""
+	match id:
+		"heal":
+			var health: Node = _player.get_node_or_null("Health") if _player != null else null
+			if health != null and health.has_method("heal"):
+				health.call("heal", 30.0)
+			message = "ITEM: Coração (+30 HP)"
+		"magnet":
+			for gem in _gems:
+				if is_instance_valid(gem) and gem.active:
+					gem.set_magnet_radius(999.0)
+			message = "ITEM: Ímã de XP (todas as gemas!)"
+		"nova":
+			# Forte contra a horda, mas só existe na preparação: não trivializa boss.
+			var center := _player.global_position
+			for enemy in alive_enemies():
+				if enemy.global_position.distance_to(center) <= 11.0:
+					enemy.take_damage(90.0, center)
+			message = "ITEM: Nova (90 de dano ao redor)"
+		"shield":
+			var health2: Node = _player.get_node_or_null("Health") if _player != null else null
+			if health2 != null and health2.has_method("grant_shield"):
+				health2.call("grant_shield", 35.0, 20.0)
+			message = "ITEM: Escudo temporário (+35)"
+		"freeze":
+			_freeze_timer = 3.0
+			for enemy in _enemies:
+				if is_instance_valid(enemy) and enemy.active:
+					enemy.freeze(3.0)
+			for projectile in _projectiles:
+				if is_instance_valid(projectile) and projectile.active:
+					projectile.freeze(3.0)
+			message = "ITEM: Relógio (monstros congelados por 3s)"
+		"coins":
+			item_bonus_coins += 15
+			message = "ITEM: Moedas (+15 no resultado)"
+	announcement.emit(message, Color(0.65, 0.95, 1.0), 2.0)
+	stats_changed.emit()

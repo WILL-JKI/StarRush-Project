@@ -213,6 +213,8 @@ func _start_run() -> void:
 		run_manager.boss_time_reached.connect(_on_boss_time_reached)
 		run_manager.boss_warning.connect(_on_boss_warning)
 		run_manager.level_up.connect(_on_run_level_up)
+		run_manager.announcement.connect(_on_run_announcement)
+		run_manager.event_changed.connect(_update_run_hud)
 	if boss != null and is_instance_valid(boss):
 		boss.queue_free()
 	boss = null
@@ -252,6 +254,12 @@ func _start_run() -> void:
 		2.6
 	)
 	_update_run_hud()
+
+
+func _on_run_announcement(text: String, color: Color, seconds: float) -> void:
+	if _run_ended:
+		return
+	_show_banner(text, color, seconds)
 
 
 func _on_boss_warning(seconds_left: int) -> void:
@@ -618,6 +626,14 @@ func _update_run_hud() -> void:
 	var stats_text := "Nível %d • Abates %d • Monstros %d" % [
 		run_manager.level, run_manager.kills, run_manager.alive_enemy_count()
 	]
+	var event_text := run_manager.event_status_text()
+	if event_text != "":
+		stats_text += "\n" + event_text
+	var health_node := player.get_node_or_null("Health")
+	if health_node != null and float(health_node.get("shield_hp")) > 0.0:
+		stats_text += "\nEscudo temporário: %.0f" % float(health_node.get("shield_hp"))
+	if run_manager.item_bonus_coins > 0:
+		stats_text += "\nMoedas bônus da run: +%d" % run_manager.item_bonus_coins
 	if run_manager.phase == RunManager.Phase.PREPARATION:
 		var preview := run_manager.early_summon_preview()
 		if bool(preview.get("available", false)):
@@ -1009,6 +1025,10 @@ func _record_run_result(victory: bool) -> void:
 		"preparation_remaining": run_manager.preparation_remaining_at_boss if run_manager.summon_mode != "" else run_manager.time_remaining,
 		"level": run_manager.level,
 		"kills": run_manager.kills,
+		"item_bonus_coins": run_manager.item_bonus_coins,
+		"items_collected": run_manager.items_collected,
+		"elites_defeated": run_manager.elites_defeated,
+		"events_completed": run_manager.events_completed,
 		"build_summary": run_build.summary_text() if run_build != null else "",
 		"build_stacks": run_build.stacks.duplicate(true) if run_build != null else {},
 		"boss_scale": _boss_scale_breakdown.duplicate(true),

@@ -365,6 +365,14 @@ func _refresh_run_label() -> void:
 			int(scale.get("level", 1)), int(scale.get("expected_level", 1)),
 			float(scale.get("level_scale", 1.0)), float(scale.get("early_scale", 1.0)),
 		]
+	if manager.has_method("event_status_text"):
+		var event_text := str(manager.call("event_status_text"))
+		if event_text != "":
+			extra_text += "\n" + event_text
+		extra_text += "\nElites vivos %d | Itens no chão %d | Moedas bônus +%d" % [
+			int(manager.call("alive_elite_count")), int(manager.call("active_item_count")),
+			int(manager.get("item_bonus_coins")),
+		]
 	if not last_run_result.is_empty():
 		extra_text += "\nÚltimo resultado: %s em %s, +%d moedas%s" % [
 			"vitória" if bool(last_run_result.get("victory", false)) else "derrota",
@@ -603,6 +611,16 @@ func _build_ui() -> void:
 		{"label": "Aplicar Upgrade Aleatório", "action": "random_upgrade"},
 		{"label": "Aplicar Todos os Upgrades (1 stack)", "action": "all_upgrades"},
 		{"label": "Resetar Build", "action": "reset_build"},
+		{"label": "Spawnar Atirador", "action": "arch:shooter"},
+		{"label": "Spawnar Investidor", "action": "arch:charger"},
+		{"label": "Spawnar Escudeiro", "action": "arch:shieldbearer"},
+		{"label": "Spawnar Invocador", "action": "arch:summoner"},
+		{"label": "Spawnar Explosivo", "action": "arch:bomber"},
+		{"label": "Spawnar Elite Aleatório", "action": "elite"},
+		{"label": "Evento: Enxame", "action": "event:swarm"},
+		{"label": "Evento: Caçada (elite)", "action": "event:hunt"},
+		{"label": "Evento: Chuva de Gemas", "action": "event:gem_rain"},
+		{"label": "Dropar Item Aleatório", "action": "item"},
 	]:
 		var run_btn := Button.new()
 		run_btn.text = entry["label"]
@@ -645,6 +663,16 @@ func _build_ui() -> void:
 					var build_reset := _get_run_build()
 					if build_reset != null:
 						build_reset.call("reset_build")
+				"elite":
+					manager.call("dev_spawn_elite")
+				"item":
+					var items := ["heal", "magnet", "nova", "shield", "freeze", "coins"]
+					manager.call("dev_drop_item", items[randi() % items.size()])
+				_:
+					if action.begins_with("arch:"):
+						manager.call("dev_spawn_archetype", action.trim_prefix("arch:"))
+					elif action.begins_with("event:"):
+						manager.call("dev_start_event", action.trim_prefix("event:"))
 			_refresh_run_label()
 		)
 		_run_section.add_child(run_btn)
