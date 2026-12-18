@@ -4,14 +4,12 @@ class_name DesignCatalog
 ## Catálogo de DESIGN (etapa 28): 5 personagens, 7 armas/classes e
 ## 15 amuletos de `docs/DESIGN_PERSONAGENS_ARMAS_AMULETOS.md`.
 ##
-## Isto é placeholder seguro, NÃO gameplay: nada aqui entra na loja,
-## na seleção, no save, no pool de cartas ou na run. Tsuba/Yuna/Bram
-## já são jogáveis pelos catálogos existentes (loja/armas iniciais);
-## Nilo/Sable, as 7 armas/classes e os 15 amuletos têm
-## `available=false`, `playable=false` e `coming_soon=true` e só
-## aparecem no códice como prévia "em breve". As armas/classes de
-## design são um sistema futuro distinto das 5 armas iniciais atuais
-## (`core/weapon_catalog.gd`), que continuam intactas.
+## Tsuba/Yuna/Bram já são jogáveis pelos catálogos existentes e o
+## Chicote de Invocação virou jogável na etapa 32 (loja, 340 moedas,
+## exige Floresta 1; `core/summoning_whip.gd`). Nilo/Sable, as outras
+## 6 armas/classes e os 15 amuletos seguem placeholder seguro:
+## `available=false`, `playable=false`, `coming_soon=true`, só prévia
+## "em breve" no códice, fora de loja/seleção/save/pool/run.
 ##
 ## Para implementar um placeholder no futuro: criar o conteúdo real
 ## no catálogo/sistema dono (loja, armas, run), só então virar
@@ -91,12 +89,12 @@ const WEAPONS: Array[Dictionary] = [
 		"range_label": "Alcance médio",
 		"summary": "Chicote de dano baixo que aplica Marca do Condutor: invocações priorizam o alvo marcado e causam dano extra nele. Começa com 2 invocações fracas.",
 		"special": "Chamado: reúne as invocações e ordena ataque coordenado ao alvo marcado.",
-		"path_a": "Matilha: 2 → 4 → 6 → 8 invocações, marca se espalha e mortes geram espíritos temporários.",
-		"path_b": "Guardião: invocações se fundem numa criatura grande com vida própria, provocação, bloqueio e salto sísmico.",
+		"path_a": "Matilha (nível 5): 2 → 4 → 5 → 6 espíritos (níveis 5/9/13), marca se espalha e mordida respinga.",
+		"path_b": "Guardião (nível 5): fusão numa criatura grande com vida própria, provocação de monstros e salto sísmico.",
 		"weakness": "Invocações morrem em área; sem marca ativa o dano cai bastante.",
 		"synergies": "Nilo • Tsuba • amuletos de pacto/marca",
 		"complexity": "alta (IA, alvo, colisão, performance)",
-		"available": false, "playable": false, "coming_soon": true, "status": "coming_soon",
+		"available": true, "playable": true, "coming_soon": false, "status": "playable",
 	},
 	{
 		"id": "eclipse_sting",
@@ -416,6 +414,11 @@ static func validate() -> Array[String]:
 	for character_id in ["tsuba", "yuna", "bram"]:
 		if not is_playable_character(character_id):
 			errors.append("personagem atual não jogável no design: " + character_id)
+	var whip := get_weapon("summoning_whip")
+	if whip.is_empty() or not bool(whip.get("playable", false)) \
+			or not bool(whip.get("available", false)) \
+			or bool(whip.get("coming_soon", true)):
+		errors.append("chicote deveria estar jogável (etapa 32)")
 	for character_id in ["nilo", "sable"]:
 		if is_playable_character(character_id):
 			errors.append("placeholder jogável: " + character_id)

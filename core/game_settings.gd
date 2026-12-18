@@ -309,6 +309,8 @@ const ACTION_DEFS: Array = [
 		"fixed_gamepad": [{"type": "joy_button", "code": JOY_BUTTON_LEFT_STICK}]},
 	{"id": "primary_attack", "label": "Atirar", "group": "gameplay",
 		"keyboard": {"type": "mouse", "code": MOUSE_BUTTON_LEFT}, "gamepad": {"type": "joy_axis", "code": JOY_AXIS_TRIGGER_RIGHT, "value": 1.0}},
+	{"id": "weapon_special", "label": "Especial da arma (Chamado)", "group": "gameplay",
+		"keyboard": {"type": "key", "code": KEY_F}, "gamepad": {"type": "joy_axis", "code": JOY_AXIS_TRIGGER_LEFT, "value": 1.0}},
 	{"id": "interact", "label": "Interagir / portal", "group": "gameplay",
 		"keyboard": {"type": "key", "code": KEY_E}, "gamepad": {"type": "joy_button", "code": JOY_BUTTON_X}},
 	{"id": "summon_boss", "label": "Invocar boss (2×)", "group": "gameplay",

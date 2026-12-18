@@ -83,7 +83,9 @@ O pool mistura status e habilidades automáticas, com raridades (comum/incomum/r
 
 Tsuba, Yuna e Bram compartilham o modelo rigado por enquanto, mas têm silhueta procedural, cores e arma flutuante próprias no hub e na arena. Passivas: **Tsuba — Equilíbrio** (+6% velocidade de projétil, sem penalidade; recomenda Bolt), **Yuna — Cometa** (+12% velocidade, dash 15% mais rápido, −10% HP; recomenda Rajada) e **Bram — Baluarte** (+25% HP, +10% dano, escudo inicial de 25; mais lento e projétil 6% mais lento; recomenda Orbe). A recomendação é só guia: qualquer personagem pode equipar qualquer arma desbloqueada, e a escolha fica salva por personagem.
 
-**Design futuro (em breve, ainda não jogável):** o elenco de design tem 5 personagens (Tsuba/Yuna/Bram jogáveis + **Nilo, o Cartógrafo do Vazio** e **Sable, a Colecionadora de Dívidas**), 7 armas/classes (incl. **Chicote de Invocação** e **Ferrão do Eclipse**, lâmina curta e ágil de curtíssimo alcance) e 15 amuletos de benefício+custo com limite proposto de 3 por run. Eles vivem como placeholders seguros em `core/design_catalog.gd`, aparecem no códice como prévia **em breve** (PT/EN) e **não** estão na loja, na seleção ou no save. Documento completo: `docs/DESIGN_PERSONAGENS_ARMAS_AMULETOS.md`.
+**Chicote de Invocação (etapa 32, primeira arma/classe de design jogável):** chicote em arco de 9m e dano baixo aplica a **Marca do Condutor**; 2 espíritos priorizam o marcado e causam dano extra nele (sem marca, batem fraco — a classe não joga sozinha). **Chamado [F/LT]** reúne os espíritos, ordena ataque coordenado e dá escudo curto; no **nível 5** você escolhe, para o resto da run, entre **Matilha** (4→5→6 espíritos, marca se espalha) e **Guardião** (1 criatura grande com HP próprio, provocação de monstros e salto sísmico). Loja: 340 moedas, exige concluir a Floresta 1; qualquer personagem equipa. Detalhes e números: `docs/SUMMONING_WHIP.md`.
+
+**Design futuro (em breve):** o elenco de design tem 5 personagens (Tsuba/Yuna/Bram jogáveis + **Nilo, o Cartógrafo do Vazio** e **Sable, a Colecionadora de Dívidas**), 7 armas/classes (o Chicote já jogável + 6 em breve, incl. **Ferrão do Eclipse**) e 15 amuletos de benefício+custo com limite proposto de 3 por run. Os placeholders vivem em `core/design_catalog.gd`, aparecem no códice como prévia **em breve** (PT/EN) e **não** estão na loja, na seleção ou no save. Documento completo: `docs/DESIGN_PERSONAGENS_ARMAS_AMULETOS.md`.
 
 DPS teórico abaixo usa personagem base, sem upgrades/hazard/modificadores/tempo de mira. Dispersão pressupõe os 3 projéteis acertando; Lança/Orbe mostram alvo único (perfurar/área somam contra grupos, com falloff/teto):
 
@@ -94,6 +96,7 @@ DPS teórico abaixo usa personagem base, sem upgrades/hazard/modificadores/tempo
 | Rajada Cometa | 10 | 0,055s | 52 | ~70m | Leve dispersão | 182 | 220 moedas + concluir Floresta 1 |
 | Lança Perfurante | 105 | 0,62s | 34 | ~82m | Perfura +4, falloff ×0,78 | 169 | 300 moedas + concluir Floresta 1 |
 | Orbe do Eclipse | 78 | 0,46s | 27 | ~59m | Explosão 3,6m, até 8 alvos | 170 | 380 moedas + concluir Floresta 2 |
+| Chicote de Invocação | 14 (arco) | 0,42s | — | arco 9m/110° | Marca do Condutor + 2 espíritos; Chamado [F]; Matilha/Guardião no Nv 5 | ~164 kit marcado (~27 sem marca) | 340 moedas + concluir Floresta 1 |
 
 Todas respeitam cobertura sólida, escudo frontal do escudeiro (flanquear continua valendo), mira de mouse/gamepad com assistência leve e os upgrades de dano/cadência/velocidade de projétil. Projéteis são reutilizados em pool (teto de 80) e limpos na transição/restart sem destruir o pool. O Desafio Diário fixa uma arma entre as desbloqueadas pela seed do dia.
 
@@ -116,6 +119,7 @@ No painel de terrenos do hub, **Abrir Loja** mostra saldo, personagem e estatís
 | Rajada Cometa (arma) | 220 | Cadência extrema, dano baixo (exige concluir a Floresta 1) |
 | Lança Perfurante (arma) | 300 | Tiro pesado que perfura alvos/segmentos (exige concluir a Floresta 1) |
 | Orbe do Eclipse (arma) | 380 | Explosão em área (exige concluir a Floresta 2) |
+| Chicote de Invocação (arma/classe) | 340 | Marca + espíritos invocados, Chamado [F], caminho no Nv 5 (exige concluir a Floresta 1) |
 
 A loja vende desbloqueios horizontais, não status permanente. O **Modo Expert** liga/desliga no hub ou na loja e aparece no HUD e no resultado. A **Troca de Boss** nunca conclui nem desbloqueia terreno pela primeira vez. Tudo persiste em `user://starrush_save.json` (JSON versionado, com backup `.bak`, migração de saves antigos e recuperação de arquivo corrompido); o **F1** tem dar moedas de teste e resetar o save com confirmação.
 
@@ -150,7 +154,8 @@ As ações ficam no **InputMap** do `project.godot` (`Project Settings > Input M
 | `move_left` / `move_right` / `move_forward` / `move_back` | `A`/`D`/`W`/`S` ou setas | Mover a Tsuba |
 | `jump` | `Espaço` | Pular (segurar = alto, soltar cedo = curto), pulo duplo e wall jump; coyote time e jump buffer perdoam o timing |
 | `dash` | `Shift` | Toque: dash com invulnerabilidade. Segurar: correr. Aceleração, frenagem e reversão têm inércia curta e firme, sem patinar |
-| `primary_attack` | Botão esquerdo do mouse | Disparo mirado pela câmera |
+| `primary_attack` | Botão esquerdo do mouse | Disparo mirado pela câmera (com o Chicote: chicotada em arco que marca) |
+| `weapon_special` | `F` | Especial da arma: Chamado do Chicote de Invocação (remapeável) |
 | `interact` | `E` | Usar portais/portas; voltar ao hub no resultado |
 | `summon_boss` | `B` | Armar/confirmar invocação antecipada do boss |
 | `next_terrain` | `N` | Ir ao próximo terreno na tela de vitória |
@@ -172,12 +177,12 @@ Teclado/mouse e controle funcionam **juntos**, e os prompts na tela (HUD, tutori
 | --- | --- |
 | Analógico esquerdo / D-pad | Mover (magnitude analógica) |
 | Analógico direito | Câmera (deadzone, curva, sensibilidade e inversão Y próprias) |
-| `RT` | Atirar, com mira assistida leve configurável |
+| `RT` | Atirar/chicotear, com mira assistida leve configurável |
+| `LT` | Especial da arma (Chamado do Chicote); no level up, banir a carta focada |
 | `A` / `B` | Pular/confirmar • Dash-correr/cancelar |
 | `X` / `Y` | Interagir/portal • Invocar boss (2×) / próximo terreno |
 | `LB` / `RB` | Zoom −/+ ou FOV em 1ª pessoa (no códice, cicla as abas; `LB` também é reroll) |
 | `Share` | Alternar primeira/terceira pessoa |
-| `LT` | Banir a carta focada no level up |
 | `Back` / `Start` / `R3` | Reiniciar run • Pausa • Ajuda |
 | D-pad/analógico + `A`/`B` | Navegar em menus, loja, códice, configurações e cartas |
 

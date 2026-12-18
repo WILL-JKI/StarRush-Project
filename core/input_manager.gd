@@ -137,7 +137,7 @@ func _blocking_panel_visible() -> bool:
 	if scene.get_instance_id() != _panel_cache_scene_id:
 		_panel_cache_scene_id = scene.get_instance_id()
 		_panel_cache.clear()
-		for panel_name in ["ShopPanel", "CodexPanel", "BossConfigPanel", "RunEndPanel"]:
+		for panel_name in ["ShopPanel", "CodexPanel", "BossConfigPanel", "RunEndPanel", "WhipPathPanel"]:
 			var panel := scene.find_child(panel_name, true, false)
 			if panel != null:
 				_panel_cache.append(panel)

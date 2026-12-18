@@ -3,20 +3,16 @@
 Documento de design criado em 18/12/2026 para revisão do Will; copiado
 para o repo na etapa local 28 (`feat/design-catalog`, ainda não publicada).
 
-> Estado (etapa 28): os 5 personagens, as 7 armas/classes e os 15 amuletos
-> estão catalogados como dados em `core/design_catalog.gd` e aparecem no
-> códice como prévia **em breve** (abas Personagens/Armas/Amuletos, PT/EN).
-> Isso **não** os torna jogáveis: Nilo, Sable, as armas/classes e os amuletos
-> têm `available=false`/`playable=false`/`coming_soon=true`, não estão na
-> loja, na seleção, no save nem no pool da run. Tsuba (inicial), Yuna
-> (loja, 300 moedas) e Bram (loja após a Floresta 2, 450 moedas) já são
-> jogáveis pelos sistemas atuais, com as passivas atuais (Equilíbrio,
-> Cometa, Baluarte) — crescimento por nível e passivas novas abaixo são
-> direção de design futura, ainda não implementados. As 7 armas/classes
-> são um sistema futuro distinto das 5 armas iniciais atuais (Bolt,
-> Dispersão, Rajada, Lança, Orbe), que continuam como estão. As seções de
-> pressão da horda, duração de boss e itens comuns no fim também seguem
-> como proposta, sem implementação nesta etapa.
+> Estado (etapa 32): o **Chicote de Invocação virou jogável** (loja,
+> 340 moedas, exige Floresta 1; qualquer personagem; `docs/SUMMONING_WHIP.md`).
+> Os demais itens seguem como na etapa 28: 5 personagens, 7 armas/classes
+> e 15 amuletos catalogados em `core/design_catalog.gd`, com Nilo, Sable,
+> as outras 6 armas/classes e os amuletos como prévia **em breve** no códice
+> (`available=false`/`playable=false`/`coming_soon=true`, fora de
+> loja/seleção/save/pool/run). Tsuba (inicial), Yuna (loja, 300 moedas) e
+> Bram (loja após a Floresta 2, 450 moedas) já são jogáveis pelos sistemas
+> atuais, com as passivas atuais (Equilíbrio, Cometa, Baluarte) —
+> crescimento por nível e passivas novas abaixo são direção futura.
 
 ## Estrutura da build
 
@@ -89,7 +85,14 @@ para o repo na etapa local 28 (`feat/design-catalog`, ainda não publicada).
 
 # 7 armas/classes
 
-## 1. Chicote de Invocação
+## 1. Chicote de Invocação — ✅ jogável (etapa 32)
+
+Protótipo implementado conforme `docs/SUMMONING_WHIP.md`: arco 9m/110°,
+Marca do Condutor 5s, 2 espíritos, Chamado [F/LT], escolha Matilha
+(4→5→6, teto 6 neste protótipo) ou Guardião (HP/provocação/salto) no
+nível 5. Diferenças do design abaixo: espíritos da Matilha são
+intocáveis (sem morte em área), mortes não geram espíritos temporários
+(marca pula para o vizinho) e amuletos de pacto seguem placeholder.
 
 - **Papel:** invocador/comandante.
 - **Ataque principal:** chicote de alcance médio e dano baixo; aplica **Marca do Condutor**. Invocações priorizam o alvo marcado e causam dano extra nele.

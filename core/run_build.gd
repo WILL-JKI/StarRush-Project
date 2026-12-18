@@ -55,6 +55,9 @@ var _run_manager: Node
 var _base: Dictionary = {}
 var _scene_base: Dictionary = {}
 var character_config: Dictionary = {}
+## Chicote de Invocação (etapa 32): caminho escolhido no nível 5,
+## irreversível na run, persiste entre segmentos, limpa em run nova.
+var whip_path: String = ""
 var weapon_config: Dictionary = WeaponCatalogScript.get_weapon(WeaponCatalogScript.DEFAULT_WEAPON_ID)
 var _orbit_angle: float = 0.0
 var _orbit_blades: Array[Dictionary] = []
@@ -105,6 +108,7 @@ func setup(player: CharacterBody3D, run_manager: Node, character: Dictionary = {
 	_recompute_base_from_character()
 	_apply_stats(false)
 	_refresh_orbit_blades()
+	_sync_whip()
 
 
 ## Troca a arma inicial da run. O uso legítimo é no setup (seleção salva/
@@ -117,6 +121,7 @@ func set_weapon(weapon: Dictionary, dev: bool = false) -> bool:
 	weapon_config = WeaponCatalogScript.get_weapon(str(weapon.get("id", "")))
 	_recompute_base_from_character()
 	_apply_stats(true)
+	_sync_whip()
 	build_changed.emit()
 	return true
 
@@ -145,6 +150,8 @@ func export_build_state() -> Dictionary:
 		"bans_left": bans_left,
 		"banned_upgrade_ids": banned_upgrade_ids.duplicate(),
 		"weapon_id": weapon_id(),
+		"whip_path": whip_path,
+		"whip_state": summoning_whip().export_state() if summoning_whip() != null else {},
 	}
 
 
@@ -169,9 +176,15 @@ func restore_build_state(state: Dictionary) -> void:
 	if WeaponCatalogScript.has_weapon(restored_weapon_id):
 		weapon_config = WeaponCatalogScript.get_weapon(restored_weapon_id)
 		_recompute_base_from_character()
+	whip_path = str(state.get("whip_path", "")) \
+		if str(state.get("whip_path", "")) in ["pack", "guardian"] else ""
 	_apply_stats(true)
 	_refresh_orbit_blades()
 	_refresh_drones()
+	_sync_whip()
+	var whip := summoning_whip()
+	if whip != null and state.get("whip_state", {}) is Dictionary:
+		whip.restore_state(state.get("whip_state", {}))
 	build_changed.emit()
 
 
@@ -183,6 +196,7 @@ func set_strategy_options(unlocked: bool) -> void:
 
 
 func reset_build() -> void:
+	whip_path = ""
 	stacks.clear()
 	item_stacks.clear()
 	item_sales = 0
@@ -217,6 +231,10 @@ func reset_build() -> void:
 	_refresh_orbit_blades()
 	_refresh_drones()
 	_apply_character_passive()
+	_sync_whip()
+	var whip := summoning_whip()
+	if whip != null:
+		whip.reset_run(true)
 	build_changed.emit()
 
 
@@ -731,6 +749,8 @@ func summary_text() -> String:
 		str(character_config.get("name", "Tsuba")),
 		str(weapon_config.get("name", "Bolt Equilibrado")),
 	]
+	if weapon_id() == "summoning_whip":
+		weapon_text += "\n" + whip_summary_text()
 	if stacks.is_empty() and item_stacks.is_empty():
 		var empty_text := weapon_text + "\nBuild: nenhuma melhoria ainda"
 		if strategy_unlocked:
@@ -769,7 +789,8 @@ func hud_chips() -> Array[Dictionary]:
 	# a cada frame de HUD. Cache invalidado pelo conteúdo da build.
 	var key := stacks.hash() ^ (item_stacks.hash() * 31) \
 		^ (rerolls_left * 131) ^ (bans_left * 137) \
-		^ (1 if strategy_unlocked else 0)
+		^ (1 if strategy_unlocked else 0) \
+		^ (whip_path.hash() * 139) ^ (run_level() * 149)
 	if key == _hud_chips_key:
 		return _hud_chips_cache
 	_hud_chips_key = key
@@ -779,6 +800,19 @@ func hud_chips() -> Array[Dictionary]:
 
 func _build_hud_chips() -> Array[Dictionary]:
 	var chips: Array[Dictionary] = []
+	if weapon_id() == "summoning_whip":
+		var whip := summoning_whip()
+		var count := whip.desired_summon_count() if whip != null else 2
+		var label := "≋ CHICOTE ×%d" % count
+		if whip_path == "pack":
+			label = "≋ MATILHA ×%d" % count
+		elif whip_path == "guardian":
+			label = "≋ GUARDIÃO"
+		chips.append({
+			"id": "summoning_whip", "text": label,
+			"tooltip": whip_summary_text(), "category": "habilidade",
+			"color": Color(0.45, 0.98, 0.88),
+		})
 	for upgrade in UpgradeCatalogScript.get_all():
 		var count := stack_count(str(upgrade.get("id", "")))
 		if count <= 0:
@@ -955,6 +989,118 @@ func _apply_stats(preserve_hp_ratio: bool) -> void:
 			1.0 + 0.12 * float(stack_count("xp_gain")) + item_effect("xp_gain"),
 			2.5 * float(stack_count("magnet")) + item_effect("magnet")
 		)
+	_sync_whip()
+
+
+# ------------------------------------------------ Chicote de Invocação (32)
+
+func summoning_whip() -> SummoningWhip:
+	if _player == null or not is_instance_valid(_player):
+		return null
+	var weapon := _player.get_node_or_null("Weapon")
+	if weapon != null and weapon.has_method("summoning_whip"):
+		return weapon.call("summoning_whip") as SummoningWhip
+	return null
+
+
+func run_level() -> int:
+	if _run_manager != null and is_instance_valid(_run_manager):
+		return maxi(1, int(_run_manager.get("level")))
+	return 1
+
+
+func run_phase_name() -> String:
+	if _run_manager != null and is_instance_valid(_run_manager) \
+			and _run_manager.has_method("phase_name"):
+		return str(_run_manager.call("phase_name"))
+	return ""
+
+
+## Alimenta o kit com stats efetivos: dano/cadência da arma já incluem
+## personagem+upgrades+itens; duração/área/magnetismo/projétil/recarga
+## de habilidade vêm dos itens/upgrades com caps documentados.
+func _sync_whip() -> void:
+	var whip := summoning_whip()
+	if whip == null:
+		return
+	var weapon := _player.get_node_or_null("Weapon") if _player != null else null
+	var effective_damage := float(weapon.get("attack_damage")) if weapon != null else 14.0
+	var effective_cooldown := float(weapon.get("attack_cooldown")) if weapon != null else 0.42
+	whip.configure_stats({
+		"damage_mult": effective_damage / 14.0,
+		"cadence_ratio": effective_cooldown / 0.42,
+		"duration_mult": 1.0 + minf(0.60, item_effect("duration")),
+		"area_mult": 1.0 + minf(0.45, item_effect("area")),
+		"magnet_bonus": 2.5 * float(stack_count("magnet")) + item_effect("magnet"),
+		"projectile_mult": 1.0 + 0.15 * float(stack_count("projectile_speed")) \
+			+ item_effect("projectile_speed"),
+		"ability_cooldown_reduction": minf(0.35, item_effect("ability_cooldown")),
+		"extra_projectile_chance": item_effect("extra_projectile"),
+		"guardian_hp_bonus": item_effect("max_hp") * 0.5 \
+			+ 15.0 * float(stack_count("vitality")) * 0.5,
+		"level": run_level(),
+	}, self)
+	if not whip_path.is_empty() and whip.path.is_empty():
+		whip.set_path(whip_path)
+
+
+func whip_path_choice_due() -> bool:
+	return weapon_id() == "summoning_whip" and whip_path.is_empty() \
+		and run_level() >= SummoningWhip.PATH_CHOICE_LEVEL
+
+
+## Escolha legítima no marco do nível 5 (UI na arena). Irreversível.
+func choose_whip_path(new_path: String) -> bool:
+	if not whip_path_choice_due() or new_path not in ["pack", "guardian"]:
+		return false
+	whip_path = new_path
+	var whip := summoning_whip()
+	if whip != null:
+		whip.set_path(new_path)
+	_sync_whip()
+	build_changed.emit()
+	return true
+
+
+## DevMode: força caminho/nível de teste e marca a run como debug.
+func dev_set_whip_path(new_path: String) -> bool:
+	if weapon_id() != "summoning_whip" or new_path not in ["pack", "guardian"]:
+		return false
+	_mark_dev_taint("caminho do Chicote forçado pelo Modo Dev")
+	whip_path = new_path
+	var whip := summoning_whip()
+	if whip != null:
+		whip.dev_force_path(new_path, 13)
+	_sync_whip()
+	build_changed.emit()
+	return true
+
+
+func dev_whip_special_ready() -> bool:
+	var whip := summoning_whip()
+	if whip == null or weapon_id() != "summoning_whip":
+		return false
+	_mark_dev_taint("Chamado liberado pelo Modo Dev")
+	whip.set_special_cooldown(0.0)
+	return true
+
+
+func whip_summary_text() -> String:
+	if whip_path == "pack":
+		return "Chicote: Matilha (4→5→6 espíritos nos níveis 5/9/13, marca se espalha)"
+	if whip_path == "guardian":
+		return "Chicote: Guardião (HP próprio, provoca monstros, salto sísmico)"
+	return "Chicote: 2 espíritos; no nível 5 escolha Matilha ou Guardião"
+
+
+func whip_hud_status() -> Dictionary:
+	var whip := summoning_whip()
+	return whip.hud_status() if whip != null else {}
+
+
+## Dano do chicote/espíritos com crítico/proc/lifesteal dos itens.
+func apply_whip_damage(target: Node, amount: float, hit_pos: Vector3, segment: Variant) -> void:
+	_apply_ability_damage(target, amount, hit_pos, segment)
 
 
 func _heal_player(amount: float) -> void:

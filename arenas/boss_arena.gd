@@ -81,6 +81,12 @@ var _restart_btn: Button
 var _hub_btn: Button
 var _summon_panel: PanelContainer
 var _summon_prompt_label: Label
+# Chicote de Invocação (etapa 32): pill compacta + escolha de caminho.
+var _whip_panel: PanelContainer
+var _whip_label: Label
+var _whip_path_panel: PanelContainer
+var _whip_path_open: bool = false
+var _mouse_mode_before_whip_path: int = Input.MOUSE_MODE_CAPTURED
 var _early_arm_timer: float = 0.0
 var _transition_timer: float = 0.0
 var _spawn_ring: MeshInstance3D
@@ -134,6 +140,7 @@ func _ready() -> void:
 	if input_manager != null and input_manager.has_signal("device_changed"):
 		input_manager.device_changed.connect(func(_device: String): _refresh_control_prompts())
 	_build_summon_prompt()
+	_build_whip_hud()
 	_build_end_panel()
 	_refresh_control_prompts()
 	_layout_top_hud()
@@ -761,10 +768,12 @@ func _on_level_up_choice(upgrade_id: String) -> void:
 	Input.mouse_mode = _mouse_mode_before_level_up
 	_set_gameplay_hud_visible(true)
 	_update_run_hud()
+	_try_open_whip_path.call_deferred()
 
 
 func _close_level_up_for_end() -> void:
 	_level_up_open = false
+	_close_whip_path_for_end()
 	get_tree().paused = false
 	if level_up_ui != null:
 		level_up_ui.close()
@@ -1003,6 +1012,163 @@ func _build_run_hud() -> void:
 	result_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 
 
+## Pill compacta do Chicote (bottom-center): espíritos/Guardião, marca e
+## recarga do Chamado com prompt do dispositivo. Só com o Chicote equipado.
+func _build_whip_hud() -> void:
+	_whip_panel = PanelContainer.new()
+	_whip_panel.name = "WhipHudPanel"
+	_whip_panel.anchor_left = 0.5
+	_whip_panel.anchor_right = 0.5
+	_whip_panel.anchor_top = 1.0
+	_whip_panel.anchor_bottom = 1.0
+	_whip_panel.offset_left = -270.0
+	_whip_panel.offset_right = 270.0
+	_whip_panel.offset_top = -52.0
+	_whip_panel.offset_bottom = -16.0
+	_whip_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_whip_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_apply_hud_panel_style(_whip_panel, 0.66, 7.0)
+	_whip_panel.visible = false
+	$HUD.add_child(_whip_panel)
+	_whip_label = _hud_label("", 13, Color(0.72, 1.0, 0.92))
+	_whip_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_whip_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_whip_panel.add_child(_whip_label)
+	# Escolha de caminho no nível 5: modal pausado, foco inicial p/ gamepad.
+	_whip_path_panel = PanelContainer.new()
+	_whip_path_panel.name = "WhipPathPanel"
+	_whip_path_panel.process_mode = Node.PROCESS_MODE_ALWAYS
+	_whip_path_panel.anchor_left = 0.5
+	_whip_path_panel.anchor_right = 0.5
+	_whip_path_panel.anchor_top = 0.5
+	_whip_path_panel.anchor_bottom = 0.5
+	_whip_path_panel.offset_left = -430.0
+	_whip_path_panel.offset_right = 430.0
+	_whip_path_panel.offset_top = -190.0
+	_whip_path_panel.offset_bottom = 190.0
+	_whip_path_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_whip_path_panel.grow_vertical = Control.GROW_DIRECTION_BOTH
+	_apply_hud_panel_style(_whip_path_panel, 0.96, 18.0)
+	_whip_path_panel.visible = false
+	$HUD.add_child(_whip_path_panel)
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 12)
+	_whip_path_panel.add_child(vbox)
+	var title := _hud_label("≋ Chicote de Invocação — escolha o caminho", 24, Color(0.72, 1.0, 0.92))
+	title.name = "WhipPathTitle"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	vbox.add_child(title)
+	var subtitle := _hud_label("Nível 5 alcançado. A escolha vale para o resto da run e não pode ser trocada.", 14, Color(0.85, 0.92, 1.0))
+	subtitle.name = "WhipPathSubtitle"
+	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	subtitle.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	vbox.add_child(subtitle)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 14)
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	vbox.add_child(row)
+	var pack_btn := Button.new()
+	pack_btn.name = "WhipPathPack"
+	pack_btn.custom_minimum_size = Vector2(380, 190)
+	pack_btn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	pack_btn.text = "🐺 MATILHA\n\n4 espíritos agora → 5 no nível 9 → 6 no nível 13.\nA Marca do Condutor se espalha para vizinhos e pula ao alvo cair; no nível 9 a mordida no marcado respinga em área.\n\nDano distribuído, pressão em grupo."
+	pack_btn.pressed.connect(func() -> void: _choose_whip_path("pack"))
+	row.add_child(pack_btn)
+	var guardian_btn := Button.new()
+	guardian_btn.name = "WhipPathGuardian"
+	guardian_btn.custom_minimum_size = Vector2(380, 190)
+	guardian_btn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	guardian_btn.text = "⬢ GUARDIÃO\n\nOs espíritos se fundem numa criatura grande com vida própria.\nProvoca monstros próximos, salta no alvo marcado com impacto em área e o Chamado vira salto + escudo maior.\n\nUm corpo só: se cair, volta em 9s."
+	guardian_btn.pressed.connect(func() -> void: _choose_whip_path("guardian"))
+	row.add_child(guardian_btn)
+
+
+func _try_open_whip_path() -> void:
+	if _whip_path_open or _level_up_open or _run_ended or run_build == null:
+		return
+	if run_manager == null or run_manager.pending_level_ups > 0:
+		return
+	if not run_build.whip_path_choice_due():
+		return
+	_whip_path_open = true
+	_mouse_mode_before_whip_path = Input.mouse_mode
+	get_tree().paused = true
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	_whip_path_panel.visible = true
+	var pack_btn := _whip_path_panel.find_child("WhipPathPack", true, false) as Button
+	if pack_btn != null:
+		pack_btn.grab_focus()
+	_update_whip_hud()
+
+
+func _choose_whip_path(new_path: String) -> void:
+	if not _whip_path_open or run_build == null:
+		return
+	if not run_build.choose_whip_path(new_path):
+		return
+	_whip_path_open = false
+	_whip_path_panel.visible = false
+	get_tree().paused = false
+	Input.mouse_mode = _mouse_mode_before_whip_path
+	var audio := get_node_or_null("/root/AudioManager")
+	if audio != null:
+		audio.call("play_sfx", "choice", 1.05)
+	_show_banner("≋ Caminho escolhido: %s" % ("Matilha" if new_path == "pack" else "Guardião"),
+		Color(0.55, 1.0, 0.85), 2.4, 60, "whip_path")
+	_update_run_hud()
+
+
+func _close_whip_path_for_end() -> void:
+	_whip_path_open = false
+	if _whip_path_panel != null:
+		_whip_path_panel.visible = false
+
+
+func _update_whip_hud() -> void:
+	if _whip_panel == null or run_build == null:
+		return
+	var show := not _run_ended and not _level_up_open and not _whip_path_open \
+		and run_build.weapon_id() == "summoning_whip"
+	_whip_panel.visible = show
+	if not show:
+		return
+	var status := run_build.whip_hud_status()
+	var loc := get_node_or_null("/root/Localization")
+	var t := func(key: String, params: Dictionary = {}) -> String:
+		return str(loc.call("t", key, params)) if loc != null else key
+	var parts: Array[String] = []
+	if str(status.get("path", "")) == "guardian":
+		if float(status.get("guardian_respawn", 0.0)) > 0.0:
+			parts.append(t.call("whip.hud.guardian_down",
+				{"seconds": "%.0f" % ceilf(float(status["guardian_respawn"]))}))
+		else:
+			parts.append(t.call("whip.hud.guardian",
+				{"hp": ceili(float(status.get("guardian_hp", 0.0))),
+				"max_hp": ceili(float(status.get("guardian_max_hp", 0.0)))}))
+	elif str(status.get("path", "")) == "pack":
+		parts.append(t.call("whip.hud.pack", {"count": int(status.get("count", 0))}))
+	else:
+		parts.append(t.call("whip.hud.spirits", {"count": int(status.get("count", 0))}))
+		if bool(status.get("path_choice_due", false)):
+			parts.append(t.call("whip.hud.path_due"))
+		else:
+			parts.append(t.call("whip.hud.path_at_level", {"level": 5}))
+	var mark_left := float(status.get("mark_remaining", 0.0))
+	if mark_left > 0.0:
+		parts.append(t.call("whip.hud.mark", {"seconds": "%.1f" % mark_left}))
+	else:
+		parts.append(t.call("whip.hud.no_mark"))
+	var special_left := float(status.get("special_remaining", 0.0))
+	if special_left <= 0.0:
+		parts.append(t.call("whip.hud.special_ready", {"prompt": _prompt("weapon_special")}))
+	else:
+		parts.append(t.call("whip.hud.special_cooldown",
+			{"prompt": _prompt("weapon_special"), "seconds": "%.0f" % ceilf(special_left)}))
+	_set_label_text(_whip_label, "  •  ".join(parts))
+	_whip_label.modulate = Color(0.65, 1.0, 0.80) if special_left <= 0.0 else Color.WHITE
+
+
 func _apply_hud_panel_style(panel: PanelContainer, alpha: float = 0.62, margin: float = 8.0) -> void:
 	if panel == null:
 		return
@@ -1036,6 +1202,8 @@ func _set_gameplay_hud_visible(visible_now: bool) -> void:
 		_status_panel.visible = false
 	if _summon_panel != null and not show:
 		_summon_panel.visible = false
+	if _whip_panel != null and not show:
+		_whip_panel.visible = false
 	($HUD/Crosshair as Control).visible = show
 	if not show:
 		_clear_banner_queue()
@@ -1247,6 +1415,7 @@ func _update_run_hud(force_heavy: bool = true) -> void:
 		_update_build_chips()
 		_update_context_status()
 		_update_summon_prompt()
+		_update_whip_hud()
 
 
 func _update_objectives_hud() -> void:
@@ -1942,6 +2111,7 @@ func _record_run_result(victory: bool) -> void:
 		"character_name": str(_character_config.get("name", "Tsuba")),
 		"weapon_id": run_build.weapon_id() if run_build != null else str(_weapon_config.get("id", "bolt")),
 		"weapon_name": str((run_build.weapon_config if run_build != null else _weapon_config).get("name", "Bolt Equilibrado")),
+		"whip_path": run_build.whip_path if run_build != null else "",
 		"expert_mode": _expert_mode,
 		"summon_mode": run_manager.summon_mode,
 		"early_summon": run_manager.summon_mode == "early" or int(_mode_session.get("early_summons_before_segment", 0)) > 0,

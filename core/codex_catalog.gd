@@ -202,9 +202,11 @@ static func weapon_entries() -> Array[Dictionary]:
 			"tip": str(weapon.get("tip", "")),
 			"stats": WeaponCatalogScript.summary_text(weapon) + " • seleção salva por personagem",
 		})
-	# Prévia de design (etapa 28): armas/classes futuras, sistema distinto
-	# das armas iniciais acima. Não compráveis nem equipáveis.
+	# Prévia de design (etapa 28): armas/classes futuras. O Chicote
+	# (etapa 32) já é jogável e aparece acima pelo WeaponCatalog.
 	for weapon in DesignCatalogScript.get_weapons():
+		if bool(weapon.get("playable", false)):
+			continue
 		result.append({
 			"category": "weapons",
 			"id": "design_" + str(weapon.get("id", "")),

@@ -521,6 +521,16 @@ func _refresh_run_label() -> void:
 	var identity := get_tree().get_first_node_in_group("terrain_identity")
 	if identity != null and identity.has_method("status_text"):
 		extra_text += "\n" + str(identity.call("status_text"))
+	if build != null and build.has_method("whip_hud_status") \
+			and str(build.call("weapon_id")) == "summoning_whip":
+		var whip_status: Dictionary = build.call("whip_hud_status")
+		extra_text += "\nChicote: caminho %s | invocações %d/%d | marcas %d (primária %.1fs) | Chamado %s" % [
+			str(whip_status.get("path", "")) if str(whip_status.get("path", "")) != "" else "—",
+			int(whip_status.get("count", 0)), int(whip_status.get("desired", 0)),
+			int(whip_status.get("marks", 0)), float(whip_status.get("mark_remaining", 0.0)),
+			"pronto [F]" if float(whip_status.get("special_remaining", 0.0)) <= 0.0 \
+				else "%.0fs" % ceilf(float(whip_status.get("special_remaining", 0.0))),
+		]
 	if manager.has_method("director_status_text"):
 		extra_text += "\n" + str(manager.call("director_status_text"))
 	if manager.has_method("objective_status_text"):
@@ -834,6 +844,9 @@ func _build_ui() -> void:
 		{"label": "Preparar Evolução: Tempestade Perfeita", "action": "evolution:evolution_chain_lightning"},
 		{"label": "Preparar Evolução: Zero Absoluto", "action": "evolution:evolution_frost_field"},
 		{"label": "Dar Rerolls/Banimento (teste)", "action": "strategy_test"},
+		{"label": "Chicote: Forçar Matilha Nv13 (debug)", "action": "whip_pack"},
+		{"label": "Chicote: Forçar Guardião Nv13 (debug)", "action": "whip_guardian"},
+		{"label": "Chicote: Liberar Chamado (debug)", "action": "whip_special"},
 		{"label": "Spawnar Atirador", "action": "arch:shooter"},
 		{"label": "Spawnar Investidor", "action": "arch:charger"},
 		{"label": "Spawnar Escudeiro", "action": "arch:shieldbearer"},
@@ -899,6 +912,15 @@ func _build_ui() -> void:
 					var build_strategy := _get_run_build()
 					if build_strategy != null:
 						build_strategy.call("set_strategy_options", true)
+				"whip_pack", "whip_guardian":
+					var build_whip := _get_run_build()
+					if build_whip != null:
+						build_whip.call("dev_set_whip_path",
+							"pack" if action == "whip_pack" else "guardian")
+				"whip_special":
+					var build_special := _get_run_build()
+					if build_special != null:
+						build_special.call("dev_whip_special_ready")
 				"terrain_hazard":
 					mark_run_taint("hazard ativado pelo Modo Dev")
 					var identity := get_tree().get_first_node_in_group("terrain_identity")

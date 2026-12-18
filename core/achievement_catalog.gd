@@ -43,7 +43,7 @@ const ACHIEVEMENTS: Array[Dictionary] = [
 	{"id": "daily_regular", "name": "Cliente Fiel do Amanhecer", "description": "Resgate o bônus do Desafio Diário em 5 dias diferentes.", "metric": "daily_bonus_claims", "target": 5, "reward_coins": 120, "title": "Madrugador", "icon": "☀"},
 	{"id": "endless_cycle_5", "name": "Sem Linha de Chegada", "description": "Alcance o ciclo 5 do Endless.", "metric": "endless_best_cycle", "target": 5, "reward_coins": 120, "title": "Infinito", "icon": "∞"},
 	{"id": "first_weapon", "name": "Segunda Opinião", "description": "Desbloqueie uma segunda arma inicial na loja.", "metric": "weapons_unlocked", "target": 2, "reward_coins": 30, "title": "", "icon": "◆"},
-	{"id": "full_arsenal", "name": "Arsenal Completo", "description": "Desbloqueie as 5 armas iniciais.", "metric": "weapons_unlocked", "target": 5, "reward_coins": 100, "title": "Arsenal Vivo", "icon": "✦"},
+	{"id": "full_arsenal", "name": "Arsenal Completo", "description": "Desbloqueie as 6 armas iniciais.", "metric": "weapons_unlocked", "target": 6, "reward_coins": 100, "title": "Arsenal Vivo", "icon": "✦"},
 	{"id": "weapon_versatile", "name": "Mão Versátil", "description": "Vença runs com 3 armas iniciais diferentes.", "metric": "distinct_weapon_victories", "target": 3, "reward_coins": 60, "title": "Versátil", "icon": "»"},
 	{"id": "weapon_master", "name": "Mestre de Armas", "description": "Vença 10 runs usando qualquer arma inicial.", "metric": "weapon_victories_total", "target": 10, "reward_coins": 80, "title": "Mestre de Armas", "icon": "†"},
 	{"id": "marathon", "name": "Maratonista", "description": "Acumule 1 hora de runs concluídas.", "metric": "play_seconds", "target": 3600, "reward_coins": 60, "title": "Maratonista", "icon": "◷"},

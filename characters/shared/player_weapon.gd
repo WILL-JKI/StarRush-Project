@@ -8,6 +8,7 @@ extends Node
 ## (contagem/dispersão/perfuração/explosão) vem de `weapon_config`.
 
 const WeaponCatalogScript := preload("res://core/weapon_catalog.gd")
+const SummoningWhipScript := preload("res://core/summoning_whip.gd")
 const MAX_POOLED_PROJECTILES := 80
 
 @export var attack_cooldown: float = 0.2
@@ -26,8 +27,32 @@ var item_area_multiplier: float = 1.0
 var weapon_config: Dictionary = WeaponCatalogScript.get_weapon(WeaponCatalogScript.DEFAULT_WEAPON_ID)
 
 var _attack_timer: float = 0.0
+var _whip: SummoningWhip
 var _projectile_pool: Array[PlayerBolt] = []
 var _pool_parent: Node
+
+
+func _ready() -> void:
+	_ensure_whip()
+
+
+## Sistema do Chicote (etapa 32), filho top-level: espíritos/marcas não
+## herdam transform do jogador e somem com a cena. Inativo nas outras armas.
+func summoning_whip() -> SummoningWhip:
+	_ensure_whip()
+	return _whip
+
+
+func _ensure_whip() -> void:
+	if _whip != null and is_instance_valid(_whip):
+		return
+	_whip = SummoningWhipScript.new() as SummoningWhip
+	_whip.name = "SummoningWhip"
+	add_child(_whip)
+	var body := get_parent() as CharacterBody3D
+	if body != null:
+		_whip.setup(body)
+	_whip.set_active(weapon_id() == SummoningWhipScript.WEAPON_ID)
 
 
 func set_weapon_config(weapon: Dictionary) -> void:
@@ -36,6 +61,8 @@ func set_weapon_config(weapon: Dictionary) -> void:
 	else:
 		weapon_config = WeaponCatalogScript.get_weapon(str(weapon.get("id", WeaponCatalogScript.DEFAULT_WEAPON_ID)))
 	_attack_timer = minf(_attack_timer, attack_cooldown)
+	_ensure_whip()
+	_whip.set_active(weapon_id() == SummoningWhipScript.WEAPON_ID)
 
 
 func weapon_id() -> String:
@@ -44,6 +71,14 @@ func weapon_id() -> String:
 
 func tick(delta: float) -> void:
 	_attack_timer = maxf(0.0, _attack_timer - delta)
+	# Especial Chamado (etapa 32): ação própria remapeável, só com o
+	# Chicote equipado e gameplay liberado (menus não disparam).
+	if weapon_id() == SummoningWhipScript.WEAPON_ID \
+			and InputMap.has_action("weapon_special") \
+			and Input.is_action_just_pressed("weapon_special"):
+		var input_manager := get_node_or_null("/root/InputManager")
+		if input_manager == null or bool(input_manager.call("gameplay_input_allowed")):
+			summoning_whip().try_special()
 
 
 func can_fire() -> bool:
@@ -68,6 +103,10 @@ func clear_projectiles() -> void:
 	_prune_pool()
 	for bolt in _projectile_pool:
 		bolt.deactivate()
+	# Transição/restart: espíritos reagrupam e marcas de monstros limpam.
+	if _whip != null and is_instance_valid(_whip) and _whip.is_active():
+		_whip.clear_marks()
+		_whip.recall_all(true)
 
 
 func try_fire(body: CharacterBody3D, camera: Camera3D, visual_root: Node3D, first_person: bool = false) -> bool:
@@ -75,6 +114,15 @@ func try_fire(body: CharacterBody3D, camera: Camera3D, visual_root: Node3D, firs
 		return false
 
 	_attack_timer = attack_cooldown * clampf(environment_cooldown_multiplier, 0.45, 1.6)
+	if weapon_id() == SummoningWhipScript.WEAPON_ID:
+		# Sem projétil: arco do chicote + Marca do Condutor (etapa 32).
+		var whip_damage := attack_damage * clampf(environment_damage_multiplier, 0.35, 2.0)
+		summoning_whip().swing(camera, whip_damage)
+		var flat_dir := -camera.global_transform.basis.z
+		flat_dir.y = 0.0
+		if flat_dir.length_squared() > 0.01 and body.velocity.length_squared() < 0.25:
+			visual_root.rotation.y = atan2(flat_dir.x, flat_dir.z)
+		return true
 	var cam_origin := camera.global_position
 	var cam_dir := -camera.global_transform.basis.z
 	var aim_target := cam_origin + cam_dir * 65.0
