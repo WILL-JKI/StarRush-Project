@@ -33,6 +33,9 @@ var _binding_buttons: Dictionary = {} # "action|category" -> Button
 var _binding_feedback: Label
 var _help_text: Label
 var _pause_buttons: Dictionary = {}
+var _settings_tab_pages: Array[Control] = []
+var _settings_tab_buttons: Array[Button] = []
+var _settings_tab_index: int = 0
 
 var _tutorial_panel: PanelContainer
 var _tutorial_label: Label
@@ -123,6 +126,9 @@ func _input(event: InputEvent) -> void:
 	if not _capture.is_empty():
 		if _handle_capture_input(event):
 			get_viewport().set_input_as_handled()
+		return
+	if _mode == "settings" and _handle_settings_tab_input(event):
+		get_viewport().set_input_as_handled()
 		return
 	if event.is_action_pressed("pause_game") or event.is_action_pressed("ui_cancel"):
 		if _mode != "":
@@ -910,7 +916,7 @@ func _build_ui() -> void:
 
 	_panel = PanelContainer.new()
 	_panel.name = "PolishPanel"
-	_panel.custom_minimum_size = Vector2(700, 0)
+	_panel.custom_minimum_size = Vector2(740, 0)
 	var style := StyleBoxFlat.new()
 	style.bg_color = Color(0.07, 0.09, 0.14, 0.99)
 	style.border_color = Color(0.45, 0.80, 1.0, 0.95)
@@ -1250,59 +1256,89 @@ func _build_settings_box() -> VBoxContainer:
 	var box := VBoxContainer.new()
 	box.name = "SettingsBox"
 	box.add_theme_constant_override("separation", 8)
-	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(660, 440)
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	box.add_child(scroll)
-	var rows := VBoxContainer.new()
-	rows.name = "SettingsRows"
-	rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	rows.add_theme_constant_override("separation", 7)
-	scroll.add_child(rows)
 
-	rows.add_child(_section_label("IDIOMA"))
-	_add_language_option(rows)
-	var language_hint := Label.new()
-	language_hint.name = "LanguageHint"
-	language_hint.text = "Automático usa o idioma do sistema (português ou inglês)."
-	language_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	language_hint.add_theme_font_size_override("font_size", 12)
-	language_hint.add_theme_color_override("font_color", Color(0.75, 0.82, 0.90))
-	rows.add_child(language_hint)
-	rows.add_child(_section_label("ÁUDIO"))
-	_add_slider(rows, "master_volume", "Volume geral", 0.0, 1.0, 0.05, true)
-	_add_slider(rows, "sfx_volume", "Efeitos (SFX)", 0.0, 1.0, 0.05, true)
-	_add_slider(rows, "music_volume", "Música", 0.0, 1.0, 0.05, true)
-	_add_check(rows, "mute_all", "Silenciar tudo")
-	rows.add_child(_section_label("CÂMERA E ACESSIBILIDADE"))
-	_add_camera_mode_option(rows)
-	_add_slider(rows, "first_person_fov", "FOV da primeira pessoa", 60.0, 100.0, 1.0, false)
-	_add_slider(rows, "first_person_head_bob", "Balanço de cabeça (1ª pessoa)", 0.0, 1.0, 0.05, true)
-	_add_check(rows, "directional_indicators", "Indicadores direcionais (1ª pessoa)")
-	_add_slider(rows, "mouse_sensitivity", "Sensibilidade do mouse", 0.35, 2.2, 0.05, true)
-	_add_check(rows, "invert_y", "Inverter eixo Y da câmera")
-	_add_slider(rows, "camera_shake", "Tremor de câmera", 0.0, 1.0, 0.05, true)
-	_add_slider(rows, "flash_intensity", "Intensidade de flashes", 0.0, 1.0, 0.05, true)
-	_add_check(rows, "hitstop_enabled", "Hitstop breve em acertos fortes")
-	_add_check(rows, "damage_numbers", "Mostrar números de dano")
-	_add_check(rows, "high_contrast_telegraphs", "Telegraphs em alto contraste (amarelo/ciano)")
-	_add_slider(rows, "hud_scale", "Tamanho do HUD/fontes", 0.85, 1.25, 0.05, true)
-	rows.add_child(_section_label("CONTROLES — GAMEPAD"))
-	_add_slider(rows, "gamepad_deadzone", "Deadzone dos analógicos", 0.05, 0.40, 0.01, true)
-	_add_slider(rows, "gamepad_sensitivity", "Sensibilidade da câmera (gamepad)", 0.35, 2.2, 0.05, true)
-	_add_slider(rows, "gamepad_curve", "Curva do analógico direito", 1.0, 2.5, 0.1, false)
-	_add_check(rows, "gamepad_invert_y", "Inverter Y da câmera (gamepad)")
-	_add_slider(rows, "aim_assist", "Mira assistida (gamepad)", 0.0, 1.0, 0.05, true)
-	_add_check(rows, "vibration_enabled", "Vibração do controle")
-	_add_slider(rows, "vibration_intensity", "Intensidade da vibração", 0.0, 1.0, 0.05, true)
-	rows.add_child(_section_label("REMAPEAR — clique e aperte a nova tecla/botão (Esc/B cancela)"))
+	var tab_bar := HBoxContainer.new()
+	tab_bar.name = "SettingsTabs"
+	tab_bar.alignment = BoxContainer.ALIGNMENT_CENTER
+	tab_bar.add_theme_constant_override("separation", 5)
+	box.add_child(tab_bar)
+	var tab_names := ["Áudio", "Vídeo", "Câmera", "Controles", "Acessibilidade", "Idioma"]
+	for i in range(tab_names.size()):
+		var tab_button := Button.new()
+		tab_button.name = "SettingsTab%d" % i
+		tab_button.text = tab_names[i]
+		tab_button.toggle_mode = true
+		tab_button.custom_minimum_size = Vector2(104, 38)
+		tab_button.add_theme_font_size_override("font_size", 14)
+		var tab_index := i
+		tab_button.pressed.connect(func(): select_settings_tab(tab_index, true))
+		tab_bar.add_child(tab_button)
+		_settings_tab_buttons.append(tab_button)
+
+	var hint := Label.new()
+	hint.name = "SettingsTabHint"
+	hint.text = "LB/RB ou PageUp/PageDown troca de aba"
+	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hint.add_theme_font_size_override("font_size", 12)
+	hint.add_theme_color_override("font_color", Color(0.72, 0.82, 0.92))
+	box.add_child(hint)
+
+	var pages := {}
+	for i in range(tab_names.size()):
+		var scroll := ScrollContainer.new()
+		scroll.name = "SettingsPage%d" % i
+		scroll.custom_minimum_size = Vector2(680, 405)
+		scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		box.add_child(scroll)
+		var rows := VBoxContainer.new()
+		rows.name = "SettingsRows%d" % i
+		rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		rows.add_theme_constant_override("separation", 7)
+		scroll.add_child(rows)
+		_settings_tab_pages.append(scroll)
+		pages[tab_names[i]] = rows
+
+	var audio_rows: VBoxContainer = pages["Áudio"]
+	audio_rows.add_child(_section_label("ÁUDIO"))
+	_add_slider(audio_rows, "master_volume", "Volume geral", 0.0, 1.0, 0.05, true)
+	_add_slider(audio_rows, "sfx_volume", "Efeitos (SFX)", 0.0, 1.0, 0.05, true)
+	_add_slider(audio_rows, "music_volume", "Música", 0.0, 1.0, 0.05, true)
+	_add_check(audio_rows, "mute_all", "Silenciar tudo")
+
+	var video_rows: VBoxContainer = pages["Vídeo"]
+	video_rows.add_child(_section_label("VÍDEO E PERFORMANCE"))
+	_add_option(video_rows, "particle_quality", "Qualidade de partículas", ["Baixa", "Média", "Alta"])
+	_add_option(video_rows, "resolution_index", "Resolução (janela)", ["1280×720", "1600×900", "1920×1080"])
+	_add_check(video_rows, "fullscreen", "Tela cheia")
+	_add_check(video_rows, "vsync", "VSync")
+
+	var camera_rows: VBoxContainer = pages["Câmera"]
+	camera_rows.add_child(_section_label("CÂMERA"))
+	_add_camera_mode_option(camera_rows)
+	_add_slider(camera_rows, "first_person_fov", "FOV da primeira pessoa", 60.0, 100.0, 1.0, false)
+	_add_slider(camera_rows, "first_person_head_bob", "Balanço de cabeça (1ª pessoa)", 0.0, 1.0, 0.05, true)
+	_add_check(camera_rows, "directional_indicators", "Indicadores direcionais (1ª pessoa)")
+	_add_slider(camera_rows, "mouse_sensitivity", "Sensibilidade do mouse", 0.35, 2.2, 0.05, true)
+	_add_check(camera_rows, "invert_y", "Inverter eixo Y da câmera")
+
+	var control_rows: VBoxContainer = pages["Controles"]
+	control_rows.add_child(_section_label("CONTROLES — GAMEPAD"))
+	_add_slider(control_rows, "gamepad_deadzone", "Deadzone dos analógicos", 0.05, 0.40, 0.01, true)
+	_add_slider(control_rows, "gamepad_sensitivity", "Sensibilidade da câmera (gamepad)", 0.35, 2.2, 0.05, true)
+	_add_slider(control_rows, "gamepad_curve", "Curva do analógico direito", 1.0, 2.5, 0.1, false)
+	_add_check(control_rows, "gamepad_invert_y", "Inverter Y da câmera (gamepad)")
+	_add_slider(control_rows, "aim_assist", "Mira assistida (gamepad)", 0.0, 1.0, 0.05, true)
+	_add_check(control_rows, "vibration_enabled", "Vibração do controle")
+	_add_slider(control_rows, "vibration_intensity", "Intensidade da vibração", 0.0, 1.0, 0.05, true)
+	control_rows.add_child(_section_label("REMAPEAR — clique e aperte a nova tecla/botão (Esc/B cancela)"))
 	_binding_feedback = Label.new()
 	_binding_feedback.name = "BindingFeedback"
 	_binding_feedback.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_binding_feedback.add_theme_font_size_override("font_size", 13)
 	_binding_feedback.add_theme_color_override("font_color", Color(1.0, 0.85, 0.45))
-	rows.add_child(_binding_feedback)
-	_build_binding_rows(rows)
+	control_rows.add_child(_binding_feedback)
+	_build_binding_rows(control_rows)
 	var reset_bindings_btn := _menu_button("Restaurar controles padrão", "SettingsResetBindings")
 	reset_bindings_btn.custom_minimum_size = Vector2(340, 38)
 	reset_bindings_btn.pressed.connect(func():
@@ -1313,12 +1349,35 @@ func _build_settings_box() -> VBoxContainer:
 		_set_binding_feedback("Controles restaurados para o padrão.")
 		_play_ui("choice")
 	)
-	rows.add_child(reset_bindings_btn)
-	rows.add_child(_section_label("VÍDEO E PERFORMANCE"))
-	_add_option(rows, "particle_quality", "Qualidade de partículas", ["Baixa", "Média", "Alta"])
-	_add_option(rows, "resolution_index", "Resolução (janela)", ["1280×720", "1600×900", "1920×1080"])
-	_add_check(rows, "fullscreen", "Tela cheia")
-	_add_check(rows, "vsync", "VSync")
+	control_rows.add_child(reset_bindings_btn)
+
+	var access_rows: VBoxContainer = pages["Acessibilidade"]
+	access_rows.add_child(_section_label("ACESSIBILIDADE"))
+	_add_check(access_rows, "landing_preview", "Previsão de pouso")
+	var landing_hint := Label.new()
+	landing_hint.name = "LandingPreviewHint"
+	landing_hint.text = "Mostra um anel ciano no chão onde você deve pousar ao cair, pular ou usar dash."
+	landing_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	landing_hint.add_theme_font_size_override("font_size", 12)
+	landing_hint.add_theme_color_override("font_color", Color(0.75, 0.86, 0.94))
+	access_rows.add_child(landing_hint)
+	_add_slider(access_rows, "camera_shake", "Tremor de câmera", 0.0, 1.0, 0.05, true)
+	_add_slider(access_rows, "flash_intensity", "Intensidade de flashes", 0.0, 1.0, 0.05, true)
+	_add_check(access_rows, "hitstop_enabled", "Hitstop breve em acertos fortes")
+	_add_check(access_rows, "damage_numbers", "Mostrar números de dano")
+	_add_check(access_rows, "high_contrast_telegraphs", "Telegraphs em alto contraste (amarelo/ciano)")
+	_add_slider(access_rows, "hud_scale", "Tamanho do HUD/fontes", 0.85, 1.25, 0.05, true)
+
+	var language_rows: VBoxContainer = pages["Idioma"]
+	language_rows.add_child(_section_label("IDIOMA"))
+	_add_language_option(language_rows)
+	var language_hint := Label.new()
+	language_hint.name = "LanguageHint"
+	language_hint.text = "Automático usa o idioma do sistema (português ou inglês)."
+	language_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	language_hint.add_theme_font_size_override("font_size", 12)
+	language_hint.add_theme_color_override("font_color", Color(0.75, 0.82, 0.90))
+	language_rows.add_child(language_hint)
 
 	var reset_btn := _menu_button("Restaurar padrões", "SettingsReset")
 	reset_btn.pressed.connect(func():
@@ -1333,8 +1392,59 @@ func _build_settings_box() -> VBoxContainer:
 	_pause_buttons["settings_back"] = back_btn
 	back_btn.pressed.connect(close_overlay)
 	box.add_child(back_btn)
+	select_settings_tab(0, false)
 	return box
 
+
+func settings_tab_count() -> int:
+	return _settings_tab_pages.size()
+
+
+func settings_tab_index() -> int:
+	return _settings_tab_index
+
+
+func select_settings_tab(index: int, grab_focus: bool = true) -> void:
+	if _settings_tab_pages.is_empty():
+		return
+	_settings_tab_index = wrapi(index, 0, _settings_tab_pages.size())
+	for i in range(_settings_tab_pages.size()):
+		_settings_tab_pages[i].visible = i == _settings_tab_index
+		if i < _settings_tab_buttons.size():
+			_settings_tab_buttons[i].set_pressed_no_signal(i == _settings_tab_index)
+	if grab_focus and _mode == "settings":
+		_grab_settings_focus.call_deferred()
+		_play_ui("ui_click")
+
+
+func _grab_settings_focus() -> void:
+	if _mode != "settings" or _settings_tab_pages.is_empty():
+		return
+	var first := _first_focusable(_settings_tab_pages[_settings_tab_index])
+	if first != null:
+		first.grab_focus()
+	elif _settings_tab_index < _settings_tab_buttons.size():
+		_settings_tab_buttons[_settings_tab_index].grab_focus()
+
+
+func _handle_settings_tab_input(event: InputEvent) -> bool:
+	if event is InputEventJoypadButton and event.pressed and not event.is_echo():
+		var button := (event as InputEventJoypadButton).button_index
+		if button == JOY_BUTTON_LEFT_SHOULDER:
+			select_settings_tab(_settings_tab_index - 1, true)
+			return true
+		if button == JOY_BUTTON_RIGHT_SHOULDER:
+			select_settings_tab(_settings_tab_index + 1, true)
+			return true
+	if event is InputEventKey and event.pressed and not event.echo:
+		var key := (event as InputEventKey).keycode
+		if key == KEY_PAGEUP:
+			select_settings_tab(_settings_tab_index - 1, true)
+			return true
+		if key == KEY_PAGEDOWN:
+			select_settings_tab(_settings_tab_index + 1, true)
+			return true
+	return false
 
 func _section_label(text: String) -> Label:
 	var label := Label.new()
@@ -1599,7 +1709,10 @@ Normal: um terreno + boss. Desafio Diário (após Floresta 1): seed da data fixa
 func _grab_first_focus() -> void:
 	if _mode == "":
 		return
-	var box := _pause_box if _mode == "pause" else (_settings_box if _mode == "settings" else _help_box)
+	if _mode == "settings":
+		_grab_settings_focus()
+		return
+	var box := _pause_box if _mode == "pause" else _help_box
 	var first := _first_focusable(box)
 	if first != null:
 		first.grab_focus()

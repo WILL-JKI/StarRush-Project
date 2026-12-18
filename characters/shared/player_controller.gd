@@ -8,6 +8,7 @@ const PlayerHealth := preload("res://characters/shared/player_health.gd")
 const PlayerCameraRig := preload("res://characters/shared/player_camera_rig.gd")
 const PlayerWeapon := preload("res://characters/shared/player_weapon.gd")
 const PlayerVisual := preload("res://characters/shared/player_visual.gd")
+const LandingPreviewMarker := preload("res://characters/shared/landing_preview_marker.gd")
 
 @export_group("Movement Feel")
 @export var move_speed: float = 6.5
@@ -102,6 +103,8 @@ var _root_escape_progress: int = 0
 var _root_escape_required: int = 3
 var _root_ring: MeshInstance3D
 var _root_label: Label3D
+var _landing_marker: Node3D
+var _landing_prediction: Dictionary = {}
 
 
 # Delegated component properties. These preserve the public/dynamic API used
@@ -242,6 +245,7 @@ func _ready() -> void:
 	# As ações de input são definidas no InputMap do project.godot.
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	_build_root_feedback()
+	_build_landing_preview()
 	hp_changed.emit(current_hp, max_hp)
 
 
@@ -326,6 +330,7 @@ func _physics_process(delta: float) -> void:
 		if _root_timer > 0.0:
 			clear_root()
 		_process_fly_movement(direction, delta)
+		_hide_landing_preview()
 		return
 
 	if _root_timer > 0.0:
@@ -359,6 +364,7 @@ func _physics_process(delta: float) -> void:
 			player_visual.update_movement_particles(delta, is_on_floor(), velocity, 0.0, sprint_speed)
 			player_visual.update_locomotion(velocity, move_speed, is_on_floor(), delta)
 			_update_root_feedback()
+			_hide_landing_preview()
 			return
 		clear_root()
 
@@ -461,7 +467,151 @@ func _physics_process(delta: float) -> void:
 	_was_on_floor = is_on_floor()
 	player_visual.update_movement_particles(delta, is_on_floor(), velocity, _dash_timer, sprint_speed)
 	player_visual.update_locomotion(velocity, move_speed, is_on_floor(), delta)
+	_update_landing_preview(direction, gameplay_allowed)
 
+
+
+func _build_landing_preview() -> void:
+	_landing_marker = LandingPreviewMarker.new()
+	add_child(_landing_marker)
+
+
+func _hide_landing_preview() -> void:
+	_landing_prediction = {}
+	if _landing_marker != null:
+		_landing_marker.call("hide_marker")
+
+
+func landing_preview_visible() -> bool:
+	return _landing_marker != null and _landing_marker.visible
+
+
+func landing_preview_position() -> Vector3:
+	return _landing_marker.global_position if _landing_marker != null else Vector3.ZERO
+
+
+func landing_prediction() -> Dictionary:
+	return _landing_prediction.duplicate()
+
+
+func _update_landing_preview(direction: Vector3, gameplay_allowed: bool) -> void:
+	var settings := get_node_or_null("/root/GameSettings")
+	var enabled := settings == null or bool(settings.call("get_bool", "landing_preview"))
+	if (
+		not enabled or not gameplay_allowed or fly_mode or _root_timer > 0.0
+		or is_on_floor() or current_hp <= 0.0 or get_tree().paused
+	):
+		_hide_landing_preview()
+		return
+	_landing_prediction = predict_landing(direction, gameplay_allowed)
+	if not bool(_landing_prediction.get("hit", false)):
+		_hide_landing_preview()
+		return
+	var hit_position: Vector3 = _landing_prediction.get("position", global_position)
+	var height_above := global_position.y - hit_position.y
+	var relevant := height_above > 0.55 or velocity.y < -1.0 or _air_time > 0.18
+	if not relevant or float(_landing_prediction.get("time", 0.0)) < 0.10:
+		_hide_landing_preview()
+		return
+	var high_contrast := settings != null and bool(settings.call("get_bool", "high_contrast_telegraphs"))
+	_landing_marker.call(
+		"show_at", hit_position,
+		_landing_prediction.get("normal", Vector3.UP), high_contrast
+	)
+
+
+## Simulação segmentada curta da trajetória atual. Considera velocidade,
+## input aéreo mantido, gravidade assimétrica, corte de pulo, dash em curso,
+## wall slide e colisões reais por raycast. Não tenta adivinhar um futuro
+## double/wall jump que o jogador ainda não apertou.
+func predict_landing(direction: Vector3, gameplay_allowed: bool = true) -> Dictionary:
+	var space := get_world_3d().direct_space_state
+	if space == null:
+		return {"hit": false}
+	var position_now := global_position
+	var velocity_now := velocity
+	var dash_remaining := _dash_timer
+	var dash_elapsed := maxf(0.0, dash_duration - _dash_timer)
+	var jump_cut_done := _jump_cut_applied
+	var wall_sliding := is_on_wall() and not is_on_floor()
+	var dt := 1.0 / 30.0
+	var elapsed := 0.0
+	for step in range(76):
+		var previous := position_now
+		if dash_remaining > 0.0:
+			var progress := clampf(dash_elapsed / maxf(dash_duration, 0.001), 0.0, 1.0)
+			var eased := progress * progress * (3.0 - 2.0 * progress)
+			var dash_now := lerpf(dash_start_speed, dash_end_speed, eased) * dash_speed / 20.0
+			velocity_now.x = _dash_direction.x * dash_now
+			velocity_now.z = _dash_direction.z * dash_now
+			dash_remaining = maxf(0.0, dash_remaining - dt)
+			dash_elapsed += dt
+		else:
+			var env := clampf(environment_speed_multiplier, 0.35, 1.6)
+			var sprinting := gameplay_allowed and Input.is_action_pressed("dash")
+			var top_speed := (sprint_speed if sprinting else move_speed) * env
+			var target := Vector2(direction.x, direction.z) * top_speed
+			var current := Vector2(velocity_now.x, velocity_now.z)
+			var rate := air_brake
+			if direction.length_squared() > 0.01:
+				if current.length() > target.length() + 0.5 and current.normalized().dot(target.normalized()) > 0.35:
+					rate = 24.0 + current.length() * 0.8
+				elif current.length() > 1.0 and current.dot(target) < 0.0:
+					rate = air_reverse_acceleration
+				else:
+					rate = air_acceleration
+			var next_horizontal := current.move_toward(target, rate * dt)
+			velocity_now.x = next_horizontal.x
+			velocity_now.z = next_horizontal.y
+		if (
+			not jump_cut_done and velocity_now.y > jump_cut_min_velocity
+			and not (gameplay_allowed and Input.is_action_pressed("jump"))
+		):
+			velocity_now.y *= jump_cut_multiplier
+			jump_cut_done = true
+		var gravity_multiplier := falling_gravity_multiplier
+		if velocity_now.y > apex_velocity_threshold:
+			gravity_multiplier = rising_gravity_multiplier
+		elif absf(velocity_now.y) <= apex_velocity_threshold and gameplay_allowed and Input.is_action_pressed("jump"):
+			gravity_multiplier = apex_gravity_multiplier
+		velocity_now.y = maxf(
+			velocity_now.y - gravity * gravity_multiplier * dt,
+			-max_fall_speed
+		)
+		if wall_sliding and velocity_now.y < -wall_slide_max_fall:
+			velocity_now.y = -wall_slide_max_fall
+		position_now += velocity_now * dt
+		elapsed += dt
+		var query := PhysicsRayQueryParameters3D.create(
+			previous + Vector3.UP * 0.10,
+			position_now + Vector3.UP * 0.02,
+			collision_mask,
+			[get_rid()]
+		)
+		query.collide_with_areas = false
+		query.collide_with_bodies = true
+		var hit := space.intersect_ray(query)
+		if hit.is_empty():
+			continue
+		var normal: Vector3 = hit.get("normal", Vector3.UP)
+		var hit_position: Vector3 = hit.get("position", position_now)
+		if normal.y >= 0.45 and velocity_now.y <= 1.0:
+			return {
+				"hit": true,
+				"position": Vector3(hit_position.x, hit_position.y - 0.02, hit_position.z),
+				"normal": normal,
+				"time": elapsed,
+			}
+		if normal.y < 0.45:
+			# Parede/obstáculo: desliza pela superfície e continua a previsão
+			# em vez de marcar pouso dentro da parede.
+			position_now = hit_position + normal * 0.46
+			position_now.y = maxf(position_now.y, previous.y + velocity_now.y * dt)
+			var into_wall := velocity_now.dot(normal)
+			if into_wall < 0.0:
+				velocity_now -= normal * into_wall
+			wall_sliding = true
+	return {"hit": false, "time": elapsed}
 
 func _current_gravity_multiplier(gameplay_allowed: bool) -> float:
 	if velocity.y > apex_velocity_threshold:
