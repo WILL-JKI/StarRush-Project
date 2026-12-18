@@ -8,8 +8,8 @@ class_name SlimeMinion
 
 signal died(minion: SlimeMinion)
 
-var max_hp: float = 70.0
-var current_hp: float = 70.0
+var max_hp: float = 240.0
+var current_hp: float = 240.0
 var speed: float = 2.6
 var contact_damage: float = 6.0
 var active: bool = false
@@ -33,7 +33,7 @@ func _ready() -> void:
 	_build_hurtbox()
 
 
-func configure(spawn_pos: Vector3, player: Node3D, hp: float = 70.0, move_speed: float = 2.6) -> void:
+func configure(spawn_pos: Vector3, player: Node3D, hp: float = 240.0, move_speed: float = 2.6) -> void:
 	max_hp = hp
 	current_hp = hp
 	speed = move_speed

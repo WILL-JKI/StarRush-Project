@@ -331,7 +331,7 @@ static func boss_rush_segment(index: int) -> Dictionary:
 		"segment_index": clamped,
 		"terrain_id": terrain_id,
 		"duration_seconds": BOSS_RUSH_PREP_FIRST if clamped == 0 else BOSS_RUSH_PREP_NEXT,
-		"expected_level": 7 + clamped * 2,
+		"expected_level": 11 + clamped * 2,
 		"reward_base_coins": int(round(
 			float(terrain.get("base_reward_coins", 100)) * BOSS_RUSH_SEGMENT_REWARD_FRACTION
 		)),
@@ -346,7 +346,7 @@ static func endless_cycle(cycle: int) -> Dictionary:
 		"cycle": safe_cycle,
 		"terrain_id": terrain_id,
 		"duration_seconds": ENDLESS_PREP_SECONDS,
-		"expected_level": mini(20, 6 + safe_cycle),
+		"expected_level": mini(24, 10 + safe_cycle),
 		"reward_base_coins": 50 + 30 * safe_cycle,
 		"heal_fraction": ENDLESS_HEAL_FRACTION,
 		"scale": 1.0 + ENDLESS_SCALE_PER_CYCLE * float(safe_cycle - 1),

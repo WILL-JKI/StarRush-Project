@@ -21,14 +21,14 @@ const TelegraphScript := preload("res://bosses/slime_king/slime_telegraph.gd")
 
 enum State { IDLE, HOP_WINDUP, HOP_AIR, LAND_RECOVER, SLAM_WINDUP, SLAM_AIR, SUMMON, PHASE_TRANSITION, DEFEATED }
 
-@export var base_max_hp: float = 1550.0
+@export var base_max_hp: float = 23000.0
 @export var contact_damage: float = 14.0
 @export var hop_wave_damage: float = 12.0
 @export var slam_damage: float = 20.0
 @export var phase_two_threshold: float = 0.38
 
-var current_hp: float = 1550.0
-var max_hp: float = 1550.0
+var current_hp: float = 23000.0
+var max_hp: float = 23000.0
 
 var _phase: int = 1
 var _state: State = State.IDLE
@@ -295,7 +295,7 @@ func _spawn_minions(amount: int) -> void:
 		var offset := Vector3(sin(angle), 0.0, cos(angle)) * _rng.randf_range(3.8, 5.2)
 		var pos := _clamp_arena(global_position + offset)
 		var minion := _obtain_minion()
-		minion.configure(pos, _player, 70.0, 2.9 if _phase == 2 else 2.6)
+		minion.configure(pos, _player, 240.0, 2.9 if _phase == 2 else 2.6)
 
 
 func _obtain_minion() -> SlimeMinion:

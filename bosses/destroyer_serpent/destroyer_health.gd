@@ -8,8 +8,8 @@ enum DamageOutcome {
 	DEFEATED,
 }
 
-var max_hp: float = 2400.0
-var current_hp: float = 2400.0
+var max_hp: float = 26000.0
+var current_hp: float = 26000.0
 var phase: int = 1
 
 

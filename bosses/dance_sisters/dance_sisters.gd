@@ -3,8 +3,8 @@ class_name DanceSisters
 ## Aurelia & Serena — Irmãs da Dança.
 ##
 ## Duas barras de vida e estilos próprios:
-## - Aurelia (1500 HP) é a duelista corpo a corpo da fase 1.
-## - Aos 50% do HP de Aurelia, Serena (1300 HP) entra como maga à distância.
+## - Aurelia (31000 HP) é a duelista corpo a corpo da fase 1.
+## - Aos 50% do HP de Aurelia, Serena (26000 HP) entra como maga à distância.
 ## - Na fase 2 a coreografia alterna melee, magia e ataques combinados.
 ## - Cada irmã pode cair separadamente; o boss só é derrotado quando as duas
 ##   caem. A sobrevivente continua no seu estilo solo.
@@ -27,8 +27,8 @@ const SERENA_ACCENT := Color(1.0, 0.38, 0.66)
 const SERENA_SECONDARY := Color(0.72, 0.58, 1.0)
 
 @export_group("Health")
-@export var aurelia_max_hp: float = 1500.0
-@export var serena_max_hp: float = 1300.0
+@export var aurelia_max_hp: float = 31000.0
+@export var serena_max_hp: float = 26000.0
 @export var phase2_aurelia_threshold: float = 0.50
 @export_group("Combat")
 @export var aurelia_contact_damage: float = 12.0
@@ -40,8 +40,8 @@ const SERENA_SECONDARY := Color(0.72, 0.58, 1.0)
 @export var rune_damage: float = 16.0
 @export var arena_bounds: float = 56.0
 
-var _max_hp: Array[float] = [1500.0, 1300.0]
-var _hp: Array[float] = [1500.0, 1300.0]
+var _max_hp: Array[float] = [31000.0, 26000.0]
+var _hp: Array[float] = [31000.0, 26000.0]
 var _alive: Array[bool] = [true, true]
 var _health_multiplier: float = 1.0
 

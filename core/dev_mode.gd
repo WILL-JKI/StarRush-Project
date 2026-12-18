@@ -511,6 +511,8 @@ func _refresh_run_label() -> void:
 	var identity := get_tree().get_first_node_in_group("terrain_identity")
 	if identity != null and identity.has_method("status_text"):
 		extra_text += "\n" + str(identity.call("status_text"))
+	if manager.has_method("director_status_text"):
+		extra_text += "\n" + str(manager.call("director_status_text"))
 	if manager.has_method("objective_status_text"):
 		var objective_text := str(manager.call("objective_status_text"))
 		if objective_text != "":

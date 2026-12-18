@@ -9,6 +9,12 @@ extends RefCounted
 ## Os terrenos desbloqueiam em sequência e servem como nível de dificuldade:
 ## Floresta 1 tem 5 minutos de preparação; as seguintes, 10 minutos.
 ##
+## Etapa 29 (diretor de pressão): "max_enemies" é o cap duro de vivos do
+## terreno (52/64/72/80; expert/modos nunca passam de 80) e
+## "pressure_budget_peak" é o orçamento de ameaça no fim da preparação —
+## quem limita a horda no dia a dia é o orçamento, não o cap. O HP base de
+## cada boss já embute o terreno, por isso "boss_hp_multiplier" é 1,0.
+##
 ## Para adicionar um terreno:
 ## 1. Adicione uma entrada em TERRAINS com id único e o boss_id do catálogo
 ##    de bosses (bosses/boss_catalog.gd).
@@ -40,7 +46,7 @@ const TERRAINS: Array[Dictionary] = [
 		"boss_label": "Rei Geleia",
 		"difficulty_label": "Dificuldade I",
 		"boss_hp_multiplier": 1.0,
-		"expected_level": 7,
+		"expected_level": 11,
 		"base_reward_coins": 100,
 		"unlock_requires": "",
 		"available": true,
@@ -50,7 +56,8 @@ const TERRAINS: Array[Dictionary] = [
 		"enemy_hp_multiplier": 1.0,
 		"enemy_damage_multiplier": 1.0,
 		"enemy_speed_multiplier": 1.0,
-		"max_enemies": 90,
+		"max_enemies": 52,
+		"pressure_budget_peak": 42.0,
 		"max_xp_gems": 180,
 		"xp_magnet_radius": 7.5,
 		"theme": {
@@ -86,18 +93,19 @@ const TERRAINS: Array[Dictionary] = [
 		"boss_id": "destroyer_serpent",
 		"boss_label": "The Destroyer",
 		"difficulty_label": "Dificuldade II",
-		"boss_hp_multiplier": 1.10,
-		"expected_level": 12,
+		"boss_hp_multiplier": 1.0,
+		"expected_level": 16,
 		"base_reward_coins": 180,
 		"unlock_requires": "floresta_1",
 		"available": true,
 		"scene_path": "res://arenas/boss_arena.tscn",
 		"enemy_pool": ["forest_wolf", "rune_acolyte", "forest_sprite", "forest_spitter", "thorn_charger", "bark_shieldbearer", "spore_summoner", "ember_bomber"],
-		"enemy_density": 1.35,
-		"enemy_hp_multiplier": 1.45,
-		"enemy_damage_multiplier": 1.25,
+		"enemy_density": 1.05,
+		"enemy_hp_multiplier": 1.35,
+		"enemy_damage_multiplier": 1.20,
 		"enemy_speed_multiplier": 1.08,
-		"max_enemies": 110,
+		"max_enemies": 64,
+		"pressure_budget_peak": 54.0,
 		"max_xp_gems": 200,
 		"xp_magnet_radius": 7.5,
 		"theme": {
@@ -125,7 +133,7 @@ const TERRAINS: Array[Dictionary] = [
 		"hazard_name": "Círculos do Compasso",
 		"hazard_description": "Fique num círculo rosa/ciano para ganhar dano e cadência; no compasso o bônus é maior.",
 		"secondary_objectives": [
-			{"id": "f3_level", "type": "level", "target": 12, "reward_coins": 20, "label": "Alcance o nível 12"},
+			{"id": "f3_level", "type": "level", "target": 14, "reward_coins": 20, "label": "Alcance o nível 14"},
 			{"id": "f3_events", "type": "events", "target": 2, "reward_coins": 20, "reward_item": true, "label": "Complete 2 eventos"},
 			{"id": "f3_compass", "type": "hazard_seconds", "target": 45, "reward_coins": 18, "label": "Use os Círculos do Compasso por 45s"},
 		],
@@ -133,18 +141,19 @@ const TERRAINS: Array[Dictionary] = [
 		"boss_id": "dance_sisters",
 		"boss_label": "Aurelia & Serena",
 		"difficulty_label": "Dificuldade III",
-		"boss_hp_multiplier": 1.20,
-		"expected_level": 13,
+		"boss_hp_multiplier": 1.0,
+		"expected_level": 16,
 		"base_reward_coins": 260,
 		"unlock_requires": "floresta_2",
 		"available": true,
 		"scene_path": "res://arenas/boss_arena.tscn",
 		"enemy_pool": ["forest_wolf", "rune_acolyte", "forest_sprite", "forest_spitter", "thorn_charger", "bark_shieldbearer", "spore_summoner", "ember_bomber"],
-		"enemy_density": 1.55,
-		"enemy_hp_multiplier": 1.75,
-		"enemy_damage_multiplier": 1.45,
+		"enemy_density": 1.10,
+		"enemy_hp_multiplier": 1.60,
+		"enemy_damage_multiplier": 1.35,
 		"enemy_speed_multiplier": 1.14,
-		"max_enemies": 120,
+		"max_enemies": 72,
+		"pressure_budget_peak": 60.0,
 		"max_xp_gems": 220,
 		"xp_magnet_radius": 8.0,
 		"theme": {
@@ -180,18 +189,19 @@ const TERRAINS: Array[Dictionary] = [
 		"boss_id": "vesper_weaver",
 		"boss_label": "Vesper, a Tecelã do Eclipse",
 		"difficulty_label": "Dificuldade IV",
-		"boss_hp_multiplier": 1.35,
-		"expected_level": 14,
+		"boss_hp_multiplier": 1.0,
+		"expected_level": 16,
 		"base_reward_coins": 360,
 		"unlock_requires": "floresta_3",
 		"available": true,
 		"scene_path": "res://arenas/boss_arena.tscn",
 		"enemy_pool": ["eclipse_moth", "thread_acolyte", "forest_wolf", "rune_acolyte", "forest_spitter", "thorn_charger", "bark_shieldbearer", "spore_summoner", "ember_bomber"],
-		"enemy_density": 1.8,
-		"enemy_hp_multiplier": 2.1,
-		"enemy_damage_multiplier": 1.65,
+		"enemy_density": 1.15,
+		"enemy_hp_multiplier": 1.90,
+		"enemy_damage_multiplier": 1.50,
 		"enemy_speed_multiplier": 1.20,
-		"max_enemies": 120,
+		"max_enemies": 80,
+		"pressure_budget_peak": 66.0,
 		"max_xp_gems": 220,
 		"xp_magnet_radius": 8.0,
 		"theme": {

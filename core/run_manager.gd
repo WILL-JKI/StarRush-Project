@@ -9,6 +9,12 @@ class_name RunManager
 ##
 ## Totalmente genérico por terreno: duração, pool, densidade e multiplicadores
 ## vêm do catálogo de terrenos; nenhum boss é conhecido aqui.
+##
+## Etapa 29: o spawn comum é governado pelo diretor de pressão
+## (core/pressure_director.gd) — orçamento de ameaça viva com ondas de
+## pico/respiro, adaptação limitada ao ritmo de abates, teto de entradas
+## por segundo e caps duros. Eventos, elites e invocadores também pagam
+## orçamento (eventos têm uma folga explícita e pequena).
 
 signal stats_changed
 signal phase_changed(phase: String)
@@ -22,6 +28,7 @@ const RunEnemyScene := preload("res://enemies/run_enemy.gd")
 const XpGemScene := preload("res://pickups/xp_gem.gd")
 const EnemyProjectileScene := preload("res://enemies/enemy_projectile.gd")
 const RunItemScene := preload("res://pickups/run_item.gd")
+const PressureDirectorScript := preload("res://core/pressure_director.gd")
 
 enum Phase { PREPARATION, TRANSITION, BOSS, DEFEATED, VICTORY }
 
@@ -35,17 +42,17 @@ enum Phase { PREPARATION, TRANSITION, BOSS, DEFEATED, VICTORY }
 const WARNING_SECONDS := 10
 const EARLY_SUMMON_MIN_ELAPSED := 45.0
 const EARLY_BONUS_FRACTION := 0.8
-const EARLY_BOSS_HP_BONUS := 0.12
-const LEVEL_SCALE_PER_LEVEL := 0.03
-const LEVEL_SCALE_MIN := 0.85
-const LEVEL_SCALE_MAX := 1.25
-## Modo Expert (loja, item 7): horda mais densa/forte, boss +25% HP e
-## recompensa +50%. Ativado no hub; a arena lê do save e liga aqui.
-const EXPERT_DENSITY_MULTIPLIER := 1.35
-const EXPERT_ENEMY_HP_MULTIPLIER := 1.20
-const EXPERT_ENEMY_DAMAGE_MULTIPLIER := 1.15
-const EXPERT_ENEMY_SPEED_MULTIPLIER := 1.05
-const EXPERT_MAX_ENEMIES_BONUS := 20
+const EARLY_BOSS_HP_BONUS := 0.06
+const LEVEL_SCALE_PER_LEVEL := 0.04
+const LEVEL_SCALE_MIN := 0.80
+const LEVEL_SCALE_MAX := 1.30
+## Modo Expert (loja, item 7): orçamento de ameaça +18%, monstros um
+## pouco mais fortes, boss +25% HP e recompensa +50%. O cap de vivos
+## sobe só +6 e nunca passa do teto duro de performance (80).
+const EXPERT_ENEMY_HP_MULTIPLIER := 1.15
+const EXPERT_ENEMY_DAMAGE_MULTIPLIER := 1.12
+const EXPERT_ENEMY_SPEED_MULTIPLIER := 1.04
+const EXPERT_MAX_ENEMIES_BONUS := 6
 const EXPERT_BOSS_HP_SCALE := 1.25
 const EXPERT_REWARD_BONUS_FRACTION := 0.5
 ## Item 9: elites, eventos e itens. Elites são raros, com cap simultâneo;
@@ -54,8 +61,8 @@ const ELITE_MODIFIER_IDS := ["swift", "armored", "explosive", "regenerating"]
 const ITEM_IDS := ["heal", "magnet", "nova", "shield", "freeze", "coins"]
 const MAX_ACTIVE_ITEMS := 12
 const ARCHETYPE_CAPS := {
-	"shooter": 18, "charger": 18, "shieldbearer": 14,
-	"summoner": 3, "bomber": 20,
+	"shooter": 10, "charger": 12, "shieldbearer": 8,
+	"summoner": 2, "bomber": 12,
 }
 const ARCHETYPE_UNLOCK_PROGRESS := {
 	"swift": 0.0, "bomber": 0.16, "shooter": 0.20, "charger": 0.30,
@@ -82,6 +89,11 @@ var _player: Node3D
 var _footprints: Array[Rect2] = []
 var _rng := RandomNumberGenerator.new()
 var _spawn_timer: float = 0.6
+## Estado do diretor de pressão (etapa 29).
+var _adaptation: float = 1.0
+var _spawn_tokens: float = 1.0
+var _kill_timestamps: Array[float] = []
+var _last_kill_elapsed: float = 0.0
 var _enemies: Array = []
 var _enemy_pool: Array = []
 var _gems: Array = []
@@ -246,6 +258,10 @@ func start_run() -> void:
 	total_xp_collected = 0
 	_xp_fraction = 0.0
 	_spawn_timer = 0.45
+	_adaptation = 1.0
+	_spawn_tokens = 1.0
+	_kill_timestamps.clear()
+	_last_kill_elapsed = 0.0
 	_started = true
 	_last_warning_second = -1
 	summon_mode = ""
@@ -348,37 +364,88 @@ func active_gem_count() -> int:
 
 
 func max_enemies() -> int:
-	var cap := int(terrain.get("max_enemies", 90))
+	var cap := int(terrain.get("max_enemies", 52))
 	if expert_mode:
 		cap += EXPERT_MAX_ENEMIES_BONUS
-	cap += clampi(int(modifier_effects.get("max_enemies_bonus", 0)), 0, 25)
-	return mini(cap, 160)
+	cap += clampi(int(modifier_effects.get("max_enemies_bonus", 0)), 0, 12)
+	return mini(cap, PressureDirectorScript.HARD_MAX_ENEMIES)
 
 
-## Curva de dificuldade exposta para HUD/debug/testes.
+## Ameaça viva somada (custo de cada monstro no orçamento do diretor).
+func alive_threat() -> float:
+	var total := 0.0
+	for enemy in _enemies:
+		if is_instance_valid(enemy) and enemy.active and not enemy.dying:
+			total += enemy.threat_cost
+	return total
+
+
+func _density_multiplier() -> float:
+	return float(terrain.get("enemy_density", 1.0)) * _effect("density_multiplier")
+
+
+## Orçamento alvo atual do diretor (sem folga de evento).
+func pressure_budget() -> float:
+	return PressureDirectorScript.target_budget(
+		float(terrain.get("pressure_budget_peak", 42.0)), elapsed, duration_seconds,
+		_adaptation, expert_mode, _density_multiplier(), mode_scale)
+
+
+func _kill_rate_20s() -> float:
+	var recent := 0
+	for stamp in _kill_timestamps:
+		if elapsed - stamp <= 20.0:
+			recent += 1
+	return float(recent) / minf(20.0, maxf(1.0, elapsed))
+
+
+## Linha de calibração para o Modo Dev/playtest (não vai para o HUD limpo).
+func director_status_text() -> String:
+	var snap := difficulty_snapshot()
+	return "Diretor: onda %s | ameaça %.1f/%.1f | vivos %d/%d | adaptação ×%.2f | entradas ≤%.1f/s" % [
+		str(snap["wave_label"]), float(snap["alive_threat"]), float(snap["pressure_budget"]),
+		int(snap["alive"]), int(snap["max_enemies"]), float(snap["adaptation"]),
+		float(snap["spawn_rate_cap"]),
+	]
+
+
+## Curva de dificuldade + estado do diretor, expostos para HUD/debug/testes.
+## Etapa 29: HP sobe ×2,05 no progresso (era ×2,9), dano ×1,5 (era ×1,75)
+## e velocidade ×1,18 (era ×1,28); a quantidade é limitada pelo orçamento
+## de ameaça e pelo teto de entradas, não por uma torneira de spawn.
 func difficulty_snapshot() -> Dictionary:
 	var p := progress()
-	var density := float(terrain.get("enemy_density", 1.0)) * _effect("density_multiplier")
-	if expert_mode:
-		density *= EXPERT_DENSITY_MULTIPLIER
+	var wave := PressureDirectorScript.wave_state(elapsed, duration_seconds)
+	var rate_cap := PressureDirectorScript.spawn_rate_cap(p, expert_mode, _density_multiplier(), str(wave["id"]))
 	return {
 		"progress": p,
 		"expert_mode": expert_mode,
 		"mode_id": mode_id,
 		"mode_scale": mode_scale,
-		"spawn_interval": maxf(0.12, lerpf(1.15, 0.30, pow(p, 0.85)) / maxf(0.35, density)),
-		"spawn_batch": mini(5, 1 + int(floor(p * 3.0))),
-		"hp_multiplier": float(terrain.get("enemy_hp_multiplier", 1.0)) * (1.0 + 1.9 * pow(p, 1.15)) * (EXPERT_ENEMY_HP_MULTIPLIER if expert_mode else 1.0) * _effect("enemy_hp_multiplier") * mode_scale,
-		"damage_multiplier": float(terrain.get("enemy_damage_multiplier", 1.0)) * (1.0 + 0.75 * p) * (EXPERT_ENEMY_DAMAGE_MULTIPLIER if expert_mode else 1.0) * _effect("enemy_damage_multiplier") * (1.0 + (mode_scale - 1.0) * 0.6),
-		"speed_multiplier": float(terrain.get("enemy_speed_multiplier", 1.0)) * (1.0 + 0.28 * p) * (EXPERT_ENEMY_SPEED_MULTIPLIER if expert_mode else 1.0) * _effect("enemy_speed_multiplier"),
+		"spawn_interval": 1.0 / maxf(0.1, rate_cap),
+		"spawn_batch": 2 if str(wave["id"]) == "peak" else 1,
+		"spawn_rate_cap": rate_cap,
+		"pressure_budget": pressure_budget(),
+		"alive_threat": alive_threat(),
+		"wave_id": str(wave["id"]),
+		"wave_label": str(wave["label"]),
+		"wave_multiplier": float(wave["multiplier"]),
+		"adaptation": _adaptation,
+		"kill_rate_20s": _kill_rate_20s(),
+		"hp_multiplier": float(terrain.get("enemy_hp_multiplier", 1.0)) * (1.0 + 1.05 * pow(p, 1.1)) * (EXPERT_ENEMY_HP_MULTIPLIER if expert_mode else 1.0) * _effect("enemy_hp_multiplier") * mode_scale,
+		"damage_multiplier": float(terrain.get("enemy_damage_multiplier", 1.0)) * (1.0 + 0.50 * p) * (EXPERT_ENEMY_DAMAGE_MULTIPLIER if expert_mode else 1.0) * _effect("enemy_damage_multiplier") * (1.0 + (mode_scale - 1.0) * 0.6),
+		"speed_multiplier": float(terrain.get("enemy_speed_multiplier", 1.0)) * (1.0 + 0.18 * p) * (EXPERT_ENEMY_SPEED_MULTIPLIER if expert_mode else 1.0) * _effect("enemy_speed_multiplier"),
 		"max_enemies": max_enemies(),
 		"alive": alive_enemy_count(),
 	}
 
 
+## Curva de XP (etapa 29): mais íngreme que a antiga e combinada com XP
+## por abate maior, para o nível esperado (9/14/15/16) ser alcançável sem
+## a build explodir de nível no meio da preparação.
 static func xp_required_for_level(for_level: int) -> int:
 	var l := maxi(1, for_level)
-	return 5 + (l - 1) * 4 + int(floor(pow(float(l - 1), 1.55)))
+	return 9 + (l - 1) * 7 + int(floor(pow(float(l - 1), 1.6)))
 
 
 func add_xp(amount: int) -> void:
@@ -505,7 +572,7 @@ func request_early_summon() -> bool:
 ## pela invocação antecipada. Moderada de propósito: build forte não
 ## trivializa, build fraca não encontra uma parede.
 func boss_level_scale() -> Dictionary:
-	var expected := expected_level_override if expected_level_override > 0 else int(terrain.get("expected_level", 7))
+	var expected := expected_level_override if expected_level_override > 0 else int(terrain.get("expected_level", 11))
 	var level_scale := clampf(
 		1.0 + LEVEL_SCALE_PER_LEVEL * float(level - expected),
 		LEVEL_SCALE_MIN, LEVEL_SCALE_MAX
@@ -589,7 +656,7 @@ func dev_spawn_enemies(count: int) -> int:
 	mark_dev_taint("monstros spawnados pelo Modo Dev")
 	var spawned := 0
 	for i in range(count):
-		if _spawn_one_enemy():
+		if _spawn_one_enemy({"ignore_budget": true}):
 			spawned += 1
 	stats_changed.emit()
 	return spawned
@@ -599,7 +666,7 @@ func dev_spawn_enemies(count: int) -> int:
 func dev_spawn_archetype(archetype: String, elite_modifier: String = "") -> bool:
 	mark_dev_taint("inimigo spawnado pelo Modo Dev")
 	var pos := _dev_spawn_position()
-	return _spawn_enemy_at("forest_slime", pos, {"archetype": archetype, "elite_modifier": elite_modifier})
+	return _spawn_enemy_at("forest_slime", pos, {"archetype": archetype, "elite_modifier": elite_modifier, "ignore_budget": true})
 
 
 func dev_spawn_elite(modifier: String = "") -> bool:
@@ -647,7 +714,7 @@ func alive_elite_count() -> int:
 
 func max_elites() -> int:
 	var cap := 3 if expert_mode or str(terrain.get("id", "")) == "floresta_4" else 2
-	return mini(5, cap + clampi(int(modifier_effects.get("elite_cap_bonus", 0)), 0, 2))
+	return mini(4, cap + clampi(int(modifier_effects.get("elite_cap_bonus", 0)), 0, 2))
 
 
 func event_status_text() -> String:
@@ -700,13 +767,20 @@ func _physics_process(delta: float) -> void:
 		elapsed += delta
 		_update_events(delta)
 		time_remaining = maxf(0.0, duration_seconds - elapsed)
+		_update_director(delta)
 		_spawn_timer -= delta
 		if _spawn_timer <= 0.0:
-			var snap := difficulty_snapshot()
-			_spawn_timer = float(snap["spawn_interval"])
-			for i in range(int(snap["spawn_batch"])):
-				_spawn_one_enemy()
-			stats_changed.emit()
+			_spawn_timer = 0.35
+			var wave := PressureDirectorScript.wave_state(elapsed, duration_seconds)
+			if bool(wave["spawn_allowed"]):
+				var spawned_any := false
+				while _spawn_tokens >= 1.0:
+					if not _spawn_one_enemy():
+						break
+					_spawn_tokens -= 1.0
+					spawned_any = true
+				if spawned_any:
+					stats_changed.emit()
 		if time_remaining <= float(WARNING_SECONDS) and time_remaining > 0.0:
 			var seconds_left := int(ceil(time_remaining))
 			if seconds_left != _last_warning_second:
@@ -715,6 +789,22 @@ func _physics_process(delta: float) -> void:
 		if time_remaining <= 0.0:
 			_begin_transition("timer")
 	_update_separation()
+
+
+## Diretor de pressão: suaviza a adaptação rumo ao alvo do ritmo de
+## abates e recarrega os tokens de entrada até o teto por segundo.
+func _update_director(delta: float) -> void:
+	while not _kill_timestamps.is_empty() and elapsed - _kill_timestamps[0] > 25.0:
+		_kill_timestamps.pop_front()
+	var budget := maxf(1.0, pressure_budget())
+	var target := PressureDirectorScript.adaptation_target(
+		_kill_rate_20s(), elapsed - _last_kill_elapsed,
+		alive_threat() / budget, elapsed)
+	_adaptation = move_toward(_adaptation, target, delta * 0.12)
+	var rate_cap := PressureDirectorScript.spawn_rate_cap(
+		progress(), expert_mode, _density_multiplier(),
+		str(PressureDirectorScript.wave_state(elapsed, duration_seconds)["id"]))
+	_spawn_tokens = minf(3.0, _spawn_tokens + rate_cap * delta)
 
 
 ## Inicia a transição: monstros somem sem XP, gemas continuam coletáveis e
@@ -772,17 +862,58 @@ func _spawn_one_enemy(options: Dictionary = {}) -> bool:
 	spawn_options.erase("pool_entry")
 	spawn_options.erase("position")
 	# Elite raro no spawn comum; eventos/dev podem forçar via options.
+	# Com o jogador atrás (adaptação baixa) nenhum elite novo entra.
 	var elite_start := 30.0 if _effect("elite_chance_multiplier") > 1.5 else 55.0
-	if not spawn_options.has("elite_modifier") and elapsed >= elite_start and alive_elite_count() < max_elites():
+	if not spawn_options.has("elite_modifier") and elapsed >= elite_start \
+			and alive_elite_count() < max_elites() and _adaptation >= 0.70:
 		var terrain_index := 0
 		match str(terrain.get("id", "")):
 			"floresta_2": terrain_index = 1
 			"floresta_3": terrain_index = 2
 			"floresta_4": terrain_index = 3
-		var chance := (0.0035 + float(terrain_index) * 0.0015 + (0.0025 if expert_mode else 0.0)) * _effect("elite_chance_multiplier")
+		var chance := (0.006 + float(terrain_index) * 0.002 + (0.003 if expert_mode else 0.0)) * _effect("elite_chance_multiplier") * (2.0 if _adaptation > 1.05 else 1.0)
 		if _rng.randf() < chance:
-			spawn_options["elite_modifier"] = ELITE_MODIFIER_IDS[_rng.randi_range(0, ELITE_MODIFIER_IDS.size() - 1)]
-	return _spawn_enemy_at(pool_entry, spawn_pos, spawn_options)
+			var modifier: String = ELITE_MODIFIER_IDS[_rng.randi_range(0, ELITE_MODIFIER_IDS.size() - 1)]
+			if _budget_room_for(pool_entry, modifier, spawn_options):
+				spawn_options["elite_modifier"] = modifier
+	if _spawn_enemy_at(pool_entry, spawn_pos, spawn_options):
+		return true
+	# Papel sorteado caro demais para o orçamento restante: tenta a
+	# entrada mais barata do pool antes de desistir da entrada.
+	if bool(spawn_options.get("ignore_budget", false)):
+		return false
+	var cheapest := _cheapest_pool_entry(pool)
+	if cheapest == pool_entry:
+		return false
+	spawn_options.erase("elite_modifier")
+	spawn_options.erase("archetype")
+	return _spawn_enemy_at(cheapest, spawn_pos, spawn_options)
+
+
+func _threat_cost_for(pool_entry: String, elite_modifier: String, archetype_override: String = "") -> float:
+	var archetype := archetype_override if not archetype_override.is_empty() \
+		else RunEnemy.archetype_for_pool(pool_entry)
+	var stats: Dictionary = RunEnemy.ARCHETYPES.get(archetype, RunEnemy.ARCHETYPES["chaser"])
+	return PressureDirectorScript.threat_cost(stats, archetype, elite_modifier)
+
+
+func _budget_room_for(pool_entry: String, elite_modifier: String, options: Dictionary) -> bool:
+	if bool(options.get("ignore_budget", false)):
+		return true
+	var allowance := float(options.get("budget_allowance", 0.0))
+	var cost := _threat_cost_for(pool_entry, elite_modifier, str(options.get("archetype", "")))
+	return alive_threat() + cost <= pressure_budget() + allowance
+
+
+func _cheapest_pool_entry(pool: Array) -> String:
+	var best := str(pool[0])
+	var best_cost := INF
+	for entry in pool:
+		var cost := _threat_cost_for(str(entry), "")
+		if cost < best_cost:
+			best_cost = cost
+			best = str(entry)
+	return best
 
 
 func _spawn_enemy_at(pool_entry: String, spawn_pos: Vector3, options: Dictionary = {}) -> bool:
@@ -791,6 +922,10 @@ func _spawn_enemy_at(pool_entry: String, spawn_pos: Vector3, options: Dictionary
 	if alive_enemy_count() >= max_enemies() and not bool(options.get("ignore_cap", false)):
 		return false
 	var archetype := str(options.get("archetype", RunEnemy.archetype_for_pool(pool_entry)))
+	# Orçamento do diretor: vale para spawn comum, evento (com folga
+	# explícita), elite e invocador. Só o Modo Dev ignora (e marca taint).
+	if not _budget_room_for(pool_entry, str(options.get("elite_modifier", "")), options):
+		return false
 	# Caps por arquétipo evitam horda só de atiradores/invocadores/etc.
 	if ARCHETYPE_CAPS.has(archetype) and not bool(options.get("ignore_archetype_cap", false)):
 		var same := 0
@@ -812,6 +947,7 @@ func _spawn_enemy_at(pool_entry: String, spawn_pos: Vector3, options: Dictionary
 		accent,
 		options
 	)
+	enemy.threat_cost = _threat_cost_for(pool_entry, enemy.elite_modifier, enemy.archetype)
 	if _freeze_timer > 0.0:
 		enemy.freeze(_freeze_timer)
 	_count(encounters_by_archetype, enemy.archetype)
@@ -851,6 +987,10 @@ func _pick_pool_entry(pool: Array) -> String:
 					weight = lerpf(0.18, 0.45, clampf((p - unlock) / 0.35, 0.0, 1.0))
 				"bomber":
 					weight = lerpf(0.35, 0.95, clampf((p - unlock) / 0.45, 0.0, 1.0))
+		# Dominando: dificuldade cresce por composição (papéis especiais),
+		# não por quantidade além do orçamento/cap.
+		if _adaptation > 1.05 and weight > 0.0:
+			weight *= 0.8 if archetype in ["chaser", "swift"] else 1.5
 		weighted.append({"id": entry_id, "weight": weight})
 	var total := 0.0
 	for item in weighted:
@@ -870,13 +1010,13 @@ func _pick_spawn_position() -> Vector3:
 	var best_score := -1.0
 	for attempt in range(14):
 		var angle := _rng.randf() * TAU
-		var dist := _rng.randf_range(25.0, 39.0)
+		var dist := _rng.randf_range(21.0, 32.0)
 		var candidate := _player.global_position + Vector3(cos(angle) * dist, 0.0, sin(angle) * dist)
 		candidate.x = clampf(candidate.x, -64.0, 64.0)
 		candidate.z = clampf(candidate.z, -64.0, 64.0)
 		candidate.y = 0.0
 		var player_dist := Vector2(candidate.x - _player.global_position.x, candidate.z - _player.global_position.z).length()
-		if player_dist < 17.0:
+		if player_dist < 16.0:
 			continue
 		if _is_inside_solid(candidate.x, candidate.z):
 			continue
@@ -995,6 +1135,8 @@ func _on_enemy_died(enemy: RunEnemy) -> void:
 			polish.call("shake", 0.28)
 	if enemy.death_awards:
 		kills += 1
+		_kill_timestamps.append(elapsed)
+		_last_kill_elapsed = elapsed
 		_count(kills_by_archetype, enemy.archetype)
 		if enemy.is_elite:
 			_count(elite_kills_by_modifier, enemy.elite_modifier)
@@ -1007,15 +1149,15 @@ func _on_enemy_died(enemy: RunEnemy) -> void:
 				_complete_event(true)
 		if enemy.is_elite:
 			elites_defeated += 1
-			item_bonus_coins += 12
+			item_bonus_coins += 18
 			drop_item(_random_item_id(), enemy.global_position)
-			announcement.emit("ELITE DERROTADO! +12 moedas e um item", Color(1.0, 0.82, 0.35), 2.0)
+			announcement.emit("ELITE DERROTADO! +18 moedas e um item", Color(1.0, 0.82, 0.35), 2.0)
 		else:
-			var drop_chance := 0.006
+			var drop_chance := 0.010
 			if enemy.archetype in ["tank", "shieldbearer", "summoner"]:
-				drop_chance = 0.018
+				drop_chance = 0.025
 			elif enemy.archetype in ["shooter", "charger", "bomber"]:
-				drop_chance = 0.011
+				drop_chance = 0.016
 			if phase == Phase.PREPARATION and _rng.randf() < drop_chance:
 				drop_item(_random_item_id(), enemy.global_position)
 	_update_objectives()
@@ -1029,7 +1171,7 @@ func _on_enemy_summon_requested(enemy: RunEnemy, count: int) -> void:
 	for other in _enemies:
 		if is_instance_valid(other) and other.active and not other.dying and other.summoner_owner_id == enemy.get_instance_id():
 			owned += 1
-	var to_spawn := mini(count, maxi(0, 4 - owned))
+	var to_spawn := mini(count, maxi(0, 3 - owned))
 	for i in range(to_spawn):
 		var angle := _rng.randf() * TAU
 		var pos := enemy.global_position + Vector3(cos(angle) * 2.2, 0.0, sin(angle) * 2.2)
@@ -1285,11 +1427,14 @@ func start_event(event_id: String, force: bool = false) -> bool:
 			var pos := _pick_spawn_position()
 			if pos == Vector3.INF:
 				pos = _dev_spawn_position(22.0)
+			# Caçada tem folga de orçamento do tamanho de um elite; depois
+			# de entrar, ele conta na ameaça e o diretor segura o resto.
 			_spawn_enemy_at("forest_slime", pos, {
 				"archetype": archetypes[_rng.randi_range(0, archetypes.size() - 1)],
 				"elite_modifier": modifier,
 				"event_id": "hunt",
 				"ignore_archetype_cap": true,
+				"budget_allowance": 14.0,
 			})
 			announcement.emit("EVENTO: CAÇADA!", Color(1.0, 0.82, 0.35), 2.2)
 		"gem_rain":
@@ -1328,6 +1473,7 @@ func _update_events(delta: float) -> void:
 			_spawn_enemy_at("forest_sprite", pos, {
 				"archetype": "swift" if i < 2 else "chaser",
 				"event_id": "swarm",
+				"budget_allowance": 6.0,
 			})
 	elif id == "gem_rain" and _event_spawn_timer <= 0.0:
 		_event_spawn_timer = 0.7
@@ -1360,7 +1506,7 @@ func _complete_event(success: bool) -> void:
 	if success:
 		events_completed += 1
 		_count(events_completed_by_type, id)
-		var coins := 15 if id == "hunt" else 8
+		var coins := 20 if id == "hunt" else 12
 		item_bonus_coins += coins
 		drop_item(_random_item_id(), _player.global_position + Vector3(2.5, 0.0, 0.0))
 		announcement.emit("EVENTO COMPLETO! +%d moedas e um item" % coins, Color(0.55, 1.0, 0.65), 2.4)

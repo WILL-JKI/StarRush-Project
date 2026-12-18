@@ -319,20 +319,21 @@ Regras propostas:
 
 # Direção para balanceamento e itens comuns
 
-## Pressão da horda
+## Pressão da horda — implementado na etapa 29
 
-- Trocar spawn contínuo por **orçamento de ameaça**: cada inimigo custa pontos conforme vida, velocidade, dano e papel.
-- Ondas com picos e respiros, em vez de torneira infinita.
-- Cap de vivos menor e legível; dificuldade cresce por composição, elites e padrões, não apenas quantidade.
-- Se o jogador está atrás no ritmo de abates, o diretor reduz novas entradas e oferece janela de recuperação; se está dominando, aumenta composição/ameaça sem ultrapassar o cap.
-- XP e moedas precisam acompanhar a nova quantidade para não punir a economia.
+- ✅ Spawn contínuo trocado por **orçamento de ameaça**: cada inimigo custa pontos conforme vida, velocidade, dano e papel (`core/pressure_director.gd`).
+- ✅ Ondas de 75s com pico e respiro, em vez de torneira infinita; teto de entradas ≤2,3/s.
+- ✅ Cap de vivos menor e legível (52/64/72/80, teto duro 80); dificuldade cresce por composição, elites e padrões.
+- ✅ Atrás no ritmo de abates, o diretor reduz entradas e abre janela de recuperação; dominando, aumenta composição/ameaça sem ultrapassar caps.
+- ✅ XP por abate, curva de nível e moedas de elite/evento acompanharam a nova quantidade.
+- Detalhes e números: `docs/BALANCE_PRESSURE_DIRECTOR.md`. Resta calibrar a sensação no playtest (respiro, adaptação, densidade do pico).
 
-## Duração do boss
+## Duração do boss — implementado na etapa 29
 
-- Floresta 1: aproximadamente 60–90 segundos com build esperada.
-- Demais terrenos: aproximadamente 90–150 segundos.
-- Aumentar vida sozinho não basta: fases, janelas de dano, invocações controladas e ataques que cobram a build devem sustentar a duração.
-- Invocação antecipada deve continuar arriscada, sem transformar o boss em esponja injusta.
+- ✅ Floresta 1: ~69s calculados com build esperada (alvo 60–90s).
+- ✅ Demais terrenos: ~111–123s calculados (alvo 90–150s), contando refill do Destroyer, duas barras das Irmãs e âncoras/exposição da Vesper.
+- ✅ Fases, janelas de dano e invocações controladas existentes sustentam a duração; HP foi recalibrado pelo modelo de DPS/uptime, sem redesenho.
+- ✅ Invocação antecipada segue arriscada (até +6% HP e nível abaixo do esperado), sem esponja injusta.
 
 ## Itens comuns acumuláveis
 

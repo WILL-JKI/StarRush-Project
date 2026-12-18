@@ -9,8 +9,8 @@ class_name VesperAnchor
 signal broken(anchor: VesperAnchor)
 signal restored(anchor: VesperAnchor)
 
-var max_hp: float = 260.0
-var current_hp: float = 260.0
+var max_hp: float = 1800.0
+var current_hp: float = 1800.0
 var active: bool = true
 var broken_state: bool = false
 var respawn_seconds: float = 14.0

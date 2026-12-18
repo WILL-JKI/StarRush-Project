@@ -26,7 +26,7 @@ signal phase_changed(phase: int)
 @export var body_radius: float = 1.25
 
 @export_group("Combat")
-@export var max_hp: float = 2400.0:
+@export var max_hp: float = 26000.0:
 	get:
 		return _health.max_hp if _health != null else _initial_max_hp
 	set(value):
@@ -66,7 +66,7 @@ var phase: int:
 var size_scale: float = 1.0
 var target_player: Node3D
 
-var _initial_max_hp: float = 2400.0
+var _initial_max_hp: float = 26000.0
 
 @onready var _health: Node = $Health
 @onready var _body: Node3D = $Body
