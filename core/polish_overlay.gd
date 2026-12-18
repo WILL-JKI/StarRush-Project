@@ -1715,6 +1715,27 @@ func _refresh_items() -> void:
 		_items_list.add_child(empty)
 	for row in rows:
 		_items_list.add_child(_build_item_row(build, row, locale))
+	if build.has_method("amulet_inventory"):
+		var amulet_rows: Array = build.call("amulet_inventory", locale)
+		var amulet_header := Label.new()
+		amulet_header.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		amulet_header.add_theme_font_size_override("font_size", 15)
+		amulet_header.add_theme_color_override("font_color", Color(1.0, 0.84, 0.45))
+		amulet_header.text = _t("AMULETOS (%d/3) — benefício sempre com custo", "AMULETS (%d/3) — every benefit has a cost") % amulet_rows.size()
+		_items_list.add_child(amulet_header)
+		if amulet_rows.is_empty():
+			var none := Label.new()
+			none.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			none.add_theme_font_size_override("font_size", 13)
+			none.text = _t("Nenhum amuleto ainda. Altares abrem durante a preparação (1º por volta de 60–90s): escolha 1 entre 3 ou recuse por moedas/XP.", "No amulets yet. Altars open during preparation (first around 60–90s): choose 1 of 3 or refuse for coins/XP.")
+			_items_list.add_child(none)
+		for row in amulet_rows:
+			var line := Label.new()
+			line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			line.custom_minimum_size = Vector2(660, 0)
+			line.add_theme_font_size_override("font_size", 13)
+			line.text = "%s %s (%s)\n✓ %s\n✗ %s" % [str(row.get("icon", "◇")), str(row.get("name", "")), str(row.get("rarity", "")), str(row.get("benefit", "")), str(row.get("cost", ""))]
+			_items_list.add_child(line)
 	if mixed_btn != null:
 		var preview: Array = build.call("trade_preview")
 		var preview_text := ""
@@ -1856,6 +1877,9 @@ Telegraph amarelo/vermelho = saia da área ou pule/dash. Círculo verde/ciano = 
 
 TERRENOS E OBJETIVOS
 Cada Floresta tem props, hazard e 3 objetivos secundários opcionais no HUD. Poças de Geleia desaceleram; Conduítes descarregam após telegraph; Círculos do Compasso buffam dano/cadência; sombra do Eclipse desacelera e luz acelera. Objetivos pagam moedas bônus e nunca bloqueiam o próximo terreno.
+
+AMULETOS
+Durante a preparação, altares oferecem 1 amuleto entre 3 (ou recuse por moedas/XP). Limite de 3 por run, sem repetir; com slots cheios dá para substituir. Todo amuleto tem benefício E custo reais — leia os dois antes de aceitar. Elites, objetivos e eventos podem antecipar o próximo altar, mas nunca interrompem o boss.
 
 MODOS
 Normal: um terreno + boss. Desafio Diário (após Floresta 1): seed da data fixa terreno/personagem/modificadores/cartas; bônus de 150 só na 1ª vitória do dia, repetir é treino. Boss Rush (após as 4 Florestas): 4 bosses em sequência com preparação curta, build mantida e cura parcial. Endless (após Floresta 4): ciclos de 3min + boss com escala crescente; sobreviva o máximo."""

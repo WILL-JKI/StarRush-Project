@@ -3,11 +3,11 @@
 Documento de design criado em 18/12/2026 para revisão do Will; copiado
 para o repo na etapa local 28 (`feat/design-catalog`, ainda não publicada).
 
-> Estado (etapa 32): o **Chicote de Invocação virou jogável** (loja,
-> 340 moedas, exige Floresta 1; qualquer personagem; `docs/SUMMONING_WHIP.md`).
-> Os demais itens seguem como na etapa 28: 5 personagens, 7 armas/classes
-> e 15 amuletos catalogados em `core/design_catalog.gd`, com Nilo, Sable,
-> as outras 6 armas/classes e os amuletos como prévia **em breve** no códice
+> Estado (etapa 37): o **Chicote de Invocação virou jogável** (etapa 32;
+> loja, 340 moedas, exige Floresta 1; `docs/SUMMONING_WHIP.md`) e os
+> **15 amuletos viraram funcionais** (etapa 37; números finais, fontes,
+> caps e desvios em `docs/AMULETS.md`). Seguem como prévia **em breve**
+> no códice apenas Nilo, Sable e as outras 6 armas/classes
 > (`available=false`/`playable=false`/`coming_soon=true`, fora de
 > loja/seleção/save/pool/run). Tsuba (inicial), Yuna (loja, 300 moedas) e
 > Bram (loja após a Floresta 2, 450 moedas) já são jogáveis pelos sistemas

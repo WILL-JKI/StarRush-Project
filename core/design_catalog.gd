@@ -6,8 +6,10 @@ class_name DesignCatalog
 ##
 ## Tsuba/Yuna/Bram já são jogáveis pelos catálogos existentes e o
 ## Chicote de Invocação virou jogável na etapa 32 (loja, 340 moedas,
-## exige Floresta 1; `core/summoning_whip.gd`). Nilo/Sable, as outras
-## 6 armas/classes e os 15 amuletos seguem placeholder seguro:
+## exige Floresta 1; `core/summoning_whip.gd`) e os 15 amuletos
+## viraram funcionais na etapa 37 (`core/amulet_catalog.gd`, fonte dos
+## números finais; ver `docs/AMULETS.md`). Nilo/Sable e as outras
+## 6 armas/classes seguem placeholder seguro:
 ## `available=false`, `playable=false`, `coming_soon=true`, só prévia
 ## "em breve" no códice, fora de loja/seleção/save/pool/run.
 ##
@@ -191,7 +193,7 @@ const AMULETS: Array[Dictionary] = [
 		"rarity": "raro",
 		"synergies": "Bram • Espada Longa • Martelo Sísmico • builds com escudo",
 		"balance_risk": "Pode virar escolha obrigatória se defesa/escudo anular o custo.",
-		"available": false, "playable": false, "coming_soon": true, "status": "coming_soon",
+		"available": true, "playable": true, "coming_soon": false, "status": "functional",
 	},
 	{
 		"id": "imperfect_clone",
@@ -201,7 +203,7 @@ const AMULETS: Array[Dictionary] = [
 		"rarity": "épico",
 		"synergies": "Arco de Prisma • Chicote de Invocação • procs por acerto",
 		"balance_risk": "Performance e explosão de efeitos por acerto; exige caps de proc.",
-		"available": false, "playable": false, "coming_soon": true, "status": "coming_soon",
+		"available": true, "playable": true, "coming_soon": false, "status": "functional",
 	},
 	{
 		"id": "blood_pact",
@@ -211,7 +213,7 @@ const AMULETS: Array[Dictionary] = [
 		"rarity": "raro",
 		"synergies": "Chicote de Invocação • regeneração • escudo • Bram",
 		"balance_risk": "Sustain excessivo pode apagar o custo.",
-		"available": false, "playable": false, "coming_soon": true, "status": "coming_soon",
+		"available": true, "playable": true, "coming_soon": false, "status": "functional",
 	},
 	{
 		"id": "short_leash",
@@ -221,7 +223,7 @@ const AMULETS: Array[Dictionary] = [
 		"rarity": "incomum",
 		"synergies": "Guardião do Chicote • builds defensivas",
 		"balance_risk": "Combinado com outros custos, pode deixar o jogador lento demais para telegraphs.",
-		"available": false, "playable": false, "coming_soon": true, "status": "coming_soon",
+		"available": true, "playable": true, "coming_soon": false, "status": "functional",
 	},
 	{
 		"id": "glass_heart",
@@ -231,7 +233,7 @@ const AMULETS: Array[Dictionary] = [
 		"rarity": "raro",
 		"synergies": "Sable • Ferrão do Eclipse • Adagas Gêmeas",
 		"balance_risk": "Crítico alto demais pode derreter boss sem interação.",
-		"available": false, "playable": false, "coming_soon": true, "status": "coming_soon",
+		"available": true, "playable": true, "coming_soon": false, "status": "functional",
 	},
 	{
 		"id": "lead_boots",
@@ -241,7 +243,7 @@ const AMULETS: Array[Dictionary] = [
 		"rarity": "incomum",
 		"synergies": "Bram • Martelo Sísmico • Espada Longa defensiva",
 		"balance_risk": "Mobilidade baixa pode frustrar mais do que desafiar.",
-		"available": false, "playable": false, "coming_soon": true, "status": "coming_soon",
+		"available": true, "playable": true, "coming_soon": false, "status": "functional",
 	},
 	{
 		"id": "cracked_hourglass",
@@ -251,7 +253,7 @@ const AMULETS: Array[Dictionary] = [
 		"rarity": "raro",
 		"synergies": "Especiais frequentes • Ferrão do Eclipse • Adagas Gêmeas • Cajado de Marés agressivo",
 		"balance_risk": "Loops de invulnerabilidade/dash precisam de teto.",
-		"available": false, "playable": false, "coming_soon": true, "status": "coming_soon",
+		"available": true, "playable": true, "coming_soon": false, "status": "functional",
 	},
 	{
 		"id": "living_magnet",
@@ -261,7 +263,7 @@ const AMULETS: Array[Dictionary] = [
 		"rarity": "incomum",
 		"synergies": "Tsuba • builds de área • Matilha",
 		"balance_risk": "Atração inimiga pode gerar acúmulo e piorar performance.",
-		"available": false, "playable": false, "coming_soon": true, "status": "coming_soon",
+		"available": true, "playable": true, "coming_soon": false, "status": "functional",
 	},
 	{
 		"id": "hungry_mirror",
@@ -271,7 +273,7 @@ const AMULETS: Array[Dictionary] = [
 		"rarity": "raro",
 		"synergies": "Bram • escudo • Martelo Sísmico",
 		"balance_risk": "Refletir dano de boss precisa de teto para não virar estratégia passiva.",
-		"available": false, "playable": false, "coming_soon": true, "status": "coming_soon",
+		"available": true, "playable": true, "coming_soon": false, "status": "functional",
 	},
 	{
 		"id": "executioners_eye",
@@ -281,7 +283,7 @@ const AMULETS: Array[Dictionary] = [
 		"rarity": "incomum",
 		"synergies": "Espada Longa Carrasco • Arco Perfurador • Sable",
 		"balance_risk": "Pode acelerar demais o fim de lutas de boss; eficácia reduzida em boss.",
-		"available": false, "playable": false, "coming_soon": true, "status": "coming_soon",
+		"available": true, "playable": true, "coming_soon": false, "status": "functional",
 	},
 	{
 		"id": "thorn_crown",
@@ -291,7 +293,7 @@ const AMULETS: Array[Dictionary] = [
 		"rarity": "raro",
 		"synergies": "Yuna • Adagas Gêmeas • Ferrão do Eclipse",
 		"balance_risk": "Custo precisa ser legível para não parecer bug de dano.",
-		"available": false, "playable": false, "coming_soon": true, "status": "coming_soon",
+		"available": true, "playable": true, "coming_soon": false, "status": "functional",
 	},
 	{
 		"id": "broken_moon",
@@ -301,7 +303,7 @@ const AMULETS: Array[Dictionary] = [
 		"rarity": "épico",
 		"synergies": "Jogadores que planejam janelas de ataque/defesa",
 		"balance_risk": "Complexidade de leitura; exige ícone e som claros.",
-		"available": false, "playable": false, "coming_soon": true, "status": "coming_soon",
+		"available": true, "playable": true, "coming_soon": false, "status": "functional",
 	},
 	{
 		"id": "bottomless_purse",
@@ -311,7 +313,7 @@ const AMULETS: Array[Dictionary] = [
 		"rarity": "raro",
 		"synergies": "Economia • troca de itens • runs longas",
 		"balance_risk": "Pode quebrar a economia se venda/troca não tiver limites.",
-		"available": false, "playable": false, "coming_soon": true, "status": "coming_soon",
+		"available": true, "playable": true, "coming_soon": false, "status": "functional",
 	},
 	{
 		"id": "true_name",
@@ -321,7 +323,7 @@ const AMULETS: Array[Dictionary] = [
 		"rarity": "épico",
 		"synergies": "Chicote de Invocação • Arco Perfurador • Nilo",
 		"balance_risk": "Dano concentrado contra boss precisa de cap e janelas.",
-		"available": false, "playable": false, "coming_soon": true, "status": "coming_soon",
+		"available": true, "playable": true, "coming_soon": false, "status": "functional",
 	},
 	{
 		"id": "last_coin",
@@ -331,7 +333,7 @@ const AMULETS: Array[Dictionary] = [
 		"rarity": "épico",
 		"synergies": "Builds de risco • primeira tentativa em terreno novo",
 		"balance_risk": "Pode virar item obrigatório; fonte rara e custo real.",
-		"available": false, "playable": false, "coming_soon": true, "status": "coming_soon",
+		"available": true, "playable": true, "coming_soon": false, "status": "functional",
 	},
 ]
 
@@ -422,5 +424,9 @@ static func validate() -> Array[String]:
 	for character_id in ["nilo", "sable"]:
 		if is_playable_character(character_id):
 			errors.append("placeholder jogável: " + character_id)
+	for amulet in AMULETS:
+		if not bool(amulet.get("available", false)) or not bool(amulet.get("playable", false)) \
+				or bool(amulet.get("coming_soon", true)):
+			errors.append("amuleto deveria estar funcional (etapa 37): " + str(amulet.get("id", "")))
 	return errors
 

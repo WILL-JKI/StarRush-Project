@@ -8,7 +8,8 @@ extends Node
 ## Autoload "MetaProgression" (carrega antes do DevMode, que sincroniza os
 ## desbloqueios de terreno a partir daqui).
 ##
-## Formato do save (JSON, `version` atual = 4; saves v1/v2/v3 migram):
+## Formato do save (JSON, `version` atual = 4; saves antigos migram
+## por padrões — amuletos da etapa 37 entram como stats novos):
 ## {
 ##   "version": 1,
 ##   "coins": int,
@@ -40,6 +41,7 @@ const AchievementCatalogScript := preload("res://core/achievement_catalog.gd")
 const UpgradeCatalogScript := preload("res://core/upgrade_catalog.gd")
 const GameModeCatalogScript := preload("res://core/game_mode_catalog.gd")
 const WeaponCatalogScript := preload("res://core/weapon_catalog.gd")
+const AmuletCatalogScript := preload("res://core/amulet_catalog.gd")
 
 const SAVE_VERSION := 4
 const DEFAULT_SAVE_PATH := "user://starrush_save.json"
@@ -118,6 +120,9 @@ static func default_stats() -> Dictionary:
 		"kills_by_archetype": {}, "encounters_by_archetype": {},
 		"elite_kills_by_modifier": {}, "elite_encounters_by_modifier": {},
 		"items_by_id": {}, "events_by_type": {},
+		"amulets_offered": 0, "amulets_accepted": 0, "amulets_refused": 0,
+		"amulets_replaced": 0, "amulets_destroyed": 0, "last_coin_uses": 0,
+		"amulets_by_id": {}, "amulet_offers_by_source": {},
 		"abilities_used": {}, "synergies_used": {}, "evolutions_used": {},
 	}
 
@@ -338,8 +343,21 @@ func _sanitize_history_entry(entry: Dictionary) -> Dictionary:
 		"modifier_ids": _string_array(entry.get("modifier_ids", [])),
 		"score": maxi(0, int(entry.get("score", 0))),
 		"daily_bonus_coins": maxi(0, int(entry.get("daily_bonus_coins", 0))),
+		"amulet_ids": _sanitize_amulet_ids(entry.get("amulet_ids", [])),
+		"amulets_accepted": maxi(0, int(entry.get("amulets_accepted", 0))),
+		"amulets_refused": maxi(0, int(entry.get("amulets_refused", 0))),
 	}
 
+
+
+func _sanitize_amulet_ids(value: Variant) -> Array:
+	var result: Array = []
+	if value is Array:
+		for entry in value:
+			var amulet_id := str(entry)
+			if AmuletCatalogScript.has_amulet(amulet_id) and not result.has(amulet_id):
+				result.append(amulet_id)
+	return result
 
 
 ## Seleção de arma é por personagem. Save antigo/inválido cai para a arma
@@ -685,6 +703,8 @@ func achievement_metric_value(metric: String) -> float:
 				var weapon_entry: Dictionary = weapon_map[weapon_id] if weapon_map[weapon_id] is Dictionary else {}
 				total += maxi(0, int(weapon_entry.get("victories", 0)))
 			return float(total)
+		"distinct_amulets":
+			return float((stats.get("amulets_by_id", {}) as Dictionary).size())
 		"distinct_synergies":
 			return float((stats.get("synergies_used", {}) as Dictionary).size())
 		"distinct_evolutions":
@@ -891,6 +911,14 @@ func codex_entry_state(category: String, entry_id: String) -> Dictionary:
 				weapon_runs, weapon_victories, weapon_defeats, weapon_kills, weapon_best,
 				" • EQUIPADA" if unlocked and selected_weapon_id() == entry_id else "",
 			]
+		"amulets":
+			var amulet_id := entry_id.trim_prefix("amulet_")
+			var entry: Dictionary = (stats.get("amulets_by_id", {}) as Dictionary).get(amulet_id, {}) \
+				if (stats.get("amulets_by_id", {}) as Dictionary).get(amulet_id, {}) is Dictionary else {}
+			var accepted := maxi(0, int(entry.get("accepted", 0)))
+			unlocked = accepted > 0
+			counters = "Aceito em %d run(s) • vitórias carregando %d" % [
+				accepted, maxi(0, int(entry.get("victories", 0)))]
 	return {"unlocked": unlocked, "counters": counters}
 
 
@@ -1216,6 +1244,28 @@ func _record_build_usage(result: Dictionary) -> void:
 		# sem stack correspondente, sem duplicar quando os dois existem.
 		if int(stacks.get(str(evolution_id), 0)) <= 0:
 			_add_counter("evolutions_used", str(evolution_id))
+	_record_amulet_usage(result)
+
+
+## Amuletos (etapa 37): meta só registra descoberta/estatística —
+## nenhum amuleto atravessa runs normais pelo save.
+func _record_amulet_usage(result: Dictionary) -> void:
+	var amulets: Dictionary = result.get("amulets", {}) if result.get("amulets", {}) is Dictionary else {}
+	stats["amulets_offered"] = int(stats.get("amulets_offered", 0)) + maxi(0, int(amulets.get("offers_seen", 0)))
+	stats["amulets_accepted"] = int(stats.get("amulets_accepted", 0)) + maxi(0, int(amulets.get("accepted", 0)))
+	stats["amulets_refused"] = int(stats.get("amulets_refused", 0)) + maxi(0, int(amulets.get("refused", 0)))
+	stats["amulets_replaced"] = int(stats.get("amulets_replaced", 0)) + maxi(0, int(amulets.get("replaced", 0)))
+	stats["amulets_destroyed"] = int(stats.get("amulets_destroyed", 0)) + maxi(0, int(amulets.get("destroyed", 0)))
+	if bool(amulets.get("last_coin_used", false)):
+		stats["last_coin_uses"] = int(stats.get("last_coin_uses", 0)) + 1
+	_merge_counter_map("amulet_offers_by_source", result.get("amulet_offers_by_source", {}))
+	# Descoberta = amuleto carregado ao fim da run (aceitos que foram
+	# substituídos/destruídos contam nos totais acima).
+	for amulet_id in _sanitize_amulet_ids(result.get("amulet_ids", [])):
+		var entry := _nested_entry(stats, "amulets_by_id", str(amulet_id))
+		entry["accepted"] = int(entry.get("accepted", 0)) + 1
+		if bool(result.get("victory", false)):
+			entry["victories"] = int(entry.get("victories", 0)) + 1
 
 
 func _push_run_history(result: Dictionary, total_coins: int, daily_bonus_coins: int = 0) -> void:
@@ -1248,6 +1298,9 @@ func _push_run_history(result: Dictionary, total_coins: int, daily_bonus_coins: 
 		"modifier_ids": result.get("modifier_ids", []),
 		"score": int(result.get("score", 0)),
 		"daily_bonus_coins": daily_bonus_coins,
+		"amulet_ids": result.get("amulet_ids", []),
+		"amulets_accepted": int((result.get("amulets", {}) as Dictionary).get("accepted", 0)) if result.get("amulets", {}) is Dictionary else 0,
+		"amulets_refused": int((result.get("amulets", {}) as Dictionary).get("refused", 0)) if result.get("amulets", {}) is Dictionary else 0,
 	})
 	run_history.push_front(entry)
 	while run_history.size() > MAX_RUN_HISTORY:

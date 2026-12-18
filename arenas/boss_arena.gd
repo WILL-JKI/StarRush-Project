@@ -5,6 +5,8 @@ const TerrainCatalog := preload("res://arenas/terrain_catalog.gd")
 const RunManagerScript := preload("res://core/run_manager.gd")
 const RunBuildScript := preload("res://core/run_build.gd")
 const LevelUpUIScript := preload("res://core/level_up_ui.gd")
+const AmuletChoiceUIScript := preload("res://core/amulet_choice_ui.gd")
+const AmuletCatalogScript := preload("res://core/amulet_catalog.gd")
 const TerrainIdentityScript := preload("res://arenas/terrain_identity.gd")
 const GameModeCatalogScript := preload("res://core/game_mode_catalog.gd")
 const ShopCatalogScript := preload("res://core/shop_catalog.gd")
@@ -87,6 +89,11 @@ var _whip_label: Label
 var _whip_path_panel: PanelContainer
 var _whip_path_open: bool = false
 var _mouse_mode_before_whip_path: int = Input.MOUSE_MODE_CAPTURED
+# Amuletos funcionais (etapa 37): escolha pausada em fila segura.
+var amulet_choice_ui: AmuletChoiceUI
+var _amulet_choice_open: bool = false
+var _amulet_choice_source: String = ""
+var _mouse_mode_before_amulet: int = Input.MOUSE_MODE_CAPTURED
 var _early_arm_timer: float = 0.0
 var _transition_timer: float = 0.0
 var _spawn_ring: MeshInstance3D
@@ -369,8 +376,11 @@ func _start_run() -> void:
 	_ensure_build_and_ui()
 	get_tree().paused = false
 	_level_up_open = false
+	_amulet_choice_open = false
 	if level_up_ui != null:
 		level_up_ui.close()
+	if amulet_choice_ui != null:
+		amulet_choice_ui.close()
 	if run_manager == null:
 		run_manager = RunManagerScript.new() as RunManager
 		run_manager.name = "RunManager"
@@ -381,6 +391,7 @@ func _start_run() -> void:
 		run_manager.level_up.connect(_on_run_level_up)
 		run_manager.announcement.connect(_on_run_announcement)
 		run_manager.event_changed.connect(_update_run_hud)
+		run_manager.amulet_offer_queued.connect(_on_amulet_offer_queued)
 	if boss != null and is_instance_valid(boss):
 		boss.queue_free()
 	boss = null
@@ -691,10 +702,16 @@ func _ensure_build_and_ui() -> void:
 		level_up_ui.restart_requested.connect(_restart_encounter)
 		level_up_ui.reroll_requested.connect(_on_level_up_reroll)
 		level_up_ui.ban_requested.connect(_on_level_up_ban)
+	if amulet_choice_ui == null:
+		amulet_choice_ui = AmuletChoiceUIScript.new() as AmuletChoiceUI
+		amulet_choice_ui.name = "AmuletChoiceUI"
+		add_child(amulet_choice_ui)
+		amulet_choice_ui.choice_selected.connect(_on_amulet_choice)
+		amulet_choice_ui.refused.connect(_on_amulet_refused)
 
 
 func _try_open_level_up() -> void:
-	if _level_up_open or _run_ended or run_manager == null or run_build == null:
+	if _level_up_open or _amulet_choice_open or _whip_path_open or _run_ended or run_manager == null or run_build == null:
 		return
 	if run_manager.pending_level_ups <= 0:
 		return
@@ -768,15 +785,102 @@ func _on_level_up_choice(upgrade_id: String) -> void:
 	Input.mouse_mode = _mouse_mode_before_level_up
 	_set_gameplay_hud_visible(true)
 	_update_run_hud()
-	_try_open_whip_path.call_deferred()
+	_try_open_amulet_choice.call_deferred()
+
+
+
+# ------------------------------------------------ amuletos funcionais (37)
+func _on_amulet_offer_queued(_source: String) -> void:
+	_try_open_amulet_choice.call_deferred()
+
+
+## Fila segura: level-up e caminho do Chicote têm prioridade; boss em
+## andamento nunca é interrompido (oferta só nasce na preparação e, se
+## a transição começar com ela pendente, ela abre no respiro).
+func _try_open_amulet_choice() -> void:
+	if _amulet_choice_open or _level_up_open or _whip_path_open or _run_ended:
+		return
+	if run_manager == null or run_build == null or amulet_choice_ui == null:
+		return
+	if run_manager.pending_amulet_offers.is_empty():
+		return
+	if run_manager.pending_level_ups > 0 or run_build.whip_path_choice_due():
+		if run_manager.pending_level_ups > 0:
+			_try_open_level_up()
+		else:
+			_try_open_whip_path()
+		return
+	if run_manager.phase == RunManager.Phase.BOSS \
+			or run_manager.phase == RunManager.Phase.DEFEATED \
+			or run_manager.phase == RunManager.Phase.VICTORY:
+		return
+	if float(player.get("current_hp")) <= 0.0:
+		return
+	var source := run_manager.consume_amulet_offer()
+	if source.is_empty():
+		return
+	_amulet_choice_source = source
+	_amulet_choice_open = true
+	_mouse_mode_before_amulet = Input.mouse_mode
+	run_build.note_amulet_offer()
+	_set_gameplay_hud_visible(false)
+	get_tree().paused = true
+	amulet_choice_ui.open_offers(
+		run_build.draw_amulet_offers(3), run_build.amulets, source,
+		run_manager.amulet_refusal_reward())
+	_update_run_hud()
+
+
+func _finish_amulet_choice() -> void:
+	_amulet_choice_open = false
+	_amulet_choice_source = ""
+	if _run_ended:
+		get_tree().paused = false
+		return
+	if run_manager != null and run_manager.pending_level_ups > 0:
+		_try_open_level_up()
+		return
+	get_tree().paused = false
+	Input.mouse_mode = _mouse_mode_before_amulet
+	_set_gameplay_hud_visible(true)
+	_update_run_hud()
+	if run_build != null and run_build.whip_path_choice_due():
+		_try_open_whip_path.call_deferred()
+	elif run_manager != null and not run_manager.pending_amulet_offers.is_empty():
+		_try_open_amulet_choice.call_deferred()
+
+
+func _on_amulet_choice(amulet_id: String, replace_id: String) -> void:
+	if not _amulet_choice_open or run_build == null:
+		return
+	var outcome := run_build.grant_amulet(amulet_id, replace_id)
+	var audio := get_node_or_null("/root/AudioManager")
+	if audio != null:
+		audio.call("play_sfx", "choice", 1.12 if bool(outcome.get("ok", false)) else 0.7)
+	if bool(outcome.get("ok", false)):
+		var amulet := AmuletCatalogScript.get_amulet(amulet_id)
+		_show_banner("◇ Amuleto: %s %s" % [str(amulet.get("icon", "◇")), str(amulet.get("name_pt", amulet_id))],
+			amulet.get("color", Color(1.0, 0.84, 0.45)), 2.6, 65, "amulet")
+	_finish_amulet_choice()
+
+
+func _on_amulet_refused() -> void:
+	if not _amulet_choice_open or run_build == null or run_manager == null:
+		return
+	run_build.note_amulet_refused()
+	run_manager.grant_amulet_refusal()
+	_finish_amulet_choice()
 
 
 func _close_level_up_for_end() -> void:
 	_level_up_open = false
+	_amulet_choice_open = false
 	_close_whip_path_for_end()
 	get_tree().paused = false
 	if level_up_ui != null:
 		level_up_ui.close()
+	if amulet_choice_ui != null:
+		amulet_choice_ui.close()
 
 
 ## Fila única de banners (etapa 30): prioridade maior interrompe menor;
@@ -1085,7 +1189,7 @@ func _build_whip_hud() -> void:
 
 
 func _try_open_whip_path() -> void:
-	if _whip_path_open or _level_up_open or _run_ended or run_build == null:
+	if _whip_path_open or _level_up_open or _amulet_choice_open or _run_ended or run_build == null:
 		return
 	if run_manager == null or run_manager.pending_level_ups > 0:
 		return
@@ -1117,6 +1221,7 @@ func _choose_whip_path(new_path: String) -> void:
 	_show_banner("≋ Caminho escolhido: %s" % ("Matilha" if new_path == "pack" else "Guardião"),
 		Color(0.55, 1.0, 0.85), 2.4, 60, "whip_path")
 	_update_run_hud()
+	_try_open_amulet_choice.call_deferred()
 
 
 func _close_whip_path_for_end() -> void:
@@ -1128,7 +1233,7 @@ func _close_whip_path_for_end() -> void:
 func _update_whip_hud() -> void:
 	if _whip_panel == null or run_build == null:
 		return
-	var show := not _run_ended and not _level_up_open and not _whip_path_open \
+	var show := not _run_ended and not _level_up_open and not _amulet_choice_open and not _whip_path_open \
 		and run_build.weapon_id() == "summoning_whip"
 	_whip_panel.visible = show
 	if not show:
@@ -1188,7 +1293,7 @@ func _apply_hud_panel_style(panel: PanelContainer, alpha: float = 0.62, margin: 
 
 
 func _set_gameplay_hud_visible(visible_now: bool) -> void:
-	var show := visible_now and not _run_ended and not _level_up_open
+	var show := visible_now and not _run_ended and not _level_up_open and not _amulet_choice_open and not _amulet_choice_open
 	($HUD/PlayerPanel as Control).visible = show
 	if _timer_panel != null:
 		_timer_panel.visible = show and run_manager != null and run_manager.phase == RunManager.Phase.PREPARATION
@@ -1227,9 +1332,9 @@ func _layout_top_hud() -> void:
 	_apply_hud_panel_style(boss_panel, 0.62, 8.0)
 	var boss_phase := run_manager != null and run_manager.phase in [RunManager.Phase.TRANSITION, RunManager.Phase.BOSS]
 	if _timer_panel != null:
-		_timer_panel.visible = not _run_ended and not _level_up_open and not boss_phase \
+		_timer_panel.visible = not _run_ended and not _level_up_open and not _amulet_choice_open and not boss_phase \
 			and run_manager != null and run_manager.phase == RunManager.Phase.PREPARATION
-	boss_panel.visible = not _run_ended and not _level_up_open and boss_phase and boss != null
+	boss_panel.visible = not _run_ended and not _level_up_open and not _amulet_choice_open and boss_phase and boss != null
 	# Banner abaixo de timer/boss, nunca sobre os painéis.
 	result_label.anchor_left = 0.5
 	result_label.anchor_top = 0.0
@@ -1458,7 +1563,7 @@ func _update_objectives_hud() -> void:
 	if show_summary:
 		_set_label_text(_objective_summary_label, "✓ Objetivos %d/%d" % [completed_count, states.size()])
 		visible_rows = 1
-	_objectives_panel.visible = not _run_ended and not _level_up_open and not states.is_empty()
+	_objectives_panel.visible = not _run_ended and not _level_up_open and not _amulet_choice_open and not states.is_empty()
 	_objectives_panel.offset_top = -float(38 + visible_rows * 20)
 
 
@@ -1503,7 +1608,7 @@ func _update_build_chips() -> void:
 		if not _known_synergy_ids.has(synergy_id):
 			_known_synergy_ids[synergy_id] = true
 			_show_banner("★ Sinergia: %s" % str(synergy.get("name", "")), Color(0.55, 1.0, 0.72), 2.2, 55, "synergy_" + synergy_id)
-	_build_chips_box.visible = not _run_ended and not _level_up_open and not chips.is_empty()
+	_build_chips_box.visible = not _run_ended and not _level_up_open and not _amulet_choice_open and not chips.is_empty()
 
 
 func _hazard_short_text() -> String:
@@ -1556,7 +1661,7 @@ func _update_context_status() -> void:
 	_set_label_text(_bonus_label, "● +%d bônus" % bonus)
 	_bonus_label.visible = bonus > 0
 	var lines := (2 if has_event else 0) + (1 if _hazard_label.visible else 0) + (1 if bonus > 0 else 0)
-	_status_panel.visible = not _run_ended and not _level_up_open and lines > 0
+	_status_panel.visible = not _run_ended and not _level_up_open and not _amulet_choice_open and lines > 0
 	_status_panel.offset_bottom = _status_panel.offset_top + float(18 + (28 if has_event else 0) + (20 if _hazard_label.visible else 0) + (20 if bonus > 0 else 0))
 
 
@@ -1565,7 +1670,7 @@ func _update_summon_prompt() -> void:
 		return
 	var preview := run_manager.early_summon_preview()
 	var available := bool(preview.get("available", false))
-	var show := not _run_ended and not _level_up_open and available \
+	var show := not _run_ended and not _level_up_open and not _amulet_choice_open and available \
 		and run_manager.phase == RunManager.Phase.PREPARATION
 	_summon_panel.visible = show
 	if not show:
@@ -2155,6 +2260,9 @@ func _record_run_result(victory: bool) -> void:
 		"common_items_collected": run_manager.common_items_collected,
 		"common_items_by_id": detailed.get("common_items_by_id", {}),
 		"common_items_by_source": detailed.get("common_items_by_source", {}),
+		"amulets": run_build.amulets_result() if run_build != null else {},
+		"amulet_ids": run_build.amulets.duplicate() if run_build != null else [],
+		"amulet_offers_by_source": detailed.get("amulet_offers_by_source", {}),
 		"boss_scale": _boss_scale_breakdown.duplicate(true),
 		"base_coins": int(reward.get("base_coins", 0)),
 		"bonus_coins": int(reward.get("bonus_coins", 0)),
@@ -2306,6 +2414,19 @@ func _show_end_summary(victory: bool, legitimate: bool, newly_unlocked: String) 
 				int(common_items.get("sales", 0)), int(common_items.get("sale_coins", 0)),
 				int(common_items.get("trades", 0)), int(common_items.get("rerolls", 0))],
 			Color(0.78, 0.90, 1.0), 12))
+	if run_build != null and (not run_build.amulets.is_empty() or run_build.amulet_accepted > 0 or run_build.amulet_refused > 0):
+		_end_scroll_box.add_child(_end_section_label("AMULETOS", Color(1.0, 0.84, 0.45), 11))
+		for row in run_build.amulet_inventory("pt"):
+			_end_scroll_box.add_child(_end_section_label(
+				"%s %s — %s Custo: %s" % [str(row.get("icon", "◇")), str(row.get("name", "")),
+					str(row.get("benefit", "")), str(row.get("cost", ""))],
+				Color(0.94, 0.90, 0.78), 12))
+		_end_scroll_box.add_child(_end_section_label(
+			"Ofertas %d • aceitos %d • recusados %d • substituídos %d • destruídos %d%s" % [
+				run_build.amulet_offers_seen, run_build.amulet_accepted, run_build.amulet_refused,
+				run_build.amulet_replaced, run_build.amulet_destroyed,
+				" • Última Moeda usada" if run_build.last_coin_used else ""],
+			Color(0.82, 0.88, 1.0), 12))
 	var meta := get_node_or_null("/root/MetaProgression")
 	if meta != null:
 		_end_scroll_box.add_child(_end_section_label("Saldo na loja: %d moedas" % int(meta.get("coins")), Color(1.0, 0.88, 0.45), 13))

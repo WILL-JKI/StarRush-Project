@@ -85,7 +85,7 @@ Tsuba, Yuna e Bram compartilham o modelo rigado por enquanto, mas têm silhueta 
 
 **Chicote de Invocação (etapa 32, primeira arma/classe de design jogável):** chicote em arco de 9m e dano baixo aplica a **Marca do Condutor**; 2 espíritos priorizam o marcado e causam dano extra nele (sem marca, batem fraco — a classe não joga sozinha). **Chamado [F/LT]** reúne os espíritos, ordena ataque coordenado e dá escudo curto; no **nível 5** você escolhe, para o resto da run, entre **Matilha** (4→5→6 espíritos, marca se espalha) e **Guardião** (1 criatura grande com HP próprio, provocação de monstros e salto sísmico). Loja: 340 moedas, exige concluir a Floresta 1; qualquer personagem equipa. Detalhes e números: `docs/SUMMONING_WHIP.md`.
 
-**Design futuro (em breve):** o elenco de design tem 5 personagens (Tsuba/Yuna/Bram jogáveis + **Nilo, o Cartógrafo do Vazio** e **Sable, a Colecionadora de Dívidas**), 7 armas/classes (o Chicote já jogável + 6 em breve, incl. **Ferrão do Eclipse**) e 15 amuletos de benefício+custo com limite proposto de 3 por run. Os placeholders vivem em `core/design_catalog.gd`, aparecem no códice como prévia **em breve** (PT/EN) e **não** estão na loja, na seleção ou no save. Documento completo: `docs/DESIGN_PERSONAGENS_ARMAS_AMULETOS.md`.
+**Amuletos funcionais:** durante a preparação, altares oferecem **1 amuleto entre 3 ou recusa por moedas/XP** (~2 escolhas na Floresta 1, 1ª por volta de 60–90s). São 15 amuletos de benefício+custo reais, limite de 3 por run sem duplicar (com substituição quando cheio), persistindo entre segmentos e sumindo em nova run. Números/caps em `docs/AMULETS.md`. **Design futuro (em breve):** Nilo, o Cartógrafo do Vazio, Sable, a Colecionadora de Dívidas, e 6 armas/classes (incl. **Ferrão do Eclipse**) seguem como prévia **em breve** no códice, fora de loja/seleção/save. Documento completo: `docs/DESIGN_PERSONAGENS_ARMAS_AMULETOS.md`.
 
 DPS teórico abaixo usa personagem base, sem upgrades/hazard/modificadores/tempo de mira. Dispersão pressupõe os 3 projéteis acertando; Lança/Orbe mostram alvo único (perfurar/área somam contra grupos, com falloff/teto):
 
@@ -141,7 +141,7 @@ No painel de terrenos do hub, **★ Códice / Conquistas / Estatísticas** abre 
 - **Conquistas**: 38 objetivos de longo prazo — primeira vitória, cada boss, todos os terrenos, Modo Expert, invocação antecipada, elites, eventos, objetivos secundários, evolução, sinergias, compras, elenco completo, nível alto, boss sem tomar dano e mais. Cada uma mostra progresso, paga moedas uma única vez ao desbloquear (com toast na tela) e algumas concedem um **título cosmético** equipável.
 - **Estatísticas**: runs/vitórias/derrotas por terreno, boss, personagem e arma inicial; abates por arquétipo e elites por modificador; gemas, itens, eventos e objetivos; invocações antecipadas e vitórias Expert; moedas ganhas/gastas; tempo jogado/preparação/boss; maior nível; dano causado/recebido; sinergias e evoluções usadas.
 - **Histórico**: as últimas 20 runs legítimas com data, terreno, personagem, resultado, arma, nível, abates, moedas e build.
-- **Códice** (Bosses / Inimigos / Habilidades / Terrenos / Personagens / Armas / Itens / Amuletos): descrição, dicas, stats base e contadores de encontros/abates/vitórias. Entradas começam como **???** e revelam ao encontrar, derrotar, comprar ou concluir; entradas **em breve** (Nilo/Sable, armas/classes e amuletos de design) são prévia consultável, fora da contagem de desbloqueadas.
+- **Códice** (Bosses / Inimigos / Habilidades / Terrenos / Personagens / Armas / Itens / Amuletos): descrição, dicas, stats base e contadores de encontros/abates/vitórias. Entradas começam como **???** e revelam ao encontrar, derrotar, comprar ou concluir; entradas **em breve** (Nilo/Sable e armas/classes de design) são prévia consultável, fora da contagem de desbloqueadas; amuletos revelam ao aceitar num altar.
 
 Runs de debug (qualquer intervenção do F1 na run, ajuste manual de HP, boss manual sem Troca comprada, terreno desbloqueado só na sessão) não contam para moedas, estatísticas, conquistas nem códice. Abrir o painel F1 sem intervir, e a invocação antecipada legítima, não marcam debug.
 
@@ -254,7 +254,9 @@ res://
 │   ├── dev_mode.gd             # Autoload do Modo Dev (F1)
 │   ├── meta_progression.gd     # Autoload do save/moeda/loja fora da run
 │   ├── weapon_catalog.gd       # Armas iniciais (stats/DPS/preço/requisito)
-│   ├── design_catalog.gd       # Design futuro: 5 personagens/7 armas-classes/15 amuletos (placeholders em breve)
+│   ├── design_catalog.gd       # Design: 5 personagens/7 armas-classes/15 amuletos (Chicote e amuletos jogáveis)
+│   ├── amulet_catalog.gd       # Amuletos funcionais (etapa 37): 15 benefício+custo, raridades/pesos PT/EN
+│   ├── amulet_choice_ui.gd     # Escolha de amuleto 1/3 ou recusa, substituição com slots cheios
 │   ├── shop_catalog.gd         # Catálogo da loja e dos personagens
 │   ├── shop_ui.gd              # Painel da loja no hub
 │   ├── achievement_catalog.gd  # Catálogo de conquistas

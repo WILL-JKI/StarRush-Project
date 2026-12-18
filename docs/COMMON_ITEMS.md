@@ -2,8 +2,9 @@
 
 Itens estilo Risk of Rain 2: pequenos efeitos que **empilham sem teto
 prático** durante a run, distintos dos upgrades de level up (cartas com
-teto baixo) e dos amuletos de design da etapa 28 (benefício+custo, ainda
-placeholder). Implementação: `core/common_item_catalog.gd` (dados e
+teto baixo) e dos amuletos funcionais da etapa 37 (benefício+custo,
+3 slots; ver `docs/AMULETS.md` — a Bolsa Sem Fundo interage com a
+coleta/venda daqui). Implementação: `core/common_item_catalog.gd` (dados e
 fórmulas puras) + inventário/efeitos no `RunBuild` + fontes no
 `RunManager` + pickup legível em `pickups/common_item_pickup.gd`.
 

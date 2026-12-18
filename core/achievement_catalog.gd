@@ -46,6 +46,10 @@ const ACHIEVEMENTS: Array[Dictionary] = [
 	{"id": "full_arsenal", "name": "Arsenal Completo", "description": "Desbloqueie as 6 armas iniciais.", "metric": "weapons_unlocked", "target": 6, "reward_coins": 100, "title": "Arsenal Vivo", "icon": "✦"},
 	{"id": "weapon_versatile", "name": "Mão Versátil", "description": "Vença runs com 3 armas iniciais diferentes.", "metric": "distinct_weapon_victories", "target": 3, "reward_coins": 60, "title": "Versátil", "icon": "»"},
 	{"id": "weapon_master", "name": "Mestre de Armas", "description": "Vença 10 runs usando qualquer arma inicial.", "metric": "weapon_victories_total", "target": 10, "reward_coins": 80, "title": "Mestre de Armas", "icon": "†"},
+	{"id": "first_amulet", "name": "Preço Aceito", "description": "Aceite seu primeiro amuleto num altar.", "metric": "amulets_accepted", "target": 1, "reward_coins": 30, "title": "", "icon": "◇"},
+	{"id": "amulet_collector", "name": "Três Dívidas", "description": "Descubra 8 amuletos diferentes em runs legítimas.", "metric": "distinct_amulets", "target": 8, "reward_coins": 80, "title": "Colecionador de Dívidas", "icon": "◇"},
+	{"id": "amulet_refusal", "name": "Sem Negócio", "description": "Recuse uma oferta de amuleto e fique com moedas/XP.", "metric": "amulets_refused", "target": 1, "reward_coins": 20, "title": "", "icon": "◇"},
+	{"id": "last_coin_survivor", "name": "A Última Moeda", "description": "Sobreviva a um golpe fatal graças à Última Moeda.", "metric": "last_coin_uses", "target": 1, "reward_coins": 75, "title": "Devedor Vivo", "icon": "◉"},
 	{"id": "marathon", "name": "Maratonista", "description": "Acumule 1 hora de runs concluídas.", "metric": "play_seconds", "target": 3600, "reward_coins": 60, "title": "Maratonista", "icon": "◷"},
 ]
 

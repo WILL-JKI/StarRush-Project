@@ -19,6 +19,12 @@ var shield_hp: float = 0.0
 var shield_timer: float = 0.0
 ## Teto de escudo: 60 base (consumível/Bram) + itens comuns (etapa 30).
 var shield_capacity: float = 60.0
+## Amuletos (etapa 37), escritos pelo RunBuild.
+var amulet_damage_taken_multiplier: float = 1.0
+var amulet_defense_multiplier: float = 1.0
+var heal_multiplier: float = 1.0
+var knockback_immune: bool = false
+var amulet_duration_multiplier: float = 1.0
 var _invuln_timer: float = 0.0
 
 
@@ -50,7 +56,8 @@ func take_damage(
 ) -> void:
 	if god_mode or _invuln_timer > 0.0 or dash_invulnerable or current_hp <= 0.0:
 		return
-	var remaining := amount * clampf(damage_taken_multiplier, 0.5, 2.0)
+	var remaining := amount * clampf(damage_taken_multiplier, 0.5, 2.0) \
+		* clampf(amulet_damage_taken_multiplier, 0.35, 2.0)
 	if shield_hp > 0.0 and shield_timer > 0.0:
 		var absorbed := minf(shield_hp, remaining)
 		shield_hp -= absorbed
@@ -59,18 +66,27 @@ func take_damage(
 			_invuln_timer = invulnerability_duration
 			damaged.emit(0.0, absorbed, source_pos)
 			return
-	var reduced_amount := remaining * (1.0 - clampf(armor_percent, 0.0, 0.75))
+	var reduced_amount := remaining * (1.0 - clampf(armor_percent, 0.0, 0.75)) \
+		* clampf(amulet_defense_multiplier, 0.35, 1.0)
 	current_hp = maxf(0.0, current_hp - reduced_amount)
 	_invuln_timer = invulnerability_duration
 	hp_changed.emit(current_hp, max_hp)
 	damaged.emit(reduced_amount, amount - remaining, source_pos)
 
-	var away := body.global_position - source_pos
-	away.y = 0.0
-	if away.length_squared() > 0.01:
-		body.velocity += away.normalized() * 8.0
+	if not knockback_immune:
+		var away := body.global_position - source_pos
+		away.y = 0.0
+		if away.length_squared() > 0.01:
+			body.velocity += away.normalized() * 8.0
 
 	if current_hp <= 0.0:
+		# Última Moeda intercepta antes de qualquer derrota registrada.
+		var build := get_tree().get_first_node_in_group("run_build") if is_inside_tree() else null
+		if build != null and build.has_method("try_last_coin") and bool(build.call("try_last_coin")):
+			current_hp = maxf(1.0, max_hp * 0.25)
+			_invuln_timer = 2.0
+			hp_changed.emit(current_hp, max_hp)
+			return
 		defeated.emit()
 
 
@@ -82,7 +98,7 @@ func heal(amount: float) -> float:
 	if amount <= 0.0 or current_hp <= 0.0:
 		return 0.0
 	var before := current_hp
-	current_hp = minf(max_hp, current_hp + amount)
+	current_hp = minf(max_hp, current_hp + amount * clampf(heal_multiplier, 0.0, 2.0))
 	if current_hp != before:
 		hp_changed.emit(current_hp, max_hp)
 		healed.emit(current_hp - before)
@@ -91,4 +107,4 @@ func heal(amount: float) -> float:
 
 func grant_shield(amount: float, duration: float = 20.0) -> void:
 	shield_hp = minf(maxf(60.0, shield_capacity), shield_hp + maxf(0.0, amount))
-	shield_timer = maxf(shield_timer, duration)
+	shield_timer = maxf(shield_timer, duration * clampf(amulet_duration_multiplier, 0.35, 1.5))

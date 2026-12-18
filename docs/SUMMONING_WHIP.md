@@ -142,7 +142,7 @@ Chamado é curto e o jogador precisa se expor no alcance médio.
 
 Pool fixo (7 criaturas + 12 visuais de marca), zero colisão nas
 invocações, varredura de alvos a 0,12 s compartilhada, retarget
-escalonado, raycast só em chicotada/mordida/salto. Caps: 6 espíritos,
+escalonado, raycast só em chicotada/mordida/salto. Caps: 6 espíritos (7 com Clone Imperfeito),
 10 alvos/chicotada, 16 marcas, 8 alvos/salto, 3 respingos. Nada muda no
 diretor de pressão, cap de monstros ou overlay de FPS (etapas 29–31).
 
@@ -154,7 +154,9 @@ diretor de pressão, cap de monstros ou overlay de FPS (etapas 29–31).
   temporários; o espalhar/pular da marca + respingo ocupam esse papel.
 - Provocação vale só para monstros da preparação; atirador mira no
   jogador e bosses ignoram o Guardião.
-- Sem amuletos (Pacto de Sangue etc. seguem placeholder) e sem
-  personagem novo: Nilo continua "em breve".
+- Amuletos funcionais desde a etapa 37 interagem com o Chicote
+  (Pacto de Sangue, Coleira Curta, Clone Imperfeito +1 espírito,
+  Ampulheta no Chamado — ver `docs/AMULETS.md`); personagem novo
+  continua fora: Nilo segue "em breve".
 - Sensação de comando (tempo de marca, velocidade dos espíritos,
   legibilidade do arco) só o playtest valida.

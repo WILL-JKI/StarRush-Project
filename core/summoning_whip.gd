@@ -40,6 +40,7 @@ const SUMMON_SPEED := 9.6
 const UNMARKED_DAMAGE_FACTOR := 0.40
 const UNMARKED_INTERVAL_FACTOR := 1.70
 const PACK_MAX := 6
+## Clone Imperfeito pode passar do teto normal em +1 (pool tem 7).
 ## Fator por espírito conforme a matilha cresce (total não explode linear).
 const PACK_DAMAGE_FACTOR := {2: 1.0, 3: 0.80, 4: 0.62, 5: 0.56, 6: 0.50}
 const PACK_SPLASH_LEVEL := 9
@@ -82,6 +83,9 @@ var _stats: Dictionary = {
 	"area_mult": 1.0, "magnet_bonus": 0.0, "projectile_mult": 1.0,
 	"ability_cooldown_reduction": 0.0, "extra_projectile_chance": 0.0,
 	"guardian_hp_bonus": 0.0, "level": 1,
+	"amulet_summon_damage_mult": 1.0, "amulet_summon_interval_mult": 1.0,
+	"amulet_clone_spirit": false, "amulet_leash_mult": 1.0,
+	"amulet_guardian_defense_mult": 1.0, "amulet_special_cooldown_mult": 1.0,
 }
 var _level_override: int = 0
 var _time: float = 0.0
@@ -230,6 +234,17 @@ func desired_summon_count() -> int:
 		return 0
 	if path == PATH_GUARDIAN:
 		return 1
+	var base_count := pack_count_for_level(run_level()) if path == PATH_PACK else 2
+	if bool(_stats.get("amulet_clone_spirit", false)):
+		base_count += 1
+	return mini(7, base_count)
+
+
+func _desired_summon_count_legacy() -> int:
+	if not active:
+		return 0
+	if path == PATH_GUARDIAN:
+		return 1
 	if path == PATH_PACK:
 		return pack_count_for_level(run_level())
 	return 2
@@ -264,7 +279,7 @@ func has_primary_mark() -> bool:
 
 func special_max_cooldown() -> float:
 	var reduction := clampf(float(_stats.get("ability_cooldown_reduction", 0.0)), 0.0, 0.35)
-	return SPECIAL_COOLDOWN * (1.0 - reduction)
+	return SPECIAL_COOLDOWN * (1.0 - reduction) * clampf(float(_stats.get("amulet_special_cooldown_mult", 1.0)), 0.35, 1.0)
 
 
 func set_special_cooldown(value: float) -> void:
@@ -496,8 +511,8 @@ func _apply_mark(hit: Dictionary, primary: bool, duration_factor: float) -> void
 	var key := str(hit.get("key", ""))
 	if key.is_empty():
 		return
-	var duration := minf(8.0, MARK_DURATION \
-		* clampf(float(_stats.get("duration_mult", 1.0)), 1.0, 1.6)) * duration_factor
+	var duration := minf(12.0, MARK_DURATION \
+		* clampf(float(_stats.get("duration_mult", 1.0)), 0.35, 2.2)) * duration_factor
 	if primary:
 		for other_key in _marks:
 			_marks[other_key]["primary"] = false
@@ -552,7 +567,7 @@ func try_special() -> bool:
 		return false
 	_special_cooldown = special_max_cooldown()
 	_coordinated_timer = SPECIAL_COORDINATED_SECONDS \
-		* clampf(float(_stats.get("duration_mult", 1.0)), 1.0, 1.4)
+		* clampf(float(_stats.get("duration_mult", 1.0)), 0.35, 1.4)
 	special_uses += 1
 	var primary := _primary_mark_data()
 	recall_all(false)
@@ -580,7 +595,7 @@ func try_special() -> bool:
 		if primary.is_empty():
 			shield += 10.0
 		health.call("grant_shield", shield,
-			4.0 * clampf(float(_stats.get("duration_mult", 1.0)), 1.0, 1.5))
+			4.0 * clampf(float(_stats.get("duration_mult", 1.0)), 0.35, 1.5))
 	_show_ring(player.global_position, Color(0.45, 0.95, 0.85, 0.85))
 	_play_sfx("choice", 0.85, -4.0)
 	special_used.emit()
@@ -760,7 +775,8 @@ func _summon_hover_y(entry: Dictionary) -> float:
 
 
 func _leash_radius() -> float:
-	return 17.0 + minf(7.0, float(_stats.get("magnet_bonus", 0.0)) * 0.35)
+	return (17.0 + minf(7.0, float(_stats.get("magnet_bonus", 0.0)) * 0.35)) \
+		* clampf(float(_stats.get("amulet_leash_mult", 1.0)), 0.35, 1.0)
 
 
 func _tick_summon(entry: Dictionary, delta: float, ended: bool) -> void:
@@ -946,11 +962,17 @@ func _summon_attack(entry: Dictionary, target_data: Dictionary) -> void:
 	if _coordinated_timer > 0.0:
 		damage *= SPECIAL_DAMAGE_FACTOR
 		interval *= SPECIAL_INTERVAL_FACTOR
+	damage *= clampf(float(_stats.get("amulet_summon_damage_mult", 1.0)), 0.35, 2.0)
+	interval *= clampf(float(_stats.get("amulet_summon_interval_mult", 1.0)), 0.35, 1.5)
 	entry["attack_timer"] = interval
 	var node := entry["node"] as Node3D
 	var target_pos := (target_data["area"] as Area3D).global_position
 	_deal_damage(target_data["target"], damage, node.global_position,
 		target_data.get("segment"))
+	# Clone + Guardião: eco espectral a 45% (Matilha ganha espírito extra).
+	if guardian and bool(_stats.get("amulet_clone_spirit", false)):
+		_deal_damage(target_data["target"], damage * 0.45, node.global_position,
+			target_data.get("segment"))
 	_burst(target_pos, Color(0.50, 0.95, 0.85) if marked else Color(0.65, 0.75, 0.85),
 		0.65 if guardian else 0.38)
 	# Matilha avançada: mordida no marcado respinga nos vizinhos.
@@ -1036,7 +1058,8 @@ func take_damage(amount: float, _source_pos: Vector3 = Vector3.ZERO) -> void:
 	var entry := _guardian_entry()
 	if entry.is_empty() or not bool(entry.get("alive", false)) or amount <= 0.0:
 		return
-	entry["hp"] = float(entry.get("hp", 0.0)) - amount
+	entry["hp"] = float(entry.get("hp", 0.0)) - amount \
+		* clampf(float(_stats.get("amulet_guardian_defense_mult", 1.0)), 0.35, 1.0)
 	entry["since_damage"] = 0.0
 	_update_guardian_label(entry)
 	if float(entry["hp"]) <= 0.0:
@@ -1075,7 +1098,8 @@ func _tick_guardian_leap(entry: Dictionary, delta: float) -> void:
 	node.global_position = to_pos
 	var growth := 1.0 + minf(0.32, 0.04 * float(maxi(0, run_level() - PATH_CHOICE_LEVEL)))
 	var damage := GUARDIAN_LEAP_DAMAGE * growth \
-		* clampf(float(_stats.get("damage_mult", 1.0)), 0.2, 6.0)
+		* clampf(float(_stats.get("damage_mult", 1.0)), 0.2, 6.0) \
+		* clampf(float(_stats.get("amulet_summon_damage_mult", 1.0)), 0.35, 2.0)
 	if _coordinated_timer > 0.0:
 		damage *= SPECIAL_DAMAGE_FACTOR
 	var radius := GUARDIAN_LEAP_RADIUS \
@@ -1199,7 +1223,7 @@ func _build_pool() -> void:
 	var glow_mat := _material(Color(0.45, 0.98, 0.88), 2.6)
 	var dark_mat := _material(Color(0.10, 0.22, 0.30), 0.7)
 	var amber_mat := _material(Color(1.0, 0.72, 0.30), 2.0)
-	for slot in range(PACK_MAX):
+	for slot in range(PACK_MAX + 1): # +1 = espírito do Clone Imperfeito
 		var node := Node3D.new()
 		node.name = "WhipSpirit%d" % slot
 		node.top_level = true

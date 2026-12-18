@@ -860,6 +860,10 @@ func _build_ui() -> void:
 		{"label": "Dropar Item Comum (etapa 30)", "action": "common_item"},
 		{"label": "Dropar Escolha de Item Comum (2)", "action": "common_choice"},
 		{"label": "Conceder Item Comum Aleatório", "action": "grant_common"},
+		{"label": "Amuleto: Forçar Escolha 1/3 (etapa 37)", "action": "amulet_offer"},
+		{"label": "Amuleto: Conceder Aleatório (debug)", "action": "amulet_grant"},
+		{"label": "Amuleto: Conceder Última Moeda (debug)", "action": "amulet_last_coin"},
+		{"label": "Amuleto: Limpar Todos (debug)", "action": "amulet_clear"},
 		{"label": "Ativar Hazard do Terreno Agora", "action": "terrain_hazard"},
 		{"label": "Completar Próximo Objetivo (debug)", "action": "terrain_objective"},
 		{"label": "Trocar para Próximo Terreno (teste)", "action": "cycle_terrain"},
@@ -940,6 +944,16 @@ func _build_ui() -> void:
 					manager.call("dev_drop_common_item", false)
 				"common_choice":
 					manager.call("dev_drop_common_item", true)
+				"amulet_offer":
+					manager.call("dev_force_amulet_offer", "dev")
+				"amulet_grant", "amulet_last_coin", "amulet_clear":
+					var build_amulet := _get_run_build()
+					if build_amulet != null:
+						if action == "amulet_clear":
+							build_amulet.call("dev_clear_amulets")
+						else:
+							build_amulet.call("dev_grant_amulet",
+								"last_coin" if action == "amulet_last_coin" else "")
 				"grant_common":
 					var build_grant := _get_run_build()
 					if build_grant != null:

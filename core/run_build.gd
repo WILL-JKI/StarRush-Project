@@ -13,6 +13,7 @@ signal build_changed
 const UpgradeCatalogScript := preload("res://core/upgrade_catalog.gd")
 const WeaponCatalogScript := preload("res://core/weapon_catalog.gd")
 const CommonItemCatalogScript := preload("res://core/common_item_catalog.gd")
+const AmuletCatalogScript := preload("res://core/amulet_catalog.gd")
 
 ## Venda/troca de itens comuns (etapa 30): limites anti-farm por segmento.
 ## Vender paga moedas da run (run_coins, creditadas no resultado); trocar
@@ -46,6 +47,30 @@ var _target_areas_frame: int = -1
 var _lifesteal_budget: float = LIFESTEAL_HEAL_CAP_PER_SECOND
 var _shield_regen_delay: float = 0.0
 var _proc_guard: bool = false
+## Amuletos funcionais (etapa 37): até 3, sem duplicar, só na run.
+## Persistem entre segmentos via export/restore; reset_build limpa.
+var amulets: Array[String] = []
+var amulet_offers_seen: int = 0
+var amulet_accepted: int = 0
+var amulet_refused: int = 0
+var amulet_replaced: int = 0
+var amulet_destroyed: int = 0
+var last_coin_used: bool = false
+var _moon_time: float = 0.0
+var _moon_phase: String = ""
+var _true_name_target: Node = null
+var _true_name_timer: float = 0.0
+var _true_name_cooldown: float = 0.0
+var _true_name_label: Label3D = null
+var _bleeds: Dictionary = {}
+var _reflect_budget: float = 90.0
+var _blood_drain_budget: float = 2.5
+var _magnet_speed_timer: float = 0.0
+var _magnet_pull_timer: float = 0.0
+var _dash_was_active: bool = false
+var _dash_hit_ids: Dictionary = {}
+var _clone_echo_guard: bool = false
+var _health_hook_connected: bool = false
 var run_coins: int = 0
 var unlocked_upgrade_ids: Array = []
 var rng := RandomNumberGenerator.new()
@@ -109,6 +134,7 @@ func setup(player: CharacterBody3D, run_manager: Node, character: Dictionary = {
 	_apply_stats(false)
 	_refresh_orbit_blades()
 	_sync_whip()
+	_connect_health_hooks()
 
 
 ## Troca a arma inicial da run. O uso legítimo é no setup (seleção salva/
@@ -152,6 +178,14 @@ func export_build_state() -> Dictionary:
 		"weapon_id": weapon_id(),
 		"whip_path": whip_path,
 		"whip_state": summoning_whip().export_state() if summoning_whip() != null else {},
+		"amulets": amulets.duplicate(),
+		"amulet_offers_seen": amulet_offers_seen,
+		"amulet_accepted": amulet_accepted,
+		"amulet_refused": amulet_refused,
+		"amulet_replaced": amulet_replaced,
+		"amulet_destroyed": amulet_destroyed,
+		"last_coin_used": last_coin_used,
+		"moon_time": _moon_time,
 	}
 
 
@@ -178,6 +212,17 @@ func restore_build_state(state: Dictionary) -> void:
 		_recompute_base_from_character()
 	whip_path = str(state.get("whip_path", "")) \
 		if str(state.get("whip_path", "")) in ["pack", "guardian"] else ""
+	amulets = _sanitize_amulets(state.get("amulets", []))
+	amulet_offers_seen = maxi(0, int(state.get("amulet_offers_seen", 0)))
+	amulet_accepted = maxi(0, int(state.get("amulet_accepted", 0)))
+	amulet_refused = maxi(0, int(state.get("amulet_refused", 0)))
+	amulet_replaced = maxi(0, int(state.get("amulet_replaced", 0)))
+	amulet_destroyed = maxi(0, int(state.get("amulet_destroyed", 0)))
+	last_coin_used = bool(state.get("last_coin_used", false))
+	_moon_time = fmod(maxf(0.0, float(state.get("moon_time", 0.0))), 12.0)
+	_moon_phase = ""
+	_clear_true_name(false)
+	_bleeds.clear()
 	_apply_stats(true)
 	_refresh_orbit_blades()
 	_refresh_drones()
@@ -197,6 +242,23 @@ func set_strategy_options(unlocked: bool) -> void:
 
 func reset_build() -> void:
 	whip_path = ""
+	amulets.clear()
+	amulet_offers_seen = 0
+	amulet_accepted = 0
+	amulet_refused = 0
+	amulet_replaced = 0
+	amulet_destroyed = 0
+	last_coin_used = false
+	_moon_time = 0.0
+	_moon_phase = ""
+	_clear_true_name(false)
+	_true_name_cooldown = 0.0
+	_bleeds.clear()
+	_reflect_budget = 90.0
+	_blood_drain_budget = 2.5
+	_magnet_speed_timer = 0.0
+	_dash_hit_ids.clear()
+	_dash_was_active = false
 	stacks.clear()
 	item_stacks.clear()
 	item_sales = 0
@@ -306,9 +368,14 @@ func item_effect(key: String) -> float:
 	return float(_item_effects.get(key, 0.0))
 
 
-func grant_common_item(item_id: String, count: int = 1) -> bool:
+func grant_common_item(item_id: String, count: int = 1, source: String = "") -> bool:
 	if not CommonItemCatalogScript.has_item(item_id) or count <= 0:
 		return false
+	# Bolsa Sem Fundo: só coleta no chão dobra (venda/troca/reroll/dev não,
+	# para não virar máquina de farm). Retorno continua bool p/ compat.
+	if source in ["elite", "event", "objective", "horde", "chest", "altar"] \
+			and has_amulet("bottomless_purse") and rng.randf() < 0.25:
+		count += 1
 	var before_hp_bonus := item_effect("max_hp")
 	var before_shield_bonus := item_effect("shield")
 	item_stacks[item_id] = mini(
@@ -343,6 +410,8 @@ func item_sell_value(item_id: String) -> int:
 	if item.is_empty():
 		return 0
 	var value := int(item.get("sell_value", 0))
+	if has_amulet("bottomless_purse"):
+		value = int(round(float(value) * 1.5))
 	if _segment_sales >= 6:
 		value = maxi(1, value / 2)
 	return value
@@ -502,10 +571,12 @@ func common_items_result() -> Dictionary:
 
 ## Crítico de itens: chance/dano agregados (base +75% sem item).
 func roll_crit() -> Dictionary:
-	var chance := item_effect("crit_chance")
+	var chance := item_effect("crit_chance") + (0.15 if has_amulet("glass_heart") else 0.0)
+	chance = minf(0.65, chance)
 	if chance <= 0.0 or rng.randf() >= chance:
 		return {"crit": false, "multiplier": 1.0}
-	return {"crit": true, "multiplier": 1.75 + item_effect("crit_damage")}
+	return {"crit": true, "multiplier": 1.75 + item_effect("crit_damage") \
+		+ (0.40 if has_amulet("glass_heart") else 0.0)}
 
 
 ## Proc ao acertar (Conta de Espinho/Capacitor) + roubo de vida.
@@ -751,7 +822,7 @@ func summary_text() -> String:
 	]
 	if weapon_id() == "summoning_whip":
 		weapon_text += "\n" + whip_summary_text()
-	if stacks.is_empty() and item_stacks.is_empty():
+	if stacks.is_empty() and item_stacks.is_empty() and amulets.is_empty():
 		var empty_text := weapon_text + "\nBuild: nenhuma melhoria ainda"
 		if strategy_unlocked:
 			empty_text += "\nEstratégia: %d rerolls • %d banimento" % [rerolls_left, bans_left]
@@ -763,7 +834,7 @@ func summary_text() -> String:
 			parts.append("%s ×%d" % [str(upgrade.get("name", "")), count])
 	if run_coins > 0:
 		parts.append("Moedas ×%d" % run_coins)
-	var text := weapon_text + "\nBuild: " + " • ".join(parts)
+	var text := weapon_text + "\nBuild: " + (" • ".join(parts) if not parts.is_empty() else "nenhuma melhoria ainda")
 	var item_parts: Array[String] = []
 	for item in CommonItemCatalogScript.get_all():
 		var n := item_count(str(item.get("id", "")))
@@ -775,6 +846,15 @@ func summary_text() -> String:
 	if item_sales > 0 or item_trades > 0 or item_rerolls > 0:
 		text += "\nItens: %d venda(s) (+%d moedas) • %d troca(s) • %d reroll(s)" % [
 			item_sales, item_sale_coins, item_trades, item_rerolls]
+	if not amulets.is_empty():
+		var amulet_parts: Array[String] = []
+		for amulet_id in amulets:
+			var amulet := AmuletCatalogScript.get_amulet(amulet_id)
+			amulet_parts.append("%s %s" % [str(amulet.get("icon", "◇")), str(amulet.get("name_pt", amulet_id))])
+		text += "\nAmuletos (%d/3): %s" % [amulets.size(), " • ".join(amulet_parts)]
+		var state_text := amulet_state_text("pt")
+		if not state_text.is_empty():
+			text += "\n" + state_text
 	var names := synergy_names()
 	if not names.is_empty():
 		text += "\nSinergias: " + " • ".join(names)
@@ -790,7 +870,8 @@ func hud_chips() -> Array[Dictionary]:
 	var key := stacks.hash() ^ (item_stacks.hash() * 31) \
 		^ (rerolls_left * 131) ^ (bans_left * 137) \
 		^ (1 if strategy_unlocked else 0) \
-		^ (whip_path.hash() * 139) ^ (run_level() * 149)
+		^ (whip_path.hash() * 139) ^ (run_level() * 149) \
+		^ (amulets.hash() * 151) ^ (amulet_state_key() * 157)
 	if key == _hud_chips_key:
 		return _hud_chips_cache
 	_hud_chips_key = key
@@ -800,6 +881,23 @@ func hud_chips() -> Array[Dictionary]:
 
 func _build_hud_chips() -> Array[Dictionary]:
 	var chips: Array[Dictionary] = []
+	for amulet_id in amulets:
+		var amulet := AmuletCatalogScript.get_amulet(amulet_id)
+		var label := "%s %s" % [str(amulet.get("icon", "◇")), str(amulet.get("short", "AMULETO"))]
+		if amulet_id == "broken_moon":
+			label += " " + moon_phase_label("pt")
+		elif amulet_id == "true_name" and _true_name_timer > 0.0:
+			label += " %.0fs" % ceilf(_true_name_timer)
+		elif amulet_id == "true_name" and _true_name_cooldown > 0.0:
+			label += " ↻%.0fs" % ceilf(_true_name_cooldown)
+		elif amulet_id == "last_coin":
+			label += " ✓"
+		chips.append({
+			"id": "amulet_" + amulet_id, "text": label,
+			"tooltip": "%s — %s Custo: %s" % [str(amulet.get("name_pt", amulet_id)),
+				str(amulet.get("benefit_pt", "")), str(amulet.get("cost_pt", ""))],
+			"category": "amuleto", "color": amulet.get("color", Color.WHITE),
+		})
 	if weapon_id() == "summoning_whip":
 		var whip := summoning_whip()
 		var count := whip.desired_summon_count() if whip != null else 2
@@ -853,8 +951,13 @@ func _build_hud_chips() -> Array[Dictionary]:
 
 
 func damage_multiplier() -> float:
-	return (1.0 + 0.12 * float(stack_count("damage")) + item_effect("damage")) \
+	var multiplier := (1.0 + 0.12 * float(stack_count("damage")) + item_effect("damage")) \
 		* float(modifier_effects.get("player_damage_multiplier", 1.0))
+	if has_amulet("kings_ring"):
+		multiplier *= 1.35
+	if has_amulet("broken_moon") and moon_phase() == "offense":
+		multiplier *= 1.30
+	return multiplier
 
 
 ## Multiplicador total de uma habilidade: dano da build × sinergias × evolução.
@@ -890,6 +993,8 @@ func ability_damage_multiplier(ability_id: String) -> float:
 		"drone_companion":
 			if has_synergy("orbital_squadron"):
 				multiplier *= 1.20
+			if has_amulet("blood_pact"):
+				multiplier *= 1.50
 		"dash_thorns":
 			if has_synergy("cutting_step"):
 				multiplier *= 1.40
@@ -935,40 +1040,54 @@ func _apply_stats(preserve_hp_ratio: bool) -> void:
 	if preserve_hp_ratio and float(_player.get("max_hp")) > 0.0:
 		hp_ratio = clampf(float(_player.get("current_hp")) / float(_player.get("max_hp")), 0.0, 1.0)
 	var move_mult := 1.0 + 0.06 * float(stack_count("move_speed")) + item_effect("move")
+	if has_amulet("short_leash"):
+		move_mult *= 0.88
+	if has_amulet("lead_boots"):
+		move_mult *= 0.80
+	if _magnet_speed_timer > 0.0:
+		move_mult *= 1.18
 	_player.set("move_speed", float(_base["move_speed"]) * move_mult)
 	_player.set("sprint_speed", float(_base["sprint_speed"]) * move_mult)
 	var dash_synergy := 0.90 if has_synergy("cutting_step") else 1.0
-	_player.set(
-		"dash_cooldown",
-		maxf(0.10, float(_base["dash_cooldown"]) * pow(0.88, float(stack_count("dash_recharge"))) * dash_synergy
-			* (1.0 - item_effect("dash"))
-			* float(modifier_effects.get("dash_cooldown_multiplier", 1.0)))
-	)
+	var dash_cooldown := float(_base["dash_cooldown"]) * pow(0.88, float(stack_count("dash_recharge"))) * dash_synergy \
+		* (1.0 - item_effect("dash")) \
+		* float(modifier_effects.get("dash_cooldown_multiplier", 1.0))
+	if has_amulet("lead_boots"):
+		dash_cooldown *= 1.35
+	if has_amulet("cracked_hourglass"):
+		dash_cooldown *= 0.65
+	_player.set("dash_cooldown", maxf(0.10, dash_cooldown))
+	_player.set("amulet_knockback_immune", has_amulet("lead_boots"))
+	_player.set("amulet_dash_invulnerable_fraction", 0.40 if has_amulet("thorn_crown") else 1.0)
 	var weapon := _player.get_node_or_null("Weapon")
 	if weapon != null:
 		if weapon.has_method("set_weapon_config"):
 			weapon.call("set_weapon_config", weapon_config)
 		weapon.set("attack_damage", float(_base["attack_damage"]) * damage_multiplier())
-		weapon.set(
-			"attack_cooldown",
-			maxf(0.03, float(_base["attack_cooldown"]) * pow(0.92, float(stack_count("cadence")))
-				* (1.0 - item_effect("cadence")))
-		)
+		var attack_cooldown := float(_base["attack_cooldown"]) * pow(0.92, float(stack_count("cadence"))) \
+			* (1.0 - item_effect("cadence"))
+		if has_amulet("imperfect_clone"):
+			attack_cooldown /= 0.85
+		weapon.set("attack_cooldown", maxf(0.03, attack_cooldown))
+		weapon.set("amulet_clone_projectiles", has_amulet("imperfect_clone"))
 		weapon.set(
 			"projectile_speed",
 			float(_base["projectile_speed"]) * (1.0 + 0.15 * float(stack_count("projectile_speed"))
 				+ item_effect("projectile_speed"))
 		)
 		# Itens comuns lidos pelo PlayerWeapon/PlayerBolt (etapa 30).
-		weapon.set("item_crit_chance", item_effect("crit_chance"))
-		weapon.set("item_crit_damage", item_effect("crit_damage"))
+		weapon.set("item_crit_chance", minf(0.65, item_effect("crit_chance") \
+			+ (0.15 if has_amulet("glass_heart") else 0.0)))
+		weapon.set("item_crit_damage", item_effect("crit_damage") \
+			+ (0.40 if has_amulet("glass_heart") else 0.0))
 		weapon.set("item_extra_projectile_chance", item_effect("extra_projectile"))
-		weapon.set("item_duration_multiplier", 1.0 + item_effect("duration"))
+		weapon.set("item_duration_multiplier", (1.0 + item_effect("duration")) * amulet_duration_multiplier())
 		weapon.set("item_area_multiplier", 1.0 + item_effect("area"))
 	var health := _player.get_node_or_null("Health")
 	if health != null:
-		var new_max := float(_base["max_hp"]) + 15.0 * float(stack_count("vitality")) \
-			+ item_effect("max_hp")
+		var new_max := (float(_base["max_hp"]) + 15.0 * float(stack_count("vitality")) \
+			+ item_effect("max_hp")) * (0.70 if has_amulet("glass_heart") else 1.0)
+		new_max = maxf(20.0, new_max)
 		health.set("max_hp", new_max)
 		health.set("armor_percent", minf(0.45,
 			0.04 * float(stack_count("armor")) + item_effect("armor")))
@@ -977,6 +1096,11 @@ func _apply_stats(preserve_hp_ratio: bool) -> void:
 		if float(health.get("shield_hp")) > float(health.get("shield_capacity")):
 			health.set("shield_hp", float(health.get("shield_capacity")))
 		health.set("damage_taken_multiplier", float(modifier_effects.get("damage_taken_multiplier", 1.0)))
+		health.set("amulet_damage_taken_multiplier", amulet_damage_taken_multiplier())
+		health.set("amulet_defense_multiplier", 0.69 if has_amulet("lead_boots") else 1.0)
+		health.set("heal_multiplier", 0.50 if has_amulet("hungry_mirror") else 1.0)
+		health.set("knockback_immune", has_amulet("lead_boots"))
+		health.set("amulet_duration_multiplier", amulet_duration_multiplier())
 		if preserve_hp_ratio:
 			health.set("current_hp", minf(new_max, maxf(1.0, new_max * hp_ratio)))
 		else:
@@ -987,7 +1111,8 @@ func _apply_stats(preserve_hp_ratio: bool) -> void:
 		_run_manager.call(
 			"set_xp_modifiers",
 			1.0 + 0.12 * float(stack_count("xp_gain")) + item_effect("xp_gain"),
-			2.5 * float(stack_count("magnet")) + item_effect("magnet")
+			2.5 * float(stack_count("magnet")) + item_effect("magnet"),
+			3.0 if has_amulet("living_magnet") else 1.0
 		)
 	_sync_whip()
 
@@ -1029,12 +1154,19 @@ func _sync_whip() -> void:
 	whip.configure_stats({
 		"damage_mult": effective_damage / 14.0,
 		"cadence_ratio": effective_cooldown / 0.42,
-		"duration_mult": 1.0 + minf(0.60, item_effect("duration")),
+		"duration_mult": (1.0 + minf(0.60, item_effect("duration"))) \
+			* amulet_duration_multiplier() * (2.0 if has_amulet("short_leash") else 1.0),
 		"area_mult": 1.0 + minf(0.45, item_effect("area")),
 		"magnet_bonus": 2.5 * float(stack_count("magnet")) + item_effect("magnet"),
 		"projectile_mult": 1.0 + 0.15 * float(stack_count("projectile_speed")) \
 			+ item_effect("projectile_speed"),
 		"ability_cooldown_reduction": minf(0.35, item_effect("ability_cooldown")),
+		"amulet_summon_damage_mult": 1.50 if has_amulet("blood_pact") else 1.0,
+		"amulet_summon_interval_mult": 0.75 if has_amulet("blood_pact") else 1.0,
+		"amulet_clone_spirit": has_amulet("imperfect_clone"),
+		"amulet_leash_mult": 0.55 if has_amulet("short_leash") else 1.0,
+		"amulet_guardian_defense_mult": 0.70 if has_amulet("short_leash") else 1.0,
+		"amulet_special_cooldown_mult": 0.65 if has_amulet("cracked_hourglass") else 1.0,
 		"extra_projectile_chance": item_effect("extra_projectile"),
 		"guardian_hp_bonus": item_effect("max_hp") * 0.5 \
 			+ 15.0 * float(stack_count("vitality")) * 0.5,
@@ -1100,7 +1232,8 @@ func whip_hud_status() -> Dictionary:
 
 ## Dano do chicote/espíritos com crítico/proc/lifesteal dos itens.
 func apply_whip_damage(target: Node, amount: float, hit_pos: Vector3, segment: Variant) -> void:
-	_apply_ability_damage(target, amount, hit_pos, segment)
+	_apply_ability_damage(target, amount, hit_pos, segment, "summon")
+	_drain_blood_pact(amount)
 
 
 func _heal_player(amount: float) -> void:
@@ -1120,6 +1253,7 @@ func _physics_process(delta: float) -> void:
 		var phase_name := str(_run_manager.call("phase_name"))
 		if phase_name == "defeated" or phase_name == "victory":
 			return
+	_tick_amulets(delta)
 	var regen := 0.6 * float(stack_count("regen")) + item_effect("regen")
 	if regen > 0.0:
 		_heal_player(regen * delta)
@@ -1162,7 +1296,10 @@ func _tick_item_shield(delta: float) -> void:
 
 ## Recarga de habilidade automática com itens (Capacitor/Crono).
 func _ability_cooldown(base: float) -> float:
-	return maxf(0.35, base * (1.0 - item_effect("ability_cooldown")))
+	var cooldown := base * (1.0 - item_effect("ability_cooldown"))
+	if has_amulet("cracked_hourglass"):
+		cooldown *= 0.65
+	return maxf(0.20, cooldown)
 
 
 # ---------------------------------------------------------------- habilidades
@@ -1873,7 +2010,7 @@ func _spawn_frost_zone() -> bool:
 		"center": center,
 		"radius": radius,
 		"age": 0.0,
-		"duration": (4.0 + 0.5 * float(stack_count("frost_field") - 1)) * (1.0 + item_effect("duration")),
+		"duration": (4.0 + 0.5 * float(stack_count("frost_field") - 1)) * (1.0 + item_effect("duration")) * amulet_duration_multiplier(),
 		"tick_timer": 0.0,
 		"frozen_ids": {},
 	})
@@ -1989,7 +2126,8 @@ func _tick_drones(delta: float) -> void:
 	_drone_timer -= delta
 	if _drone_timer > 0.0:
 		return
-	_drone_timer = _ability_cooldown(maxf(0.65, 1.15 - 0.10 * float(stack_count("drone_companion") - 1)))
+	_drone_timer = _ability_cooldown(maxf(0.65, 1.15 - 0.10 * float(stack_count("drone_companion") - 1))) \
+		* (0.75 if has_amulet("blood_pact") else 1.0)
 	for i in range(count):
 		_fire_drone(i)
 
@@ -2018,7 +2156,8 @@ func _fire_drone(index: int) -> bool:
 	_spawn_chain_visual(origin, hit_pos, Color(0.35, 0.95, 1.0, 0.9))
 	var damage := (16.0 + 7.0 * float(stack_count("drone_companion") - 1)) \
 		* ability_damage_multiplier("drone_companion")
-	_apply_ability_damage(data["target"] as Node, damage, origin, data["segment"])
+	_apply_ability_damage(data["target"] as Node, damage, origin, data["segment"], "summon")
+	_drain_blood_pact(damage)
 	return true
 
 
@@ -2074,7 +2213,7 @@ func _spawn_thorn_patch(center: Vector3) -> bool:
 	var duration := 2.8 + 0.4 * float(stack_count("dash_thorns") - 1)
 	if has_synergy("cutting_step"):
 		duration *= 1.35
-	duration *= 1.0 + item_effect("duration")
+	duration *= (1.0 + item_effect("duration")) * amulet_duration_multiplier()
 	_thorn_patches.append({
 		"node": visual,
 		"center": center,
@@ -2111,17 +2250,544 @@ func _clear_thorn_patches() -> void:
 	_thorn_patches.clear()
 
 
+# ------------------------------------------------ amuletos funcionais (37)
+func _sanitize_amulets(raw: Variant) -> Array[String]:
+	var clean: Array[String] = []
+	if raw is Array:
+		for value in raw:
+			var id := str(value)
+			if AmuletCatalogScript.has_amulet(id) and not clean.has(id) and clean.size() < AmuletCatalogScript.MAX_SLOTS:
+				clean.append(id)
+	return clean
+
+
+func has_amulet(amulet_id: String) -> bool:
+	return amulets.has(amulet_id)
+
+
+func amulet_count() -> int:
+	return amulets.size()
+
+
+func draw_amulet_offers(count: int = 3) -> Array[Dictionary]:
+	return AmuletCatalogScript.draw_offers(rng, amulets, count)
+
+
+## Aceita amuleto novo. Se cheio, `replace_id` precisa ser um possuído.
+## Bolsa Sem Fundo cobra ao aceitar OUTRO amuleto (não ao pegar a Bolsa).
+func grant_amulet(amulet_id: String, replace_id: String = "") -> Dictionary:
+	if not AmuletCatalogScript.has_amulet(amulet_id):
+		return {"ok": false, "reason": "unknown"}
+	if amulets.has(amulet_id):
+		return {"ok": false, "reason": "duplicate"}
+	var replaced := ""
+	if amulets.size() >= AmuletCatalogScript.MAX_SLOTS:
+		if replace_id.is_empty() or not amulets.has(replace_id):
+			return {"ok": false, "reason": "full"}
+		replaced = replace_id
+		amulets.erase(replace_id)
+		amulet_replaced += 1
+		_on_amulet_removed(replace_id)
+	var purse_cost := {}
+	if has_amulet("bottomless_purse") and amulet_id != "bottomless_purse":
+		purse_cost = _pay_bottomless_purse_cost()
+	amulets.append(amulet_id)
+	amulet_accepted += 1
+	if amulet_id == "broken_moon":
+		_moon_time = 0.0
+		_moon_phase = moon_phase()
+	_apply_stats(true)
+	_refresh_drones()
+	build_changed.emit()
+	return {"ok": true, "amulet_id": amulet_id, "replaced_id": replaced, "purse_cost": purse_cost}
+
+
+func dev_grant_amulet(amulet_id: String = "", replace_id: String = "") -> Dictionary:
+	_mark_dev_taint("amuleto concedido pelo Modo Dev")
+	var id := amulet_id
+	if id.is_empty() or not AmuletCatalogScript.has_amulet(id) or amulets.has(id):
+		var offers := draw_amulet_offers(1)
+		id = str(offers[0].get("id", "")) if not offers.is_empty() else ""
+	if id.is_empty():
+		return {"ok": false, "reason": "empty"}
+	if amulets.size() >= AmuletCatalogScript.MAX_SLOTS and replace_id.is_empty():
+		replace_id = amulets[0]
+	return grant_amulet(id, replace_id)
+
+
+func dev_clear_amulets() -> void:
+	var dev := get_node_or_null("/root/DevMode")
+	if dev != null:
+		dev.call("mark_run_taint", "amuletos limpos pelo Modo Dev")
+	for amulet_id in amulets.duplicate():
+		_on_amulet_removed(str(amulet_id))
+	amulets.clear()
+	last_coin_used = false
+	_apply_stats(true)
+	build_changed.emit()
+
+
+func remove_amulet(amulet_id: String, destroyed: bool = false) -> bool:
+	if not amulets.has(amulet_id):
+		return false
+	amulets.erase(amulet_id)
+	if destroyed:
+		amulet_destroyed += 1
+	_on_amulet_removed(amulet_id)
+	_apply_stats(true)
+	build_changed.emit()
+	return true
+
+
+func _on_amulet_removed(amulet_id: String) -> void:
+	if amulet_id == "true_name":
+		_clear_true_name(false)
+		_true_name_cooldown = 0.0
+	if amulet_id == "broken_moon":
+		_moon_phase = ""
+	if amulet_id == "living_magnet":
+		_magnet_speed_timer = 0.0
+
+
+func _pay_bottomless_purse_cost() -> Dictionary:
+	var owned: Array[String] = []
+	for item_id in item_stacks:
+		if int(item_stacks[item_id]) > 0:
+			owned.append(str(item_id))
+	if not owned.is_empty():
+		var item_id := owned[rng.randi_range(0, owned.size() - 1)]
+		_remove_item_stacks(item_id, 1)
+		return {"item_id": item_id, "coins": 0}
+	run_coins -= 15
+	return {"item_id": "", "coins": 15}
+
+
+func note_amulet_offer() -> void:
+	amulet_offers_seen += 1
+
+
+func note_amulet_refused() -> void:
+	amulet_refused += 1
+	build_changed.emit()
+
+
+func amulet_inventory(locale: String = "pt") -> Array[Dictionary]:
+	var rows: Array[Dictionary] = []
+	for amulet_id in amulets:
+		var amulet := AmuletCatalogScript.get_amulet(amulet_id)
+		rows.append({
+			"id": amulet_id, "icon": str(amulet.get("icon", "◇")),
+			"color": amulet.get("color", Color.WHITE),
+			"rarity": AmuletCatalogScript.rarity_label(str(amulet.get("rarity", "")), locale),
+			"name": AmuletCatalogScript.localized(amulet, "name", locale),
+			"benefit": AmuletCatalogScript.localized(amulet, "benefit", locale),
+			"cost": AmuletCatalogScript.localized(amulet, "cost", locale),
+			"synergies": AmuletCatalogScript.localized(amulet, "synergies", locale),
+		})
+	return rows
+
+
+func amulets_result() -> Dictionary:
+	return {
+		"amulets": amulets.duplicate(), "offers_seen": amulet_offers_seen,
+		"accepted": amulet_accepted, "refused": amulet_refused,
+		"replaced": amulet_replaced, "destroyed": amulet_destroyed,
+		"last_coin_used": last_coin_used,
+	}
+
+
+func amulet_duration_multiplier() -> float:
+	return 0.70 if has_amulet("cracked_hourglass") else 1.0
+
+
+func moon_phase() -> String:
+	if not has_amulet("broken_moon"):
+		return ""
+	var t := fmod(_moon_time, 12.0)
+	if t < 5.0:
+		return "offense"
+	if t < 6.0:
+		return "transition"
+	if t < 11.0:
+		return "defense"
+	return "transition"
+
+
+func moon_phase_label(locale: String = "pt") -> String:
+	match moon_phase():
+		"offense": return "ATAQUE" if locale == "pt" else "ATTACK"
+		"defense": return "DEFESA" if locale == "pt" else "DEFENSE"
+		"transition": return "VULNERÁVEL" if locale == "pt" else "VULNERABLE"
+	return ""
+
+
+func amulet_damage_taken_multiplier() -> float:
+	var multiplier := 1.0
+	if has_amulet("kings_ring"):
+		multiplier *= 1.25
+	if has_amulet("broken_moon"):
+		match moon_phase():
+			"defense": multiplier *= 0.65
+			"transition": multiplier *= 1.25
+	return multiplier
+
+
+func amulet_state_key() -> int:
+	var key := 0
+	if has_amulet("broken_moon"):
+		key += moon_phase().hash() + int(ceilf(12.0 - fmod(_moon_time, 12.0)))
+	if has_amulet("true_name"):
+		key += int(ceilf(maxf(_true_name_timer, _true_name_cooldown))) * 17
+	return key
+
+
+func amulet_state_text(locale: String = "pt") -> String:
+	var parts: Array[String] = []
+	if has_amulet("broken_moon"):
+		var t := fmod(_moon_time, 12.0)
+		var left := 5.0 - t if t < 5.0 else (6.0 - t if t < 6.0 else (11.0 - t if t < 11.0 else 12.0 - t))
+		parts.append(("Lua Partida: %s (%.0fs)" if locale == "pt" else "Broken Moon: %s (%.0fs)") % [moon_phase_label(locale), ceilf(left)])
+	if has_amulet("true_name"):
+		if _true_name_timer > 0.0:
+			parts.append(("Nome Verdadeiro: alvo marcado (%.0fs)" if locale == "pt" else "True Name: target marked (%.0fs)") % ceilf(_true_name_timer))
+		elif _true_name_cooldown > 0.0:
+			parts.append(("Nome Verdadeiro: recarregando (%.0fs)" if locale == "pt" else "True Name: recharging (%.0fs)") % ceilf(_true_name_cooldown))
+		else:
+			parts.append("Nome Verdadeiro: pronto" if locale == "pt" else "True Name: ready")
+	if has_amulet("last_coin"):
+		parts.append(("Última Moeda: usada" if last_coin_used else "Última Moeda: pronta") if locale == "pt" else ("Last Coin: spent" if last_coin_used else "Last Coin: ready"))
+	return " • ".join(parts)
+
+
+## Modificador por alvo: Carrasco + Nome Verdadeiro. Chamado antes do
+## dano por projétil/habilidade/chicote; marcar acontece no primeiro
+## acerto e vale já para ele.
+func modify_outgoing_damage(target: Node, amount: float) -> float:
+	if target == null or amount <= 0.0:
+		return amount
+	var multiplier := 1.0
+	var is_boss := target.is_in_group("boss")
+	if has_amulet("executioners_eye"):
+		var fraction := _target_hp_fraction(target)
+		if fraction >= 0.0:
+			if fraction <= 0.30:
+				multiplier *= 1.25 if is_boss else 1.60
+			elif fraction >= 0.95:
+				multiplier *= 0.80
+	if has_amulet("true_name"):
+		if _true_name_timer > 0.0 and is_instance_valid(_true_name_target) and _true_name_target == target:
+			multiplier *= 1.12 if is_boss else 1.25
+		elif _true_name_timer > 0.0 and is_instance_valid(_true_name_target):
+			multiplier *= 0.90
+		elif _true_name_cooldown <= 0.0 and _target_alive(target):
+			_mark_true_name(target)
+			multiplier *= 1.12 if is_boss else 1.25
+	return amount * multiplier
+
+
+func _target_hp_fraction(target: Node) -> float:
+	if target == null or not ("current_hp" in target) or not ("max_hp" in target):
+		return -1.0
+	var max_hp := float(target.get("max_hp"))
+	if max_hp <= 0.0:
+		return -1.0
+	return clampf(float(target.get("current_hp")) / max_hp, 0.0, 1.0)
+
+
+func _target_alive(target: Node) -> bool:
+	if target == null or not is_instance_valid(target):
+		return false
+	if "active" in target and not bool(target.get("active")):
+		return false
+	if "dying" in target and bool(target.get("dying")):
+		return false
+	var fraction := _target_hp_fraction(target)
+	return fraction < 0.0 or fraction > 0.0
+
+
+func _mark_true_name(target: Node) -> void:
+	_true_name_target = target
+	_true_name_timer = 8.0 * amulet_duration_multiplier()
+	_ensure_true_name_label()
+	var polish := get_node_or_null("/root/PolishOverlay")
+	if polish != null and target is Node3D:
+		polish.call("burst", (target as Node3D).global_position + Vector3.UP * 1.4, Color(0.95, 0.62, 0.95), 0.9)
+	build_changed.emit()
+
+
+func _clear_true_name(start_cooldown: bool) -> void:
+	_true_name_target = null
+	_true_name_timer = 0.0
+	if start_cooldown and has_amulet("true_name"):
+		_true_name_cooldown = 6.0
+	if _true_name_label != null and is_instance_valid(_true_name_label):
+		_true_name_label.visible = false
+
+
+func _ensure_true_name_label() -> void:
+	if _true_name_label != null and is_instance_valid(_true_name_label):
+		return
+	_true_name_label = Label3D.new()
+	_true_name_label.name = "TrueNameMark"
+	_true_name_label.text = "✦ NOME"
+	_true_name_label.font_size = 64
+	_true_name_label.pixel_size = 0.012
+	_true_name_label.modulate = Color(0.98, 0.70, 1.0)
+	_true_name_label.outline_size = 10
+	_true_name_label.outline_modulate = Color(0.12, 0.02, 0.16, 0.92)
+	_true_name_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	_true_name_label.no_depth_test = true
+	add_child(_true_name_label)
+
+
+func _connect_health_hooks() -> void:
+	if _health_hook_connected or _player == null:
+		return
+	var health := _player.get_node_or_null("Health")
+	if health != null and health.has_signal("damaged"):
+		health.damaged.connect(_on_player_damaged_amulet)
+		_health_hook_connected = true
+
+
+func _on_player_damaged_amulet(amount: float, shield_absorbed: float, _source_pos: Vector3) -> void:
+	if not has_amulet("hungry_mirror") or _player == null:
+		return
+	var suffered := maxf(0.0, amount) + maxf(0.0, shield_absorbed)
+	if suffered <= 0.0 or _reflect_budget <= 0.0:
+		return
+	var reflect := minf(_reflect_budget, minf(60.0, suffered * 0.35))
+	if reflect <= 0.0:
+		return
+	_reflect_budget -= reflect
+	var center := _player.global_position
+	var applied := 0
+	for area in _target_areas():
+		if applied >= 6:
+			break
+		if area.is_in_group("boss_hurtbox"):
+			continue # reflexo é anti-horda; boss não vira estratégia passiva
+		if _flat_distance(area.global_position, center) > 7.0:
+			continue
+		var data := _damage_data_for_area(area)
+		if data.is_empty():
+			continue
+		(data["target"] as Node).call("take_damage", reflect, center, data["segment"])
+		applied += 1
+	if applied > 0:
+		var polish := get_node_or_null("/root/PolishOverlay")
+		if polish != null:
+			polish.call("burst", center + Vector3.UP, Color(0.78, 0.62, 1.0), 0.8)
+
+
+func _drain_blood_pact(source_damage: float) -> void:
+	if not has_amulet("blood_pact") or _player == null or source_damage <= 0.0:
+		return
+	var health := _player.get_node_or_null("Health")
+	if health == null:
+		return
+	var drain := minf(_blood_drain_budget, maxf(0.05, source_damage * 0.02))
+	drain = minf(drain, maxf(0.0, float(health.get("current_hp")) - 1.0))
+	if drain <= 0.0:
+		return
+	_blood_drain_budget -= drain
+	health.set("current_hp", float(health.get("current_hp")) - drain)
+	if health.has_signal("hp_changed"):
+		health.hp_changed.emit(float(health.get("current_hp")), float(health.get("max_hp")))
+
+
+## Última Moeda: chamado pelo PlayerHealth ANTES de emitir defeated.
+func try_last_coin() -> bool:
+	if not has_amulet("last_coin") or last_coin_used or _player == null:
+		return false
+	var phase_name := run_phase_name()
+	if phase_name in ["defeated", "victory"]:
+		return false
+	last_coin_used = true
+	run_coins = int(floor(float(maxi(0, run_coins)) * 0.5))
+	if _run_manager != null:
+		_run_manager.set("item_bonus_coins", int(floor(float(maxi(0, int(_run_manager.get("item_bonus_coins")))) * 0.5)))
+		_run_manager.set("objective_bonus_coins", int(floor(float(maxi(0, int(_run_manager.get("objective_bonus_coins")))) * 0.5)))
+	# Um amuleto aleatório é destruído; a própria Última Moeda pode ser
+	# a sorteada. Se outra cair, a moeda gasta continua ocupando o slot.
+	var victim := amulets[rng.randi_range(0, amulets.size() - 1)]
+	amulets.erase(victim)
+	amulet_destroyed += 1
+	_on_amulet_removed(victim)
+	_apply_stats(true)
+	build_changed.emit()
+	var polish := get_node_or_null("/root/PolishOverlay")
+	if polish != null:
+		polish.call("flash", Color(1.0, 0.85, 0.35), 0.35)
+		polish.call("burst", _player.global_position + Vector3.UP * 1.2, Color(1.0, 0.88, 0.38), 1.6)
+	if _run_manager != null and _run_manager.has_signal("announcement"):
+		_run_manager.emit_signal("announcement", "◎ ÚLTIMA MOEDA! Você sobreviveu — metade das moedas e um amuleto se foram.", Color(1.0, 0.88, 0.38), 3.0)
+	return true
+
+
+func on_xp_gem_collected() -> void:
+	if not has_amulet("living_magnet"):
+		return
+	_magnet_speed_timer = 1.2 * amulet_duration_multiplier()
+	_apply_stats(true)
+
+
+func _tick_amulets(delta: float) -> void:
+	_reflect_budget = minf(90.0, _reflect_budget + 90.0 * delta)
+	_blood_drain_budget = minf(2.5, _blood_drain_budget + 2.5 * delta)
+	if _magnet_speed_timer > 0.0:
+		_magnet_speed_timer = maxf(0.0, _magnet_speed_timer - delta)
+		if _magnet_speed_timer <= 0.0:
+			_apply_stats(true)
+	if has_amulet("broken_moon"):
+		_moon_time = fmod(_moon_time + delta, 12.0)
+		var phase := moon_phase()
+		if phase != _moon_phase:
+			_moon_phase = phase
+			_apply_stats(true)
+			build_changed.emit()
+			var audio := get_node_or_null("/root/AudioManager")
+			if audio != null:
+				audio.call("play_sfx", "choice", 0.72 if phase == "transition" else 1.05)
+	if has_amulet("true_name"):
+		if _true_name_timer > 0.0:
+			_true_name_timer = maxf(0.0, _true_name_timer - delta)
+			if not _target_alive(_true_name_target) or _true_name_timer <= 0.0:
+				_clear_true_name(true)
+				build_changed.emit()
+			elif _true_name_target is Node3D:
+				_ensure_true_name_label()
+				_true_name_label.visible = true
+				_true_name_label.global_position = (_true_name_target as Node3D).global_position + Vector3.UP * 2.35
+				_true_name_label.text = "✦ NOME %.0fs" % ceilf(_true_name_timer)
+		elif _true_name_cooldown > 0.0:
+			_true_name_cooldown = maxf(0.0, _true_name_cooldown - delta)
+			if _true_name_cooldown <= 0.0:
+				build_changed.emit()
+	_tick_bleeds(delta)
+	_tick_thorn_crown()
+	_tick_living_magnet(delta)
+
+
+func _tick_bleeds(delta: float) -> void:
+	if _bleeds.is_empty():
+		return
+	for key in _bleeds.keys():
+		var bleed: Dictionary = _bleeds[key]
+		var target: Node = bleed.get("target")
+		if not _target_alive(target):
+			_bleeds.erase(key)
+			continue
+		bleed["time"] = float(bleed.get("time", 0.0)) - delta
+		bleed["tick"] = float(bleed.get("tick", 0.0)) - delta
+		if float(bleed["tick"]) <= 0.0:
+			bleed["tick"] = 0.5
+			var damage := 4.0 * float(bleed.get("stacks", 1)) * damage_multiplier()
+			target.call("take_damage", damage, (target as Node3D).global_position if target is Node3D else Vector3.ZERO, bleed.get("segment"))
+		if float(bleed["time"]) <= 0.0:
+			_bleeds.erase(key)
+		else:
+			_bleeds[key] = bleed
+
+
+func apply_bleed(target: Node, segment: Variant = null) -> void:
+	if target == null or not _target_alive(target):
+		return
+	var key := str(target.get_instance_id())
+	var bleed: Dictionary = _bleeds.get(key, {"target": target, "segment": segment, "stacks": 0, "time": 0.0, "tick": 0.5})
+	bleed["stacks"] = mini(3, int(bleed.get("stacks", 0)) + 1)
+	bleed["time"] = 3.0 * amulet_duration_multiplier()
+	_bleeds[key] = bleed
+
+
+func bleed_stacks(target: Node) -> int:
+	if target == null:
+		return 0
+	return int((_bleeds.get(str(target.get_instance_id()), {}) as Dictionary).get("stacks", 0))
+
+
+func _tick_thorn_crown() -> void:
+	if _player == null:
+		return
+	var dashing := _player.has_method("is_dashing") and bool(_player.call("is_dashing"))
+	if dashing and not _dash_was_active:
+		_dash_hit_ids.clear()
+	_dash_was_active = dashing
+	if not dashing or not has_amulet("thorn_crown"):
+		return
+	var center := _player.global_position
+	var applied := 0
+	for area in _target_areas():
+		if applied >= 12 or _dash_hit_ids.size() >= 12:
+			break
+		if area.is_in_group("boss_hurtbox"):
+			continue
+		if _flat_distance(area.global_position, center) > 1.7:
+			continue
+		var data := _damage_data_for_area(area)
+		if data.is_empty():
+			continue
+		var target: Node = data["target"]
+		var key := str(target.get_instance_id())
+		if _dash_hit_ids.has(key):
+			continue
+		_dash_hit_ids[key] = true
+		var damage := modify_outgoing_damage(target, 45.0 * damage_multiplier())
+		target.call("take_damage", damage, center, data["segment"])
+		apply_bleed(target, data["segment"])
+		applied += 1
+	if applied > 0:
+		var polish := get_node_or_null("/root/PolishOverlay")
+		if polish != null:
+			polish.call("burst", center + Vector3.UP * 0.8, Color(0.58, 0.95, 0.48), 0.7)
+
+
+func _tick_living_magnet(delta: float) -> void:
+	if not has_amulet("living_magnet") or _player == null:
+		return
+	_magnet_pull_timer -= delta
+	if _magnet_pull_timer > 0.0:
+		return
+	_magnet_pull_timer = 0.20
+	var center := _player.global_position
+	var pulled := 0
+	for area in _target_areas():
+		if pulled >= 24:
+			break
+		if area.is_in_group("boss_hurtbox"):
+			continue
+		var data := _damage_data_for_area(area)
+		if data.is_empty():
+			continue
+		var target := data["target"] as Node3D
+		if target == null:
+			continue
+		var flat := Vector3(center.x - target.global_position.x, 0.0, center.z - target.global_position.z)
+		var distance := flat.length()
+		if distance < 1.2 or distance > 14.0:
+			continue
+		var strength := 0.07 if bool(target.get("is_elite")) else 0.14
+		target.global_position += flat.normalized() * strength
+		pulled += 1
+
+
 # ------------------------------------------------------------------- alvos
 
 ## Dano de habilidade com feedback centralizado (item 11): número agregado
 ## com cap e som anti-spam no PolishOverlay/AudioManager.
-func _apply_ability_damage(target: Node, damage: float, hit_pos: Vector3, segment: Variant) -> void:
+func _apply_ability_damage(target: Node, damage: float, hit_pos: Vector3, segment: Variant, source: String = "ability") -> void:
 	if target == null or not is_instance_valid(target) or not target.has_method("take_damage"):
 		return
 	var crit := roll_crit()
-	var final_damage := damage * float(crit["multiplier"])
+	var final_damage := modify_outgoing_damage(target, damage * float(crit["multiplier"]))
 	target.call("take_damage", final_damage, hit_pos, segment)
 	on_player_hit(target, final_damage, hit_pos, segment)
+	# Clone Imperfeito: eco de habilidade a 45%, sem eco de eco/proc.
+	if source == "ability" and has_amulet("imperfect_clone") and not _clone_echo_guard \
+			and is_instance_valid(target):
+		_clone_echo_guard = true
+		var echo := modify_outgoing_damage(target, damage * 0.45)
+		target.call("take_damage", echo, hit_pos, segment)
+		_clone_echo_guard = false
 	damage = final_damage
 	var audio := get_node_or_null("/root/AudioManager")
 	if audio != null:

@@ -13,6 +13,7 @@ const ShopCatalogScript := preload("res://core/shop_catalog.gd")
 const RunEnemyScript := preload("res://enemies/run_enemy.gd")
 const WeaponCatalogScript := preload("res://core/weapon_catalog.gd")
 const DesignCatalogScript := preload("res://core/design_catalog.gd")
+const AmuletCatalogScript := preload("res://core/amulet_catalog.gd")
 const CommonItemCatalogScript := preload("res://core/common_item_catalog.gd")
 
 const BOSS_DETAILS := {
@@ -292,27 +293,33 @@ static func common_item_entries() -> Array[Dictionary]:
 	return result
 
 
-## Amuletos de design (etapa 28): só prévia no códice, ainda não obtíveis.
+## Amuletos funcionais (etapa 37): referência completa + descoberta no
+## meta save (aceitar um amuleto numa run legítima revela a entrada;
+## a referência de benefício/custo aparece após descobrir).
 static func amulet_entries() -> Array[Dictionary]:
+	var locale := "en" if TranslationServer.get_locale().begins_with("en") else "pt"
 	var result: Array[Dictionary] = []
-	for amulet in DesignCatalogScript.get_amulets():
+	for amulet in AmuletCatalogScript.get_all():
 		result.append({
 			"category": "amulets",
-			"id": "design_" + str(amulet.get("id", "")),
-			"name": "◇ %s (em breve)" % str(amulet.get("name", "")),
-			"subtitle": "Amuleto de design • %s • limite de %d por run (design) • ainda não obtível" % [
-				str(amulet.get("rarity", "")),
-				DesignCatalogScript.MAX_AMULETS_PER_RUN,
+			"id": "amulet_" + str(amulet.get("id", "")),
+			"name": "%s %s" % [str(amulet.get("icon", "◇")),
+				AmuletCatalogScript.localized(amulet, "name", locale)],
+			"subtitle": "%s • %s" % [
+				AmuletCatalogScript.rarity_label(str(amulet.get("rarity", "")), locale),
+				"3 slots per run; choose 1 of 3 or refuse" if locale == "en"
+					else "3 slots por run; escolha 1 entre 3 ou recuse",
 			],
-			"description": "Benefício: %s Custo: %s" % [
-				str(amulet.get("benefit", "")), str(amulet.get("cost", "")),
+			"description": ("Benefit: %s Cost: %s" if locale == "en" else "Benefício: %s Custo: %s") % [
+				AmuletCatalogScript.localized(amulet, "benefit", locale),
+				AmuletCatalogScript.localized(amulet, "cost", locale),
 			],
-			"tip": "Sinergias: %s" % str(amulet.get("synergies", "")),
-			"stats": "Risco de balanceamento: %s" % str(amulet.get("balance_risk", "")),
-			"coming_soon": true,
+			"tip": AmuletCatalogScript.localized(amulet, "synergies", locale),
+			"stats": ("Altar offers during preparation (~60–90s first, ~2 in Floresta 1); elites/objectives/events can advance them."
+				if locale == "en" else
+				"Altares durante a preparação (1º ~60–90s, ~2 na Floresta 1); elites/objetivos/eventos podem antecipar."),
 		})
 	return result
-
 
 static func entries_for_category(category: String) -> Array[Dictionary]:
 	match category:
