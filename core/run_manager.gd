@@ -28,6 +28,8 @@ const RunEnemyScene := preload("res://enemies/run_enemy.gd")
 const XpGemScene := preload("res://pickups/xp_gem.gd")
 const EnemyProjectileScene := preload("res://enemies/enemy_projectile.gd")
 const RunItemScene := preload("res://pickups/run_item.gd")
+const CommonItemPickupScene := preload("res://pickups/common_item_pickup.gd")
+const CommonItemCatalogScript := preload("res://core/common_item_catalog.gd")
 const PressureDirectorScript := preload("res://core/pressure_director.gd")
 
 enum Phase { PREPARATION, TRANSITION, BOSS, DEFEATED, VICTORY }
@@ -60,6 +62,20 @@ const EXPERT_REWARD_BONUS_FRACTION := 0.5
 const ELITE_MODIFIER_IDS := ["swift", "armored", "explosive", "regenerating"]
 const ITEM_IDS := ["heal", "magnet", "nova", "shield", "freeze", "coins"]
 const MAX_ACTIVE_ITEMS := 12
+## Itens comuns acumuláveis (etapa 30): fontes controladas por segmento.
+## Elite/baú oferecem escolha entre 2 (coletar um some com o outro);
+## evento/objetivo/altar dropam 1; horda é drop raro com cooldown.
+## Caps por segmento evitam farm infinito (Endless renova por ciclo,
+## junto com a escala crescente). Consumíveis temporários continuam
+## caindo da horda e como fallback quando o cap da fonte estoura.
+const MAX_ACTIVE_COMMON_ITEMS := 8
+const COMMON_SOURCE_CAPS := {
+	"elite": 6, "event": 3, "objective": 3, "horde": 2, "chest": 1, "altar": 1,
+}
+const COMMON_HORDE_COOLDOWN := 40.0
+const CHEST_AT_PROGRESS := 0.35
+const ALTAR_AT_PROGRESS := 0.70
+const ALTAR_UNCOMMON_CHANCE := 0.25
 const ARCHETYPE_CAPS := {
 	"shooter": 10, "charger": 12, "shieldbearer": 8,
 	"summoner": 2, "bomber": 12,
@@ -102,6 +118,16 @@ var _projectiles: Array = []
 var _projectile_pool: Array = []
 var _items: Array = []
 var _item_pool: Array = []
+var _common_items: Array = []
+var _common_item_pool: Array = []
+var common_items_collected: int = 0
+var common_items_by_id: Dictionary = {}
+var common_items_by_source: Dictionary = {}
+var _common_source_counts: Dictionary = {}
+var _choice_group_counter: int = 0
+var _chest_spawned: bool = false
+var _altar_spawned: bool = false
+var _next_horde_common_at: float = 0.0
 var item_bonus_coins: int = 0
 var items_collected: int = 0
 ## Objetivos secundários do terreno (item 12): opcionais, pagam moedas bônus
@@ -196,6 +222,9 @@ func export_progress() -> Dictionary:
 		"pending_level_ups": pending_level_ups, "kills": kills,
 		"total_xp_collected": total_xp_collected,
 		"items_collected": items_collected,
+		"common_items_collected": common_items_collected,
+		"common_items_by_id": common_items_by_id.duplicate(true),
+		"common_items_by_source": common_items_by_source.duplicate(true),
 		"elites_defeated": elites_defeated,
 		"events_completed": events_completed,
 		"gems_collected": gems_collected,
@@ -222,6 +251,16 @@ func restore_progress(state: Dictionary) -> void:
 	kills = maxi(0, int(state.get("kills", kills)))
 	total_xp_collected = maxi(0, int(state.get("total_xp_collected", 0)))
 	items_collected = maxi(0, int(state.get("items_collected", 0)))
+	common_items_collected = maxi(0, int(state.get("common_items_collected", 0)))
+	if state.get("common_items_by_id", {}) is Dictionary:
+		common_items_by_id = (state["common_items_by_id"] as Dictionary).duplicate(true)
+	if state.get("common_items_by_source", {}) is Dictionary:
+		common_items_by_source = (state["common_items_by_source"] as Dictionary).duplicate(true)
+	# Novo segmento: caps de fonte/baú/altar renovam (totais persistem).
+	_common_source_counts = {}
+	_chest_spawned = false
+	_altar_spawned = false
+	_next_horde_common_at = 0.0
 	elites_defeated = maxi(0, int(state.get("elites_defeated", 0)))
 	events_completed = maxi(0, int(state.get("events_completed", 0)))
 	gems_collected = maxi(0, int(state.get("gems_collected", 0)))
@@ -267,6 +306,13 @@ func start_run() -> void:
 	summon_mode = ""
 	item_bonus_coins = 0
 	items_collected = 0
+	common_items_collected = 0
+	common_items_by_id = {}
+	common_items_by_source = {}
+	_common_source_counts = {}
+	_chest_spawned = false
+	_altar_spawned = false
+	_next_horde_common_at = 0.0
 	objective_bonus_coins = 0
 	objectives_completed = 0
 	gems_collected = 0
@@ -335,6 +381,9 @@ func detailed_stats() -> Dictionary:
 		"elite_kills_by_modifier": elite_kills_by_modifier.duplicate(true),
 		"elite_encounters_by_modifier": elite_encounters_by_modifier.duplicate(true),
 		"items_by_id": items_by_id.duplicate(true),
+		"common_items_collected": common_items_collected,
+		"common_items_by_id": common_items_by_id.duplicate(true),
+		"common_items_by_source": common_items_by_source.duplicate(true),
 		"events_started_by_type": events_started_by_type.duplicate(true),
 		"events_completed_by_type": events_completed_by_type.duplicate(true),
 		"damage_dealt_to_enemies": damage_dealt_to_enemies,
@@ -685,6 +734,15 @@ func dev_drop_item(item_id: String) -> bool:
 	return drop_item(item_id, _dev_spawn_position(5.0))
 
 
+## DevMode: dropa item comum (ou escolha entre 2). Marca taint.
+func dev_drop_common_item(choice: bool = false) -> bool:
+	mark_dev_taint("item comum dropado pelo Modo Dev")
+	if choice:
+		return drop_common_choice(_dev_spawn_position(6.0), "dev")
+	var item := CommonItemCatalogScript.draw("comum", _rng)
+	return drop_common_item(str(item.get("id", "")), _dev_spawn_position(5.0), "dev")
+
+
 func _dev_spawn_position(distance: float = 10.0) -> Vector3:
 	if _player == null:
 		return Vector3.ZERO
@@ -765,6 +823,7 @@ func _physics_process(delta: float) -> void:
 	_freeze_timer = maxf(0.0, _freeze_timer - delta)
 	if phase == Phase.PREPARATION:
 		elapsed += delta
+		_update_common_item_sources()
 		_update_events(delta)
 		time_remaining = maxf(0.0, duration_seconds - elapsed)
 		_update_director(delta)
@@ -830,6 +889,9 @@ func _begin_transition(mode: String) -> void:
 	for item in _items:
 		if is_instance_valid(item):
 			item.deactivate()
+	for pickup in _common_items:
+		if is_instance_valid(pickup):
+			pickup.deactivate()
 	_update_objectives()
 	event_changed.emit()
 	phase_changed.emit(phase_name())
@@ -1134,6 +1196,9 @@ func _on_enemy_died(enemy: RunEnemy) -> void:
 			polish.call("hitstop", 0.055, 0.08)
 			polish.call("shake", 0.28)
 	if enemy.death_awards:
+		var build := get_tree().get_first_node_in_group("run_build")
+		if build != null and build.has_method("on_enemy_killed"):
+			build.call("on_enemy_killed", enemy.global_position)
 		kills += 1
 		_kill_timestamps.append(elapsed)
 		_last_kill_elapsed = elapsed
@@ -1150,8 +1215,11 @@ func _on_enemy_died(enemy: RunEnemy) -> void:
 		if enemy.is_elite:
 			elites_defeated += 1
 			item_bonus_coins += 18
-			drop_item(_random_item_id(), enemy.global_position)
-			announcement.emit("ELITE DERROTADO! +18 moedas e um item", Color(1.0, 0.82, 0.35), 2.0)
+			if drop_common_choice(enemy.global_position, "elite"):
+				announcement.emit("ELITE DERROTADO! +18 moedas — escolha 1 item comum", Color(1.0, 0.82, 0.35), 2.4)
+			else:
+				drop_item(_random_item_id(), enemy.global_position)
+				announcement.emit("ELITE DERROTADO! +18 moedas e um item", Color(1.0, 0.82, 0.35), 2.0)
 		else:
 			var drop_chance := 0.010
 			if enemy.archetype in ["tank", "shieldbearer", "summoner"]:
@@ -1159,7 +1227,14 @@ func _on_enemy_died(enemy: RunEnemy) -> void:
 			elif enemy.archetype in ["shooter", "charger", "bomber"]:
 				drop_chance = 0.016
 			if phase == Phase.PREPARATION and _rng.randf() < drop_chance:
-				drop_item(_random_item_id(), enemy.global_position)
+				# Drop raro da horda: às vezes vira item comum (cap+cooldown).
+				if elapsed >= _next_horde_common_at and _rng.randf() < 0.45 \
+						and drop_common_item(
+							str(CommonItemCatalogScript.draw("comum", _rng).get("id", "")),
+							enemy.global_position, "horde"):
+					_next_horde_common_at = elapsed + COMMON_HORDE_COOLDOWN
+				else:
+					drop_item(_random_item_id(), enemy.global_position)
 	_update_objectives()
 	stats_changed.emit()
 
@@ -1272,6 +1347,9 @@ func _clear_field() -> void:
 	for item in _items:
 		if is_instance_valid(item):
 			item.deactivate()
+	for pickup in _common_items:
+		if is_instance_valid(pickup):
+			pickup.deactivate()
 	active_event = {}
 
 
@@ -1319,8 +1397,11 @@ func _update_objectives() -> void:
 		objective_bonus_coins += reward
 		var item_text := ""
 		if bool(state.get("reward_item", false)) and phase == Phase.PREPARATION and _player != null:
-			if drop_item(_random_item_id(), _player.global_position + Vector3(-2.5, 0.0, 0.0)):
-				item_text = " e um item"
+			var reward_pos := _player.global_position + Vector3(-2.5, 0.0, 0.0)
+			if drop_common_item(
+					str(CommonItemCatalogScript.draw("comum", _rng).get("id", "")),
+					reward_pos, "objective") or drop_item(_random_item_id(), reward_pos):
+				item_text = " e um item comum"
 		announcement.emit(
 			"✓ Objetivo completo +%d moedas%s" % [reward, item_text],
 			Color(0.55, 1.0, 0.72), 2.2
@@ -1508,8 +1589,13 @@ func _complete_event(success: bool) -> void:
 		_count(events_completed_by_type, id)
 		var coins := 20 if id == "hunt" else 12
 		item_bonus_coins += coins
-		drop_item(_random_item_id(), _player.global_position + Vector3(2.5, 0.0, 0.0))
-		announcement.emit("EVENTO COMPLETO! +%d moedas e um item" % coins, Color(0.55, 1.0, 0.65), 2.4)
+		var event_pos := _player.global_position + Vector3(2.5, 0.0, 0.0)
+		var got_common := drop_common_item(
+			str(CommonItemCatalogScript.draw("comum", _rng).get("id", "")),
+			event_pos, "event")
+		if not got_common:
+			drop_item(_random_item_id(), event_pos)
+		announcement.emit("EVENTO COMPLETO! +%d moedas e um item comum" % coins, Color(0.55, 1.0, 0.65), 2.4)
 	else:
 		announcement.emit("Evento encerrado sem recompensa", Color(0.85, 0.85, 0.9), 1.8)
 	_update_objectives()
@@ -1597,3 +1683,151 @@ func _on_item_collected(item: RunItem) -> void:
 	_update_objectives()
 	announcement.emit(message, Color(0.65, 0.95, 1.0), 2.0)
 	stats_changed.emit()
+
+
+# ------------------------------------- itens comuns acumuláveis (etapa 30)
+func active_common_item_count() -> int:
+	var count := 0
+	for pickup in _common_items:
+		if is_instance_valid(pickup) and pickup.active:
+			count += 1
+	return count
+
+
+func common_source_counts() -> Dictionary:
+	return _common_source_counts.duplicate(true)
+
+
+func _common_source_allowed(source: String) -> bool:
+	if source == "dev":
+		return true
+	var cap := int(COMMON_SOURCE_CAPS.get(source, 0))
+	return cap > 0 and int(_common_source_counts.get(source, 0)) < cap
+
+
+func drop_common_item(item_id: String, pos: Vector3, source: String,
+		choice_group: int = 0) -> bool:
+	if phase != Phase.PREPARATION or _player == null:
+		return false
+	if not CommonItemCatalogScript.has_item(item_id):
+		return false
+	if choice_group == 0 and not _common_source_allowed(source):
+		return false
+	if active_common_item_count() >= MAX_ACTIVE_COMMON_ITEMS:
+		return false
+	var pickup := _obtain_common_item()
+	if not pickup.configure(item_id, pos, _player, source, choice_group):
+		return false
+	if choice_group == 0:
+		_common_source_counts[source] = int(_common_source_counts.get(source, 0)) + 1
+	stats_changed.emit()
+	return true
+
+
+## Escolha entre 2 itens distintos (elite/baú): coletar um remove o outro.
+func drop_common_choice(pos: Vector3, source: String, rarity: String = "comum") -> bool:
+	if phase != Phase.PREPARATION or _player == null:
+		return false
+	if not _common_source_allowed(source):
+		return false
+	if active_common_item_count() + 2 > MAX_ACTIVE_COMMON_ITEMS:
+		return false
+	var first := CommonItemCatalogScript.draw(rarity, _rng)
+	var second := CommonItemCatalogScript.draw(
+		rarity, _rng, [str(first.get("id", ""))])
+	if first.is_empty() or second.is_empty():
+		return false
+	_choice_group_counter += 1
+	var group := _choice_group_counter
+	var side := Vector3(1.7, 0.0, 0.0)
+	var ok_first := drop_common_item(str(first.get("id", "")), pos - side, source, group)
+	var ok_second := drop_common_item(str(second.get("id", "")), pos + side, source, group)
+	if ok_first and ok_second:
+		_common_source_counts[source] = int(_common_source_counts.get(source, 0)) + 1
+		return true
+	# Falha parcial: limpa o que entrou para não dar item de graça.
+	for pickup in _common_items:
+		if is_instance_valid(pickup) and pickup.active and pickup.choice_group == group:
+			pickup.deactivate()
+	return false
+
+
+func _obtain_common_item() -> CommonItemPickup:
+	for pickup in _common_item_pool:
+		if is_instance_valid(pickup) and not pickup.active:
+			return pickup
+	var pickup := CommonItemPickupScene.new() as CommonItemPickup
+	pickup.collected.connect(_on_common_item_collected)
+	add_child(pickup)
+	_common_items.append(pickup)
+	_common_item_pool.append(pickup)
+	return pickup
+
+
+func _on_common_item_collected(pickup: CommonItemPickup) -> void:
+	var item_id := pickup.item_id
+	var source := pickup.source
+	# Escolha: o outro item do grupo some.
+	if pickup.choice_group > 0:
+		for other in _common_items:
+			if other != pickup and is_instance_valid(other) and other.active \
+					and other.choice_group == pickup.choice_group:
+				other.deactivate()
+	var build := get_tree().get_first_node_in_group("run_build")
+	var granted := false
+	if build != null and build.has_method("grant_common_item"):
+		granted = bool(build.call("grant_common_item", item_id))
+	if not granted:
+		return
+	common_items_collected += 1
+	_count(common_items_by_id, item_id)
+	_count(common_items_by_source, source)
+	var audio := get_node_or_null("/root/AudioManager")
+	if audio != null:
+		audio.call("play_sfx", "item", 1.15)
+	var item := CommonItemCatalogScript.get_item(item_id)
+	var color: Color = item.get("color", Color.WHITE)
+	var polish := get_node_or_null("/root/PolishOverlay")
+	if polish != null and _player != null:
+		polish.call("burst", _player.global_position + Vector3.UP * 1.1, color, 1.0)
+	var stacks_now := int(build.call("item_count", item_id)) if build != null else 1
+	# Toast em fila (banner da arena): nome PT-fonte traduzido na exibição.
+	announcement.emit(
+		"ITEM COMUM: %s %s ×%d — %s" % [
+			str(item.get("icon", "◆")), str(item.get("name_pt", item_id)), stacks_now,
+			CommonItemCatalogScript.current_effect_text(item, stacks_now, "pt")],
+		color.lightened(0.25), 2.4)
+	_update_objectives()
+	stats_changed.emit()
+
+
+## Baú (35% da preparação, escolha entre 2) e altar (70%, 1 item com
+## chance de incomum): 1 de cada por segmento, perto mas não em cima do
+## jogador. Não spawnam nos últimos segundos nem fora da preparação.
+func _update_common_item_sources() -> void:
+	if _player == null or duration_seconds < 60.0 or time_remaining <= 25.0:
+		return
+	var p := progress()
+	if not _chest_spawned and p >= CHEST_AT_PROGRESS:
+		_chest_spawned = true
+		if drop_common_choice(_common_drop_position(13.0), "chest"):
+			announcement.emit("BAÚ DE ITENS: escolha 1 item comum", Color(1.0, 0.85, 0.45), 2.6)
+	if not _altar_spawned and p >= ALTAR_AT_PROGRESS:
+		_altar_spawned = true
+		var rarity := "incomum" if _rng.randf() < ALTAR_UNCOMMON_CHANCE else "comum"
+		var item := CommonItemCatalogScript.draw(rarity, _rng)
+		if drop_common_item(str(item.get("id", "")), _common_drop_position(13.0), "altar"):
+			announcement.emit("ALTAR: um item surgiu por perto", Color(0.80, 0.65, 1.0), 2.6)
+
+
+func _common_drop_position(distance: float) -> Vector3:
+	for attempt in range(12):
+		var angle := _rng.randf() * TAU
+		var pos := _player.global_position + Vector3(
+			cos(angle) * distance, 0.0, sin(angle) * distance)
+		pos.x = clampf(pos.x, -60.0, 60.0)
+		pos.z = clampf(pos.z, -60.0, 60.0)
+		pos.y = 0.0
+		if not _is_inside_solid(pos.x, pos.z):
+			return pos
+	return _player.global_position + Vector3(4.0, 0.0, 0.0)

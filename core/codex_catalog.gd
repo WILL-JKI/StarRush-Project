@@ -13,6 +13,7 @@ const ShopCatalogScript := preload("res://core/shop_catalog.gd")
 const RunEnemyScript := preload("res://enemies/run_enemy.gd")
 const WeaponCatalogScript := preload("res://core/weapon_catalog.gd")
 const DesignCatalogScript := preload("res://core/design_catalog.gd")
+const CommonItemCatalogScript := preload("res://core/common_item_catalog.gd")
 
 const BOSS_DETAILS := {
 	"slime_king": {
@@ -263,6 +264,32 @@ static func character_entries() -> Array[Dictionary]:
 	return result
 
 
+## Itens comuns acumuláveis (etapa 30): referência completa no códice
+## (não é desbloqueio: fórmula/fonte/venda visíveis para planejar a run).
+static func common_item_entries() -> Array[Dictionary]:
+	var locale := "en" if TranslationServer.get_locale().begins_with("en") else "pt"
+	var result: Array[Dictionary] = []
+	for item in CommonItemCatalogScript.get_all():
+		var rarity := str(item.get("rarity", "comum"))
+		result.append({
+			"category": "items",
+			"id": "item_" + str(item.get("id", "")),
+			"name": "%s %s" % [str(item.get("icon", "◆")),
+				CommonItemCatalogScript.item_name(item, locale)],
+			"subtitle": "%s • %s %d" % [
+				CommonItemCatalogScript.rarity_label(rarity, locale),
+				"sell" if locale == "en" else "venda",
+				int(item.get("sell_value", 0))],
+			"description": CommonItemCatalogScript.item_description(item, locale),
+			"tip": CommonItemCatalogScript.item_formula(item, locale),
+			"stats": ("Stacks without a practical cap, diminishing returns; trade 3 commons for 1 uncommon/rare in pause."
+				if locale == "en" else
+				"Stacks sem teto prático, retorno decrescente; troque 3 comuns por 1 incomum/raro na pausa."),
+			"reference": true,
+		})
+	return result
+
+
 ## Amuletos de design (etapa 28): só prévia no códice, ainda não obtíveis.
 static func amulet_entries() -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
@@ -293,5 +320,6 @@ static func entries_for_category(category: String) -> Array[Dictionary]:
 		"terrains": return terrain_entries()
 		"characters": return character_entries()
 		"weapons": return weapon_entries()
+		"items": return common_item_entries()
 		"amulets": return amulet_entries()
 	return []

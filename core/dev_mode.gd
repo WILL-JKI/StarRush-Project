@@ -834,6 +834,9 @@ func _build_ui() -> void:
 		{"label": "Evento: Caçada (elite)", "action": "event:hunt"},
 		{"label": "Evento: Chuva de Gemas", "action": "event:gem_rain"},
 		{"label": "Dropar Item Aleatório", "action": "item"},
+		{"label": "Dropar Item Comum (etapa 30)", "action": "common_item"},
+		{"label": "Dropar Escolha de Item Comum (2)", "action": "common_choice"},
+		{"label": "Conceder Item Comum Aleatório", "action": "grant_common"},
 		{"label": "Ativar Hazard do Terreno Agora", "action": "terrain_hazard"},
 		{"label": "Completar Próximo Objetivo (debug)", "action": "terrain_objective"},
 		{"label": "Trocar para Próximo Terreno (teste)", "action": "cycle_terrain"},
@@ -901,6 +904,14 @@ func _build_ui() -> void:
 				"item":
 					var items := ["heal", "magnet", "nova", "shield", "freeze", "coins"]
 					manager.call("dev_drop_item", items[randi() % items.size()])
+				"common_item":
+					manager.call("dev_drop_common_item", false)
+				"common_choice":
+					manager.call("dev_drop_common_item", true)
+				"grant_common":
+					var build_grant := _get_run_build()
+					if build_grant != null:
+						build_grant.call("dev_grant_common_item", "")
 				_:
 					if action.begins_with("arch:"):
 						manager.call("dev_spawn_archetype", action.trim_prefix("arch:"))

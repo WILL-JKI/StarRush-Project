@@ -50,13 +50,15 @@ res://
 │   ├── run_build.gd            # Build da run: stacks, stats derivados, habilidades automáticas
 │   ├── level_up_ui.gd          # Tela de escolha 1 de 3 no level up
 │   ├── pressure_director.gd    # Diretor de pressão (etapa 29): orçamento de ameaça, ondas, adaptação, DPS/TTK
+│   ├── common_item_catalog.gd  # Itens comuns acumuláveis (etapa 30): catálogo/fórmulas/venda/troca
 │   └── run_manager.gd          # Timer de preparação, spawner sob o diretor, XP/nível e abates da run
 ├── enemies/
 │   ├── run_enemy.gd            # Monstros procedurais da preparação (pool, hurtbox damageable)
 │   └── enemy_projectile.gd     # Projétil manual do atirador (cobertura bloqueia)
 ├── pickups/
 │   ├── xp_gem.gd               # Gemas de XP com magnetismo (pool)
-│   └── run_item.gd             # Itens consumíveis da run (cura/ímã/nova/escudo/relógio/moedas)
+│   ├── run_item.gd             # Itens consumíveis da run (cura/ímã/nova/escudo/relógio/moedas)
+│   └── common_item_pickup.gd   # Pickup de item comum acumulável (ícone/nome/cor, escolha em par)
 ├── bosses/                     # Chefes do Boss Rush (1 subpasta por boss)
 │   ├── boss_catalog.gd         # Catálogo de bosses (id, nome, cena, spawn e textos de HUD)
 │   ├── slime_king/
@@ -251,3 +253,9 @@ res://
 ### Diretor de pressão e TTK de boss (etapa 29)
 - `core/pressure_director.gd` (`PressureDirector`, funções puras) + `docs/BALANCE_PRESSURE_DIRECTOR.md`: custo de ameaça por arquétipo/elite (HP/velocidade/dano/papel), orçamento alvo por progresso/onda/adaptação/terreno/modo/expert, ondas de 75s (construção/pico ×1,18/respiro ×0,52/reagrupar), adaptação limitada ×0,40–1,25 ao ritmo de abates (atrás reduz entradas e segura elite; dominando sobe composição), teto de entradas por token bucket (≤2,3/s; expert/modo ≤2,8/s) e cap duro de 80 vivos. Eventos têm folga explícita (enxame +6, caçada +14), invocador paga orçamento (máx. 3 crias), elite custa ~×3,2+1; só spawn de debug ignora orçamento (respeita cap, marca taint). Linha do diretor aparece no F1 para calibração; não vai para o HUD limpo.
 - Economia acompanhou: XP por abate maior + curva mais íngreme (`9+7·(n−1)+⌊(n−1)^1,6⌋`), nível esperado 11/16/16/16, elite +18 moedas, eventos 12/20. Bosses recalibrados pelo modelo de DPS esperado/uptime do diretor: Rei Geleia 23.000 HP (~69s), Destroyer 26.000 com refill ×1,9 (~111s), Irmãs 31.000+26.000 (~120s), Vesper 56.000 + âncoras 1.800 (~123s). Não reintroduzir spawn contínuo sem orçamento nem HP de boss fora da tabela sem atualizar o modelo no doc.
+
+### Itens comuns acumuláveis (etapa 30)
+- `core/common_item_catalog.gd` (`CommonItemCatalog`, dados/fórmulas puras) + `docs/COMMON_ITEMS.md`: 16 comuns + 4 incomuns + 2 raros, stacks sem teto prático (cap 999) com retorno decrescente `teto·n/(n+meia_vida)` e teto global por chave de efeito. Inventário/efeitos/venda/troca no `RunBuild` (`item_stacks`, `grant_common_item`, `sell_common_item`, `trade_common_items`, `reroll_common_items`, proc/crítico/lifesteal/on-kill); stats recalculados em `_apply_stats` somando com upgrades/personagem/arma sem substituí-los. Distinto de amuletos (placeholder etapa 28) e de consumíveis temporários (`run_item.gd`, continuam).
+- Fontes no `RunManager` com cap por segmento (elite 6 escolha entre 2, evento 3, objetivo 3, baú 1 aos 35% escolha entre 2, altar 1 aos 70% com 25% incomum, horda 2 com cooldown 40s); cap estourado cai consumível. Pickup `pickups/common_item_pickup.gd` legível (ícone/nome/cor/forma por raridade), coleta entra na fila de banners; nada spawna monstro (orçamento do diretor intacto).
+- Pausa > Itens comuns (`PolishOverlay` modo `items`): vender 1 (4/10/22 moedas da run, máx. 8/segmento, metade após 6), trocar 3 comuns (mesmo/misto com prévia) por incomum 80%/raro 20% (máx. 4), reroll 2→1 (máx. 4), confirmação em dois cliques, foco mouse/teclado/gamepad, PT/EN. Chips `ícone ×N` no HUD limpo; detalhe em pausa/resultado (`common_items` no resultado estruturado) e códice aba Itens (11ª, referência sem desbloqueio).
+- Persiste entre segmentos Boss Rush/Endless via export/restore da build+progresso (limites de fonte/venda renovam por segmento); reset/nova run/hub limpa; não entra no save permanente. F1 dropa/concede item comum marcando taint.

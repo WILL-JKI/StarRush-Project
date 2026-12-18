@@ -524,6 +524,8 @@ func _on_run_announcement(text: String, color: Color, seconds: float) -> void:
 	var priority := 40
 	if text.begins_with("EVENTO") or text.begins_with("★") or text.begins_with("ELITE"):
 		priority = 60
+	elif text.begins_with("ITEM COMUM") or text.begins_with("BAÚ") or text.begins_with("ALTAR"):
+		priority = 52
 	elif text.begins_with("✓"):
 		priority = 50
 	_show_banner(text, color, seconds, priority)
@@ -1284,12 +1286,15 @@ func _update_build_chips() -> void:
 			"status": Color(0.45, 0.80, 1.0), "habilidade": Color(0.72, 0.55, 1.0),
 			"evolução": Color(1.0, 0.82, 0.35), "sinergia": Color(0.55, 1.0, 0.72),
 			"estratégia": Color(0.85, 0.90, 1.0), "especial": Color(1.0, 0.70, 0.45),
+			"item_comum": Color(0.75, 0.85, 0.95), "item_incomum": Color(0.45, 0.90, 1.0),
+			"item_raro": Color(1.0, 0.78, 0.30),
 		}
 		for chip in chips:
 			var panel := PanelContainer.new()
 			panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			panel.tooltip_text = str(chip.get("tooltip", ""))
-			var accent: Color = category_colors.get(str(chip.get("category", "status")), Color.WHITE)
+			var accent: Color = chip.get("color", category_colors.get(
+				str(chip.get("category", "status")), Color.WHITE))
 			var style := StyleBoxFlat.new()
 			style.bg_color = Color(0.03, 0.05, 0.09, 0.62)
 			style.border_color = Color(accent.r, accent.g, accent.b, 0.65)
@@ -1953,6 +1958,10 @@ func _record_run_result(victory: bool) -> void:
 		"objective_bonus_coins": run_manager.objective_bonus_coins,
 		"build_summary": run_build.summary_text() if run_build != null else "",
 		"build_stacks": run_build.stacks.duplicate(true) if run_build != null else {},
+		"common_items": run_build.common_items_result() if run_build != null else {},
+		"common_items_collected": run_manager.common_items_collected,
+		"common_items_by_id": detailed.get("common_items_by_id", {}),
+		"common_items_by_source": detailed.get("common_items_by_source", {}),
 		"boss_scale": _boss_scale_breakdown.duplicate(true),
 		"base_coins": int(reward.get("base_coins", 0)),
 		"bonus_coins": int(reward.get("bonus_coins", 0)),
@@ -2088,6 +2097,22 @@ func _show_end_summary(victory: bool, legitimate: bool, newly_unlocked: String) 
 			chip_panel.add_theme_stylebox_override("panel", chip_style)
 			chip_panel.add_child(_hud_label(str(chip.get("text", "")), 11))
 			chips_flow.add_child(chip_panel)
+	var common_items: Dictionary = _last_run_result.get("common_items", {})
+	if run_build != null and (int(common_items.get("total_stacks", 0)) > 0
+			or int(common_items.get("sales", 0)) > 0
+			or int(common_items.get("trades", 0)) > 0):
+		_end_scroll_box.add_child(_end_section_label("ITENS COMUNS", Color(0.72, 0.90, 1.0), 11))
+		for row in run_build.common_item_inventory("pt"):
+			_end_scroll_box.add_child(_end_section_label(
+				"%s %s ×%d — %s" % [str(row.get("icon", "◆")), str(row.get("name", "")),
+					int(row.get("count", 0)), str(row.get("effect_text", ""))],
+				Color(0.88, 0.94, 1.0), 12))
+		_end_scroll_box.add_child(_end_section_label(
+			"Coletados %d • vendas %d (+%d moedas) • trocas %d • rerolls %d" % [
+				int(_last_run_result.get("common_items_collected", 0)),
+				int(common_items.get("sales", 0)), int(common_items.get("sale_coins", 0)),
+				int(common_items.get("trades", 0)), int(common_items.get("rerolls", 0))],
+			Color(0.78, 0.90, 1.0), 12))
 	var meta := get_node_or_null("/root/MetaProgression")
 	if meta != null:
 		_end_scroll_box.add_child(_end_section_label("Saldo na loja: %d moedas" % int(meta.get("coins")), Color(1.0, 0.88, 0.45), 13))

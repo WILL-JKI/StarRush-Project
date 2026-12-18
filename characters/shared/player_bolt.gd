@@ -27,6 +27,8 @@ var _current_damage: float = 35.0
 var _explosion_radius: float = 0.0
 var _explosion_max_targets: int = 1
 var _hit_keys: Dictionary = {}
+var _crit_chance: float = 0.0
+var _crit_damage: float = 0.0
 var _exploded: bool = false
 var _owner_rid: RID
 var _shape: CollisionShape3D
@@ -75,6 +77,8 @@ func setup_weapon(
 	_pierce_falloff = clampf(float(weapon.get("pierce_falloff", 1.0)), 0.05, 1.0)
 	_explosion_radius = maxf(0.0, float(weapon.get("explosion_radius", 0.0)))
 	_explosion_max_targets = maxi(1, int(weapon.get("explosion_max_targets", 1)))
+	_crit_chance = clampf(float(weapon.get("item_crit_chance", 0.0)), 0.0, 0.60)
+	_crit_damage = clampf(float(weapon.get("item_crit_damage", 0.0)), 0.0, 1.60)
 	_hit_keys.clear()
 	_exploded = false
 	_owner_rid = owner_rid
@@ -227,8 +231,17 @@ func _apply_damage(hit: Dictionary, amount: float, hit_pos: Vector3, explosion: 
 	var target: Node = hit["target"]
 	if target == null or not is_instance_valid(target):
 		return
-	target.call("take_damage", amount, hit_pos, hit.get("segment", null))
-	_feedback(bool(hit.get("is_boss", false)), amount, hit_pos, explosion)
+	# Crítico de itens comuns (etapa 30): rolagem por acerto, base +75%.
+	var final_amount := amount
+	var crit := _crit_chance > 0.0 and randf() < _crit_chance
+	if crit:
+		final_amount = amount * (1.75 + _crit_damage)
+	target.call("take_damage", final_amount, hit_pos, hit.get("segment", null))
+	# Proc ao acertar / roubo de vida vivem no RunBuild (anti-recursão lá).
+	var build := get_tree().get_first_node_in_group("run_build") if is_inside_tree() else null
+	if build != null and build.has_method("on_player_hit"):
+		build.call("on_player_hit", target, final_amount, hit_pos, hit.get("segment", null))
+	_feedback(bool(hit.get("is_boss", false)), final_amount, hit_pos, explosion)
 
 
 func _build_visual() -> void:

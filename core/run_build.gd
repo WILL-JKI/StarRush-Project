@@ -12,8 +12,32 @@ signal build_changed
 
 const UpgradeCatalogScript := preload("res://core/upgrade_catalog.gd")
 const WeaponCatalogScript := preload("res://core/weapon_catalog.gd")
+const CommonItemCatalogScript := preload("res://core/common_item_catalog.gd")
+
+## Venda/troca de itens comuns (etapa 30): limites anti-farm por segmento.
+## Vender paga moedas da run (run_coins, creditadas no resultado); trocar
+## consome 3 comuns por 1 incomum/raro; reroll consome 2 comuns por 1 comum.
+const MAX_ITEM_SALES_PER_SEGMENT := 8
+const MAX_ITEM_TRADES_PER_SEGMENT := 4
+const MAX_ITEM_REROLLS_PER_SEGMENT := 4
+const LIFESTEAL_HEAL_CAP_PER_SECOND := 6.0
 
 var stacks: Dictionary = {}
+## Itens comuns acumuláveis (etapa 30): {item_id: stacks}, só na run.
+## Persistem entre segmentos de Boss Rush/Endless via export/restore da
+## build; reset_build limpa (nova run/hub não herdam).
+var item_stacks: Dictionary = {}
+var item_sales: int = 0
+var item_sale_coins: int = 0
+var item_trades: int = 0
+var item_rerolls: int = 0
+var _segment_sales: int = 0
+var _segment_trades: int = 0
+var _segment_rerolls: int = 0
+var _item_effects: Dictionary = {}
+var _lifesteal_budget: float = LIFESTEAL_HEAL_CAP_PER_SECOND
+var _shield_regen_delay: float = 0.0
+var _proc_guard: bool = false
 var run_coins: int = 0
 var unlocked_upgrade_ids: Array = []
 var rng := RandomNumberGenerator.new()
@@ -103,6 +127,11 @@ func set_modifier_effects(effects: Dictionary) -> void:
 func export_build_state() -> Dictionary:
 	return {
 		"stacks": stacks.duplicate(true),
+		"item_stacks": item_stacks.duplicate(true),
+		"item_sales": item_sales,
+		"item_sale_coins": item_sale_coins,
+		"item_trades": item_trades,
+		"item_rerolls": item_rerolls,
 		"run_coins": run_coins,
 		"rerolls_left": rerolls_left,
 		"bans_left": bans_left,
@@ -114,6 +143,15 @@ func export_build_state() -> Dictionary:
 func restore_build_state(state: Dictionary) -> void:
 	stacks = (state.get("stacks", {}) as Dictionary).duplicate(true) \
 		if state.get("stacks", {}) is Dictionary else {}
+	item_stacks = _sanitize_item_stacks(state.get("item_stacks", {}))
+	item_sales = maxi(0, int(state.get("item_sales", 0)))
+	item_sale_coins = maxi(0, int(state.get("item_sale_coins", 0)))
+	item_trades = maxi(0, int(state.get("item_trades", 0)))
+	item_rerolls = maxi(0, int(state.get("item_rerolls", 0)))
+	# Novo segmento: limites anti-farm de venda/troca renovam.
+	_segment_sales = 0
+	_segment_trades = 0
+	_segment_rerolls = 0
 	run_coins = maxi(0, int(state.get("run_coins", 0)))
 	rerolls_left = maxi(0, int(state.get("rerolls_left", rerolls_left)))
 	bans_left = maxi(0, int(state.get("bans_left", bans_left)))
@@ -138,6 +176,16 @@ func set_strategy_options(unlocked: bool) -> void:
 
 func reset_build() -> void:
 	stacks.clear()
+	item_stacks.clear()
+	item_sales = 0
+	item_sale_coins = 0
+	item_trades = 0
+	item_rerolls = 0
+	_segment_sales = 0
+	_segment_trades = 0
+	_segment_rerolls = 0
+	_lifesteal_budget = LIFESTEAL_HEAL_CAP_PER_SECOND
+	_shield_regen_delay = 0.0
 	run_coins = 0
 	rerolls_left = 2 if strategy_unlocked else 0
 	bans_left = 1 if strategy_unlocked else 0
@@ -178,6 +226,313 @@ func _apply_character_passive() -> void:
 
 func stack_count(upgrade_id: String) -> int:
 	return int(stacks.get(upgrade_id, 0))
+
+
+# ------------------------------------------- itens comuns (etapa 30)
+## Inventário da run: stacks sem teto prático (cap de segurança 999),
+## efeitos agregados com retorno decrescente (CommonItemCatalog).
+## Venda/troca/reroll são chamados pela pausa (PolishOverlay) e sempre
+## recalculam stats; confirmação em dois cliques fica na UI.
+
+func _sanitize_item_stacks(raw: Variant) -> Dictionary:
+	var clean := {}
+	if raw is Dictionary:
+		for item_id in raw:
+			var id := str(item_id)
+			if CommonItemCatalogScript.has_item(id):
+				var n := clampi(int(raw[item_id]), 0, CommonItemCatalogScript.MAX_STACKS)
+				if n > 0:
+					clean[id] = n
+	return clean
+
+
+func item_count(item_id: String) -> int:
+	return int(item_stacks.get(item_id, 0))
+
+
+func total_item_stacks() -> int:
+	var total := 0
+	for item_id in item_stacks:
+		total += int(item_stacks[item_id])
+	return total
+
+
+func common_item_stacks() -> int:
+	var total := 0
+	for item in CommonItemCatalogScript.by_rarity("comum"):
+		total += item_count(str(item.get("id", "")))
+	return total
+
+
+## Efeitos agregados atuais (cache recalculado em _apply_stats).
+func item_effects() -> Dictionary:
+	if _item_effects.is_empty():
+		_item_effects = CommonItemCatalogScript.aggregate(item_stacks)
+	return _item_effects.duplicate(true)
+
+
+func item_effect(key: String) -> float:
+	return float(item_effects().get(key, 0.0))
+
+
+func grant_common_item(item_id: String, count: int = 1) -> bool:
+	if not CommonItemCatalogScript.has_item(item_id) or count <= 0:
+		return false
+	var before_hp_bonus := item_effect("max_hp")
+	var before_shield_bonus := item_effect("shield")
+	item_stacks[item_id] = mini(
+		CommonItemCatalogScript.MAX_STACKS, item_count(item_id) + count)
+	_apply_stats(true)
+	# Coração de Nebulosa cura o ganho de vida máxima; Pétala Égide
+	# concede o escudo novo na hora (não só o teto).
+	var hp_gain := item_effect("max_hp") - before_hp_bonus
+	if hp_gain > 0.0:
+		_heal_player(hp_gain)
+	var shield_gain := item_effect("shield") - before_shield_bonus
+	if shield_gain > 0.0 and _player != null:
+		var health := _player.get_node_or_null("Health")
+		if health != null and health.has_method("grant_shield"):
+			health.call("grant_shield", shield_gain, 9999.0)
+	build_changed.emit()
+	return true
+
+
+func dev_grant_common_item(item_id: String = "") -> String:
+	_mark_dev_taint("item comum concedido pelo Modo Dev")
+	var id := item_id
+	if id.is_empty() or not CommonItemCatalogScript.has_item(id):
+		id = str(CommonItemCatalogScript.draw("comum", rng).get("id", ""))
+	return id if grant_common_item(id) else ""
+
+
+## Valor de venda atual de 1 stack (moedas da run). Após 6 vendas no
+## segmento o valor cai pela metade (anti-farm; teto de vendas abaixo).
+func item_sell_value(item_id: String) -> int:
+	var item := CommonItemCatalogScript.get_item(item_id)
+	if item.is_empty():
+		return 0
+	var value := int(item.get("sell_value", 0))
+	if _segment_sales >= 6:
+		value = maxi(1, value / 2)
+	return value
+
+
+func can_sell_item(item_id: String) -> bool:
+	return item_count(item_id) > 0 and _segment_sales < MAX_ITEM_SALES_PER_SEGMENT
+
+
+func sell_common_item(item_id: String) -> Dictionary:
+	if not can_sell_item(item_id):
+		return {"ok": false, "reason": "limit" if item_count(item_id) > 0 else "empty"}
+	var value := item_sell_value(item_id)
+	_remove_item_stacks(item_id, 1)
+	run_coins += value
+	item_sales += 1
+	item_sale_coins += value
+	_segment_sales += 1
+	_apply_stats(true)
+	build_changed.emit()
+	return {"ok": true, "item_id": item_id, "coins": value, "run_coins": run_coins}
+
+
+func can_trade_items() -> bool:
+	return common_item_stacks() >= CommonItemCatalogScript.TRADE_COST \
+		and _segment_trades < MAX_ITEM_TRADES_PER_SEGMENT
+
+
+## Prévia determinística da troca mista: consome dos comuns mais
+## abundantes (desempate pela ordem do catálogo).
+func trade_preview() -> Array:
+	var owned: Array = []
+	for item in CommonItemCatalogScript.by_rarity("comum"):
+		var id := str(item.get("id", ""))
+		if item_count(id) > 0:
+			owned.append({"id": id, "count": item_count(id)})
+	owned.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return int(a["count"]) > int(b["count"]))
+	var picks: Array = []
+	var remaining := CommonItemCatalogScript.TRADE_COST
+	for entry in owned:
+		if remaining <= 0:
+			break
+		var take := mini(remaining, int(entry["count"]))
+		picks.append({"id": str(entry["id"]), "count": take})
+		remaining -= take
+	return picks if remaining == 0 else []
+
+
+## Troca 3 comuns (mista ou 3 do mesmo item) por 1 incomum/raro.
+func trade_common_items(same_item_id: String = "") -> Dictionary:
+	if _segment_trades >= MAX_ITEM_TRADES_PER_SEGMENT:
+		return {"ok": false, "reason": "limit"}
+	var picks: Array = []
+	if not same_item_id.is_empty():
+		var item := CommonItemCatalogScript.get_item(same_item_id)
+		if str(item.get("rarity", "")) != "comum" \
+				or item_count(same_item_id) < CommonItemCatalogScript.TRADE_COST:
+			return {"ok": false, "reason": "empty"}
+		picks = [{"id": same_item_id, "count": CommonItemCatalogScript.TRADE_COST}]
+	else:
+		picks = trade_preview()
+		if picks.is_empty():
+			return {"ok": false, "reason": "empty"}
+	for pick in picks:
+		_remove_item_stacks(str(pick["id"]), int(pick["count"]))
+	var result := CommonItemCatalogScript.draw_trade_result(rng)
+	var result_id := str(result.get("id", ""))
+	_segment_trades += 1
+	item_trades += 1
+	grant_common_item(result_id)
+	return {"ok": true, "consumed": picks, "item_id": result_id,
+		"rarity": str(result.get("rarity", ""))}
+
+
+func can_reroll_items() -> bool:
+	return common_item_stacks() >= CommonItemCatalogScript.REROLL_COST \
+		and _segment_rerolls < MAX_ITEM_REROLLS_PER_SEGMENT
+
+
+## Reroll: 2 comuns viram 1 comum novo (evita repetir os consumidos).
+func reroll_common_items() -> Dictionary:
+	if _segment_rerolls >= MAX_ITEM_REROLLS_PER_SEGMENT:
+		return {"ok": false, "reason": "limit"}
+	var picks := _most_abundant_commons(CommonItemCatalogScript.REROLL_COST)
+	if picks.is_empty():
+		return {"ok": false, "reason": "empty"}
+	var consumed_ids: Array = []
+	for pick in picks:
+		_remove_item_stacks(str(pick["id"]), int(pick["count"]))
+		consumed_ids.append(str(pick["id"]))
+	var result := CommonItemCatalogScript.draw("comum", rng, consumed_ids)
+	var result_id := str(result.get("id", ""))
+	_segment_rerolls += 1
+	item_rerolls += 1
+	grant_common_item(result_id)
+	return {"ok": true, "consumed": picks, "item_id": result_id}
+
+
+func _most_abundant_commons(amount: int) -> Array:
+	var owned: Array = []
+	for item in CommonItemCatalogScript.by_rarity("comum"):
+		var id := str(item.get("id", ""))
+		if item_count(id) > 0:
+			owned.append({"id": id, "count": item_count(id)})
+	owned.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return int(a["count"]) > int(b["count"]))
+	var picks: Array = []
+	var remaining := amount
+	for entry in owned:
+		if remaining <= 0:
+			break
+		var take := mini(remaining, int(entry["count"]))
+		picks.append({"id": str(entry["id"]), "count": take})
+		remaining -= take
+	return picks if remaining == 0 else []
+
+
+func _remove_item_stacks(item_id: String, count: int) -> void:
+	var left := maxi(0, item_count(item_id) - count)
+	if left <= 0:
+		item_stacks.erase(item_id)
+	else:
+		item_stacks[item_id] = left
+
+
+## Inventário detalhado p/ pausa/resultado: item + stacks + efeito atual.
+func common_item_inventory(locale: String = "pt") -> Array[Dictionary]:
+	var rows: Array[Dictionary] = []
+	for item in CommonItemCatalogScript.get_all():
+		var id := str(item.get("id", ""))
+		var n := item_count(id)
+		if n <= 0:
+			continue
+		rows.append({
+			"id": id, "count": n,
+			"icon": str(item.get("icon", "◆")),
+			"color": item.get("color", Color.WHITE),
+			"rarity": str(item.get("rarity", "comum")),
+			"name": CommonItemCatalogScript.item_name(item, locale),
+			"description": CommonItemCatalogScript.item_description(item, locale),
+			"effect_text": CommonItemCatalogScript.current_effect_text(item, n, locale),
+			"formula": CommonItemCatalogScript.item_formula(item, locale),
+			"sell_value": item_sell_value(id),
+		})
+	return rows
+
+
+func common_items_result() -> Dictionary:
+	return {
+		"item_stacks": item_stacks.duplicate(true),
+		"total_stacks": total_item_stacks(),
+		"sales": item_sales, "sale_coins": item_sale_coins,
+		"trades": item_trades, "rerolls": item_rerolls,
+	}
+
+
+## Crítico de itens: chance/dano agregados (base +75% sem item).
+func roll_crit() -> Dictionary:
+	var chance := item_effect("crit_chance")
+	if chance <= 0.0 or rng.randf() >= chance:
+		return {"crit": false, "multiplier": 1.0}
+	return {"crit": true, "multiplier": 1.75 + item_effect("crit_damage")}
+
+
+## Proc ao acertar (Conta de Espinho/Capacitor) + roubo de vida.
+## Chamado pelo PlayerBolt e por _apply_ability_damage; guarda anti-
+## recursão impede proc de proc. Dano do proc escala com damage_multiplier.
+func on_player_hit(target: Node, amount: float, hit_pos: Vector3, segment: Variant = null) -> void:
+	if _proc_guard or target == null or not is_instance_valid(target):
+		return
+	var lifesteal := item_effect("lifesteal")
+	if lifesteal > 0.0 and amount > 0.0 and _lifesteal_budget > 0.0:
+		var heal := minf(_lifesteal_budget, amount * lifesteal)
+		_lifesteal_budget -= heal
+		_heal_player(heal)
+	var chance := item_effect("proc_chance")
+	if chance <= 0.0 or rng.randf() >= chance:
+		return
+	if not target.has_method("take_damage"):
+		return
+	_proc_guard = true
+	var proc_damage := item_effect("proc_damage") * damage_multiplier()
+	target.call("take_damage", proc_damage, hit_pos, segment)
+	_proc_guard = false
+	var polish := get_node_or_null("/root/PolishOverlay")
+	if polish != null:
+		polish.call("damage_number", hit_pos, proc_damage, Color(0.65, 0.95, 0.45), false)
+		polish.call("burst", hit_pos, Color(0.55, 0.95, 0.40), 0.55)
+
+
+## Explosão ao abater (Mariposa Brasa/Núcleo do Eclipse): área curta,
+## teto de alvos e cobertura respeitada como as habilidades.
+func on_enemy_killed(pos: Vector3) -> void:
+	var chance := item_effect("onkill_chance")
+	if chance <= 0.0 or rng.randf() >= chance:
+		return
+	var damage := item_effect("onkill_damage") * damage_multiplier()
+	var radius := 3.4 * (1.0 + item_effect("area"))
+	var applied := 0
+	var seen: Dictionary = {}
+	for area in _target_areas():
+		if applied >= 8:
+			break
+		if _flat_distance(area.global_position, pos) > radius:
+			continue
+		var data := _damage_data_for_area(area)
+		if data.is_empty():
+			continue
+		var target: Node = data["target"]
+		var key := target.get_instance_id()
+		if seen.has(key):
+			continue
+		seen[key] = true
+		_proc_guard = true
+		target.call("take_damage", damage, pos, data["segment"])
+		_proc_guard = false
+		applied += 1
+	var polish := get_node_or_null("/root/PolishOverlay")
+	if polish != null:
+		polish.call("burst", pos + Vector3.UP * 0.8, Color(1.0, 0.55, 0.30), 1.1)
 
 
 func draw_offers(count: int = 3, excluded_ids: Array = []) -> Array[Dictionary]:
@@ -357,7 +712,7 @@ func summary_text() -> String:
 		str(character_config.get("name", "Tsuba")),
 		str(weapon_config.get("name", "Bolt Equilibrado")),
 	]
-	if stacks.is_empty():
+	if stacks.is_empty() and item_stacks.is_empty():
 		var empty_text := weapon_text + "\nBuild: nenhuma melhoria ainda"
 		if strategy_unlocked:
 			empty_text += "\nEstratégia: %d rerolls • %d banimento" % [rerolls_left, bans_left]
@@ -370,6 +725,17 @@ func summary_text() -> String:
 	if run_coins > 0:
 		parts.append("Moedas ×%d" % run_coins)
 	var text := weapon_text + "\nBuild: " + " • ".join(parts)
+	var item_parts: Array[String] = []
+	for item in CommonItemCatalogScript.get_all():
+		var n := item_count(str(item.get("id", "")))
+		if n > 0:
+			item_parts.append("%s %s ×%d" % [str(item.get("icon", "◆")),
+				str(item.get("name_pt", "")), n])
+	if not item_parts.is_empty():
+		text += "\nItens comuns: " + " • ".join(item_parts)
+	if item_sales > 0 or item_trades > 0 or item_rerolls > 0:
+		text += "\nItens: %d venda(s) (+%d moedas) • %d troca(s) • %d reroll(s)" % [
+			item_sales, item_sale_coins, item_trades, item_rerolls]
 	var names := synergy_names()
 	if not names.is_empty():
 		text += "\nSinergias: " + " • ".join(names)
@@ -391,6 +757,18 @@ func hud_chips() -> Array[Dictionary]:
 			"tooltip": "%s ×%d" % [str(upgrade.get("name", "")), count],
 			"category": str(upgrade.get("category", "status")),
 		})
+	for item in CommonItemCatalogScript.get_all():
+		var n := item_count(str(item.get("id", "")))
+		if n <= 0:
+			continue
+		chips.append({
+			"id": "item_" + str(item.get("id", "")),
+			"text": "%s ×%d" % [str(item.get("icon", "◆")), n],
+			"tooltip": "%s ×%d — %s" % [str(item.get("name_pt", "")), n,
+				CommonItemCatalogScript.current_effect_text(item, n, "pt")],
+			"category": "item_" + str(item.get("rarity", "comum")),
+			"color": item.get("color", Color.WHITE),
+		})
 	for synergy in active_synergies():
 		chips.append({
 			"id": "synergy_" + str(synergy.get("id", "")),
@@ -409,7 +787,7 @@ func hud_chips() -> Array[Dictionary]:
 
 
 func damage_multiplier() -> float:
-	return (1.0 + 0.12 * float(stack_count("damage"))) \
+	return (1.0 + 0.12 * float(stack_count("damage")) + item_effect("damage")) \
 		* float(modifier_effects.get("player_damage_multiplier", 1.0))
 
 
@@ -484,18 +862,20 @@ func _recompute_base_from_character() -> void:
 
 
 func _apply_stats(preserve_hp_ratio: bool) -> void:
+	_item_effects = CommonItemCatalogScript.aggregate(item_stacks)
 	if _player == null or _base.is_empty():
 		return
 	var hp_ratio := 1.0
 	if preserve_hp_ratio and float(_player.get("max_hp")) > 0.0:
 		hp_ratio = clampf(float(_player.get("current_hp")) / float(_player.get("max_hp")), 0.0, 1.0)
-	var move_mult := 1.0 + 0.06 * float(stack_count("move_speed"))
+	var move_mult := 1.0 + 0.06 * float(stack_count("move_speed")) + item_effect("move")
 	_player.set("move_speed", float(_base["move_speed"]) * move_mult)
 	_player.set("sprint_speed", float(_base["sprint_speed"]) * move_mult)
 	var dash_synergy := 0.90 if has_synergy("cutting_step") else 1.0
 	_player.set(
 		"dash_cooldown",
-		maxf(0.12, float(_base["dash_cooldown"]) * pow(0.88, float(stack_count("dash_recharge"))) * dash_synergy
+		maxf(0.10, float(_base["dash_cooldown"]) * pow(0.88, float(stack_count("dash_recharge"))) * dash_synergy
+			* (1.0 - item_effect("dash"))
 			* float(modifier_effects.get("dash_cooldown_multiplier", 1.0)))
 	)
 	var weapon := _player.get_node_or_null("Weapon")
@@ -505,17 +885,31 @@ func _apply_stats(preserve_hp_ratio: bool) -> void:
 		weapon.set("attack_damage", float(_base["attack_damage"]) * damage_multiplier())
 		weapon.set(
 			"attack_cooldown",
-			float(_base["attack_cooldown"]) * pow(0.92, float(stack_count("cadence")))
+			maxf(0.03, float(_base["attack_cooldown"]) * pow(0.92, float(stack_count("cadence")))
+				* (1.0 - item_effect("cadence")))
 		)
 		weapon.set(
 			"projectile_speed",
-			float(_base["projectile_speed"]) * (1.0 + 0.15 * float(stack_count("projectile_speed")))
+			float(_base["projectile_speed"]) * (1.0 + 0.15 * float(stack_count("projectile_speed"))
+				+ item_effect("projectile_speed"))
 		)
+		# Itens comuns lidos pelo PlayerWeapon/PlayerBolt (etapa 30).
+		weapon.set("item_crit_chance", item_effect("crit_chance"))
+		weapon.set("item_crit_damage", item_effect("crit_damage"))
+		weapon.set("item_extra_projectile_chance", item_effect("extra_projectile"))
+		weapon.set("item_duration_multiplier", 1.0 + item_effect("duration"))
+		weapon.set("item_area_multiplier", 1.0 + item_effect("area"))
 	var health := _player.get_node_or_null("Health")
 	if health != null:
-		var new_max := float(_base["max_hp"]) + 15.0 * float(stack_count("vitality"))
+		var new_max := float(_base["max_hp"]) + 15.0 * float(stack_count("vitality")) \
+			+ item_effect("max_hp")
 		health.set("max_hp", new_max)
-		health.set("armor_percent", minf(0.20, 0.04 * float(stack_count("armor"))))
+		health.set("armor_percent", minf(0.45,
+			0.04 * float(stack_count("armor")) + item_effect("armor")))
+		# Capacidade de escudo: base 60 (consumível/Bram) + Pétala Égide.
+		health.set("shield_capacity", 60.0 + item_effect("shield"))
+		if float(health.get("shield_hp")) > float(health.get("shield_capacity")):
+			health.set("shield_hp", float(health.get("shield_capacity")))
 		health.set("damage_taken_multiplier", float(modifier_effects.get("damage_taken_multiplier", 1.0)))
 		if preserve_hp_ratio:
 			health.set("current_hp", minf(new_max, maxf(1.0, new_max * hp_ratio)))
@@ -526,8 +920,8 @@ func _apply_stats(preserve_hp_ratio: bool) -> void:
 	if _run_manager != null and _run_manager.has_method("set_xp_modifiers"):
 		_run_manager.call(
 			"set_xp_modifiers",
-			1.0 + 0.12 * float(stack_count("xp_gain")),
-			2.5 * float(stack_count("magnet"))
+			1.0 + 0.12 * float(stack_count("xp_gain")) + item_effect("xp_gain"),
+			2.5 * float(stack_count("magnet")) + item_effect("magnet")
 		)
 
 
@@ -548,9 +942,12 @@ func _physics_process(delta: float) -> void:
 		var phase_name := str(_run_manager.call("phase_name"))
 		if phase_name == "defeated" or phase_name == "victory":
 			return
-	var regen := 0.6 * float(stack_count("regen"))
+	var regen := 0.6 * float(stack_count("regen")) + item_effect("regen")
 	if regen > 0.0:
 		_heal_player(regen * delta)
+	_lifesteal_budget = minf(LIFESTEAL_HEAL_CAP_PER_SECOND,
+		_lifesteal_budget + LIFESTEAL_HEAL_CAP_PER_SECOND * delta)
+	_tick_item_shield(delta)
 	_tick_orbit_blades(delta)
 	_tick_nova(delta)
 	_tick_missiles(delta)
@@ -559,6 +956,35 @@ func _physics_process(delta: float) -> void:
 	_tick_frost_field(delta)
 	_tick_drones(delta)
 	_tick_dash_thorns(delta)
+
+
+## Escudo de item regenera após 5s sem tomar dano (Pétala Égide).
+## Dano é detectado pela queda de HP+escudo entre frames.
+var _last_hp_shield_total: float = -1.0
+func _tick_item_shield(delta: float) -> void:
+	if _player == null:
+		return
+	var health := _player.get_node_or_null("Health")
+	if health == null:
+		return
+	var total := float(health.get("current_hp")) + float(health.get("shield_hp"))
+	if _last_hp_shield_total >= 0.0 and total < _last_hp_shield_total - 0.01:
+		_shield_regen_delay = 5.0
+	_last_hp_shield_total = total
+	_shield_regen_delay = maxf(0.0, _shield_regen_delay - delta)
+	var shield_cap := item_effect("shield")
+	var shield_regen := item_effect("shield_regen")
+	if shield_cap <= 0.0 or shield_regen <= 0.0 or _shield_regen_delay > 0.0:
+		return
+	var current_shield := float(health.get("shield_hp"))
+	if current_shield < shield_cap:
+		health.set("shield_hp", minf(shield_cap, current_shield + shield_regen * delta))
+		health.set("shield_timer", maxf(float(health.get("shield_timer")), 9999.0))
+
+
+## Recarga de habilidade automática com itens (Capacitor/Crono).
+func _ability_cooldown(base: float) -> float:
+	return maxf(0.35, base * (1.0 - item_effect("ability_cooldown")))
 
 
 # ---------------------------------------------------------------- habilidades
@@ -615,7 +1041,8 @@ func _orbit_blade_count() -> int:
 
 
 func _orbit_radius() -> float:
-	return 3.35 if stack_count("evolution_orbit_blades") > 0 else 2.65
+	var base := 3.35 if stack_count("evolution_orbit_blades") > 0 else 2.65
+	return base * (1.0 + item_effect("area") * 0.5)
 
 
 func _tick_orbit_blades(delta: float) -> void:
@@ -700,12 +1127,13 @@ func _tick_nova(delta: float) -> void:
 	_nova_timer -= delta
 	if _nova_timer > 0.0:
 		return
-	_nova_timer = maxf(2.6, 4.5 - 0.35 * float(stack_count("nova_pulse") - 1))
+	_nova_timer = _ability_cooldown(maxf(2.6, 4.5 - 0.35 * float(stack_count("nova_pulse") - 1)))
 	_fire_nova()
 
 
 func _nova_radius() -> float:
-	return 5.0 + 0.7 * float(maxi(0, stack_count("nova_pulse") - 1))
+	return (5.0 + 0.7 * float(maxi(0, stack_count("nova_pulse") - 1))) \
+		* (1.0 + item_effect("area"))
 
 
 func _fire_nova() -> void:
@@ -738,7 +1166,7 @@ func _tick_missiles(delta: float) -> void:
 	_missile_timer -= delta
 	if _missile_timer > 0.0:
 		return
-	_missile_timer = maxf(1.6, 2.8 - 0.25 * float(stack_count("seeker_missile") - 1))
+	_missile_timer = _ability_cooldown(maxf(1.6, 2.8 - 0.25 * float(stack_count("seeker_missile") - 1)))
 	_launch_missile()
 
 
@@ -886,7 +1314,7 @@ func _tick_chain_lightning(delta: float) -> void:
 	_chain_timer -= delta
 	if _chain_timer > 0.0:
 		return
-	_chain_timer = maxf(1.5, 3.2 - 0.25 * float(stack_count("chain_lightning") - 1)) * (0.85 if has_synergy("closed_circuit") else 1.0) * (0.80 if stack_count("evolution_chain_lightning") > 0 else 1.0)
+	_chain_timer = _ability_cooldown(maxf(1.5, 3.2 - 0.25 * float(stack_count("chain_lightning") - 1))) * (0.85 if has_synergy("closed_circuit") else 1.0) * (0.80 if stack_count("evolution_chain_lightning") > 0 else 1.0)
 	_fire_chain_lightning()
 
 
@@ -989,7 +1417,7 @@ func _tick_meteors(delta: float) -> void:
 	_meteor_timer -= delta
 	if _meteor_timer > 0.0:
 		return
-	_meteor_timer = maxf(3.0, 5.0 - 0.4 * float(stack_count("meteor_rain") - 1))
+	_meteor_timer = _ability_cooldown(maxf(3.0, 5.0 - 0.4 * float(stack_count("meteor_rain") - 1)))
 	_launch_meteor_rain()
 
 
@@ -1211,7 +1639,7 @@ func _tick_frost_field(delta: float) -> void:
 	_frost_timer -= delta
 	if _frost_timer > 0.0:
 		return
-	_frost_timer = maxf(2.2, 3.6 - 0.28 * float(stack_count("frost_field") - 1))
+	_frost_timer = _ability_cooldown(maxf(2.2, 3.6 - 0.28 * float(stack_count("frost_field") - 1)))
 	_spawn_frost_zone()
 
 
@@ -1219,7 +1647,7 @@ func _frost_radius() -> float:
 	var radius := 3.2 + 0.35 * float(maxi(0, stack_count("frost_field") - 1))
 	if stack_count("evolution_frost_field") > 0:
 		radius += 1.2
-	return radius
+	return radius * (1.0 + item_effect("area"))
 
 
 func _spawn_frost_zone() -> bool:
@@ -1267,7 +1695,7 @@ func _spawn_frost_zone() -> bool:
 		"center": center,
 		"radius": radius,
 		"age": 0.0,
-		"duration": 4.0 + 0.5 * float(stack_count("frost_field") - 1),
+		"duration": (4.0 + 0.5 * float(stack_count("frost_field") - 1)) * (1.0 + item_effect("duration")),
 		"tick_timer": 0.0,
 		"frozen_ids": {},
 	})
@@ -1383,7 +1811,7 @@ func _tick_drones(delta: float) -> void:
 	_drone_timer -= delta
 	if _drone_timer > 0.0:
 		return
-	_drone_timer = maxf(0.65, 1.15 - 0.10 * float(stack_count("drone_companion") - 1))
+	_drone_timer = _ability_cooldown(maxf(0.65, 1.15 - 0.10 * float(stack_count("drone_companion") - 1)))
 	for i in range(count):
 		_fire_drone(i)
 
@@ -1468,6 +1896,7 @@ func _spawn_thorn_patch(center: Vector3) -> bool:
 	var duration := 2.8 + 0.4 * float(stack_count("dash_thorns") - 1)
 	if has_synergy("cutting_step"):
 		duration *= 1.35
+	duration *= 1.0 + item_effect("duration")
 	_thorn_patches.append({
 		"node": visual,
 		"center": center,
@@ -1511,7 +1940,11 @@ func _clear_thorn_patches() -> void:
 func _apply_ability_damage(target: Node, damage: float, hit_pos: Vector3, segment: Variant) -> void:
 	if target == null or not is_instance_valid(target) or not target.has_method("take_damage"):
 		return
-	target.call("take_damage", damage, hit_pos, segment)
+	var crit := roll_crit()
+	var final_damage := damage * float(crit["multiplier"])
+	target.call("take_damage", final_damage, hit_pos, segment)
+	on_player_hit(target, final_damage, hit_pos, segment)
+	damage = final_damage
 	var audio := get_node_or_null("/root/AudioManager")
 	if audio != null:
 		audio.call("play_sfx", "hit", randf_range(0.90, 1.10), -6.0)
