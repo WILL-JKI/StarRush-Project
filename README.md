@@ -1,8 +1,8 @@
 # StarRush
 
-**Versão atual: `0.2.0-alpha`** (exibida também no título do hub). Histórico em [`CHANGELOG.md`](CHANGELOG.md); build, CI e release em [`CONTRIBUTING.md`](CONTRIBUTING.md).
+**Versão atual: `0.2.0-alpha`** (exibida também na tela de título e no hub). Histórico em [`CHANGELOG.md`](CHANGELOG.md); build, CI e release em [`CONTRIBUTING.md`](CONTRIBUTING.md).
 
-Protótipo 3D de **Boss Rush** feito em **Godot 4.8**. Você controla a **Tsuba** em arenas de teste e enfrenta bosses a partir de um hub de debug. Os bosses atuais são o **Rei Geleia**, uma geleia coroada simples e fácil de acertar para novos jogadores; o **Destroyer Serpent**, uma serpente metálica procedural com vários ataques e uma fase 2 colossal; e **Aurelia & Serena — Irmãs da Dança**, duelistas procedurais com duas barras de vida: Aurelia corpo a corpo e Serena maga à distância, em coreografia sincronizada na fase 2; e **Vesper, a Tecelã do Eclipse**, mariposa-aranha celestial com âncoras destrutíveis que expõem o núcleo e uma fase Eclipse que apaga a arena.
+Protótipo 3D de **Boss Rush** feito em **Godot 4.8**. Você controla a **Tsuba** em arenas de teste e enfrenta bosses a partir do hub. Os bosses atuais são o **Rei Geleia**, uma geleia coroada simples e fácil de acertar para novos jogadores; o **Destroyer Serpent**, uma serpente metálica procedural com vários ataques e uma fase 2 colossal; e **Aurelia & Serena — Irmãs da Dança**, duelistas procedurais com duas barras de vida: Aurelia corpo a corpo e Serena maga à distância, em coreografia sincronizada na fase 2; e **Vesper, a Tecelã do Eclipse**, mariposa-aranha celestial com âncoras destrutíveis que expõem o núcleo e uma fase Eclipse que apaga a arena.
 
 O loop pretendido é estilo Vampire Survivors/Megabonk: escolher um **terreno** (Floresta 1, 2, 3, 4...), se preparar derrotando monstros e juntando upgrades, e então enfrentar o boss dono do terreno. A seleção de terrenos, a fundação da preparação, a escolha de upgrades e a transição formal para o boss já existem: ao entrar, o timer do terreno começa, monstros surgem em horda e dropam XP; subir de nível pausa o jogo e oferece 3 cartas; nos últimos 10 segundos há aviso de contagem e, quando o tempo acaba (ou ao invocar antes com **B**), o boss do terreno surge com telegraph e um breve respiro antes de a luta começar. Derrotar o boss conclui o terreno e desbloqueia o próximo. As moedas da run são permanentes e alimentam a **loja fora da run** no hub (personagens, habilidades novas no pool de level up e opções como Modo Expert e Troca de Boss), com progresso salvo entre sessões. Personagem e **arma inicial** são escolhas horizontais fora da run: a seleção de arma é salva separadamente para cada personagem.
 
@@ -15,7 +15,7 @@ O loop pretendido é estilo Vampire Survivors/Megabonk: escolher um **terreno** 
 ## Como rodar
 
 1. Abra a pasta do projeto no Godot 4.8 (o arquivo `project.godot` fica na raiz).
-2. Rode o projeto. A cena principal é `res://arenas/debug_hub.tscn`.
+2. Rode o projeto (F5) ou o executável exportado. A cena principal é a tela de título `res://arenas/main_menu.tscn`; escolha **Jogar**.
 3. No hub, aproxime-se de um portal e pressione **E**.
    - O portal de **Terrenos** abre a seleção de terreno (Floresta 1/2/3/4) antes de entrar.
    - Os outros portais levam para a planície natural (teste visual) e para a arena inicial.
@@ -23,7 +23,7 @@ O loop pretendido é estilo Vampire Survivors/Megabonk: escolher um **terreno** 
 Fluxo principal de teste:
 
 ```text
-debug_hub -> selecionar terreno -> boss_arena (preparação com timer/monstros/XP) -> boss surge -> R reinicia a run
+main_menu -> Jogar -> hub (debug_hub) -> selecionar terreno -> boss_arena (preparação com timer/monstros/XP) -> boss surge -> R reinicia a run
 ```
 
 ## Build Windows/Linux
@@ -222,7 +222,8 @@ res://
 ├── arenas/                     # Hub de debug, Boss Arena e cenários de teste
 │   ├── terrain_catalog.gd      # Catálogo de terrenos (duração, boss, unlock, tema, hazard, objetivos)
 │   ├── terrain_identity.gd     # Props e hazard próprios de cada terreno
-│   ├── debug_hub.tscn/.gd      # Cena principal, portais e seleção de terreno/boss
+│   ├── main_menu.tscn/.gd      # Tela de título (cena principal)
+│   ├── debug_hub.tscn/.gd      # Hub jogável/testes, portais e seleção de terreno/boss
 │   ├── boss_arena.tscn/.gd     # Arena de combate; aplica tema e instancia o boss do terreno
 │   ├── arena.tscn              # Arena simples inicial
 │   ├── natural_plains.tscn/.gd # Cenário natural de teste visual

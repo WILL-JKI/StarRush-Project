@@ -13,6 +13,8 @@ Todas as mudanças relevantes do StarRush são registradas aqui. O projeto ainda
 
 ### Adicionado
 
+- Menu principal/título como cena inicial do projeto e do exportado: Jogar, Configurações, Ajuda e controles, Sair e versão. Jogar entra no hub com mouse capturado e tutorial contextual; concluir/pular deixa o jogador no hub com objetivo claro do portal de terrenos. Pausa ganhou opção explícita Menu principal.
+
 - Presets de exportação para Windows Desktop e Linux x86_64, com PCK embutido.
 - Workflows de validação headless e exportação manual no GitHub Actions.
 - Metadados de aplicação, versão visível no hub, ícone próprio e documentação de build/release.

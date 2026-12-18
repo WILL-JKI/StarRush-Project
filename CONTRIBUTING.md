@@ -4,7 +4,7 @@
 
 - Godot **4.8 stable**, edição padrão (sem .NET; o projeto usa GDScript).
 - Renderer `Mobile`, física `Jolt Physics` e D3D12 no Windows.
-- Abra `project.godot` no editor e rode a cena principal, `res://arenas/debug_hub.tscn`.
+- Abra `project.godot` no editor e rode a cena principal, `res://arenas/main_menu.tscn` (Jogar entra no hub; `debug_hub.tscn` pode ser rodado direto para testes).
 
 Não mova nem edite `addons/` sem necessidade absoluta. As convenções de arquitetura, contratos de boss/run/save e regras de balanceamento estão em `AGENTS.md`.
 
