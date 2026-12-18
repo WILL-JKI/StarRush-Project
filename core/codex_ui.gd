@@ -428,7 +428,7 @@ func _build_codex(category: String) -> void:
 		if bool(state.get("unlocked", false)):
 			unlocked_count += 1
 	if category == "amulets":
-		_add_text("%d amuletos de design (em breve): benefício sempre com custo explícito; limite proposto de 3 por run." % entries.size(),
+		_add_text("%d amuletos funcionais: benefício sempre com custo explícito; limite de 3 por run, escolha 1 entre 3 ou recuse. Descobertos: %d/%d." % [entries.size(), unlocked_count, real_count],
 			13, Color(0.75, 0.84, 0.98))
 	elif category == "items":
 		_add_text("%d itens acumuláveis da run (comuns/incomuns/raros): fontes controladas, venda e troca na pausa." % entries.size(),
@@ -494,7 +494,7 @@ func _locked_hint(category: String) -> String:
 		"weapons":
 			return "Compre esta arma inicial na loja para revelar."
 		"amulets":
-			return "Amuleto de design ainda não obtível."
+			return "Aceite este amuleto num altar de uma run legítima para revelar."
 		"items":
 			return "Item comum da run: elite/evento/objetivo/baú/altar."
 	return "Ainda não descoberto."

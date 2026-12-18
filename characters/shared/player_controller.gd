@@ -65,6 +65,9 @@ const LandingPreviewMarker := preload("res://characters/shared/landing_preview_m
 ## Multiplicador temporário do hazard do terreno (item 12). A arena escreve
 ## 1.0 fora das zonas; dash continua livre para escapar de telegraphs.
 var environment_speed_multiplier: float = 1.0
+## Amuletos (etapa 37): Botas de Chumbo / Coroa de Espinhos.
+var amulet_knockback_immune: bool = false
+var amulet_dash_invulnerable_fraction: float = 1.0
 var gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity")
 var fly_mode: bool = false
 var fly_speed: float = 22.0
@@ -308,7 +311,8 @@ func register_root_escape_input() -> bool:
 
 
 func take_damage(amount: float, source_pos: Vector3 = Vector3.ZERO) -> void:
-	health.take_damage(amount, source_pos, self, _dash_timer > 0.0)
+	var dash_invulnerable := _dash_timer > dash_duration * (1.0 - clampf(amulet_dash_invulnerable_fraction, 0.0, 1.0))
+	health.take_damage(amount, source_pos, self, dash_invulnerable)
 
 
 func _physics_process(delta: float) -> void:

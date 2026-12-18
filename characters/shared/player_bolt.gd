@@ -231,14 +231,16 @@ func _apply_damage(hit: Dictionary, amount: float, hit_pos: Vector3, explosion: 
 	var target: Node = hit["target"]
 	if target == null or not is_instance_valid(target):
 		return
-	# Crítico de itens comuns (etapa 30): rolagem por acerto, base +75%.
+	# Crítico de itens/amuletos: rolagem por acerto, base +75%.
 	var final_amount := amount
 	var crit := _crit_chance > 0.0 and randf() < _crit_chance
 	if crit:
 		final_amount = amount * (1.75 + _crit_damage)
+	var build := get_tree().get_first_node_in_group("run_build") if is_inside_tree() else null
+	if build != null and build.has_method("modify_outgoing_damage"):
+		final_amount = float(build.call("modify_outgoing_damage", target, final_amount))
 	target.call("take_damage", final_amount, hit_pos, hit.get("segment", null))
 	# Proc ao acertar / roubo de vida vivem no RunBuild (anti-recursão lá).
-	var build := get_tree().get_first_node_in_group("run_build") if is_inside_tree() else null
 	if build != null and build.has_method("on_player_hit"):
 		build.call("on_player_hit", target, final_amount, hit_pos, hit.get("segment", null))
 	_feedback(bool(hit.get("is_boss", false)), final_amount, hit_pos, explosion)

@@ -23,6 +23,7 @@ signal boss_warning(seconds_left: int)
 signal level_up(new_level: int, pending: int)
 signal announcement(text: String, color: Color, seconds: float)
 signal event_changed
+signal amulet_offer_queued(source: String)
 
 const RunEnemyScene := preload("res://enemies/run_enemy.gd")
 const XpGemScene := preload("res://pickups/xp_gem.gd")
@@ -128,6 +129,14 @@ var _choice_group_counter: int = 0
 var _chest_spawned: bool = false
 var _altar_spawned: bool = false
 var _next_horde_common_at: float = 0.0
+## Amuletos (etapa 37): fila segura de ofertas; arena abre quando não há
+## level-up/caminho do Chicote/resultado. Fontes com ritmo/caps.
+var pending_amulet_offers: Array[String] = []
+var amulet_offers_total: int = 0
+var amulet_offers_segment: int = 0
+var amulet_offers_by_source: Dictionary = {}
+var _next_amulet_offer_at: float = 75.0
+var _last_amulet_offer_elapsed: float = -999.0
 var item_bonus_coins: int = 0
 var items_collected: int = 0
 ## Objetivos secundários do terreno (item 12): opcionais, pagam moedas bônus
@@ -251,6 +260,8 @@ func export_progress() -> Dictionary:
 		"events_started_by_type": events_started_by_type.duplicate(true),
 		"events_completed_by_type": events_completed_by_type.duplicate(true),
 		"damage_dealt_to_enemies": damage_dealt_to_enemies,
+		"amulet_offers_total": amulet_offers_total,
+		"amulet_offers_by_source": amulet_offers_by_source.duplicate(true),
 	}
 
 
@@ -285,6 +296,13 @@ func restore_progress(state: Dictionary) -> void:
 		if state.get(key, {}) is Dictionary:
 			set(key, (state[key] as Dictionary).duplicate(true))
 	damage_dealt_to_enemies = maxf(0.0, float(state.get("damage_dealt_to_enemies", 0.0)))
+	amulet_offers_total = maxi(0, int(state.get("amulet_offers_total", 0)))
+	amulet_offers_by_source = (state.get("amulet_offers_by_source", {}) as Dictionary).duplicate(true) \
+		if state.get("amulet_offers_by_source", {}) is Dictionary else {}
+	pending_amulet_offers.clear()
+	amulet_offers_segment = 0
+	_last_amulet_offer_elapsed = -999.0
+	_next_amulet_offer_at = 60.0 if duration_seconds >= 150.0 else INF
 	_objective_baseline = {
 		"elites": elites_defeated, "events": events_completed,
 		"gems": gems_collected, "kills": kills, "items": items_collected,
@@ -326,6 +344,12 @@ func start_run() -> void:
 	_chest_spawned = false
 	_altar_spawned = false
 	_next_horde_common_at = 0.0
+	pending_amulet_offers.clear()
+	amulet_offers_total = 0
+	amulet_offers_segment = 0
+	amulet_offers_by_source = {}
+	_last_amulet_offer_elapsed = -999.0
+	_next_amulet_offer_at = clampf(duration_seconds * 0.25, 60.0, 90.0) if duration_seconds >= 150.0 else INF
 	objective_bonus_coins = 0
 	objectives_completed = 0
 	gems_collected = 0
@@ -400,6 +424,8 @@ func detailed_stats() -> Dictionary:
 		"events_started_by_type": events_started_by_type.duplicate(true),
 		"events_completed_by_type": events_completed_by_type.duplicate(true),
 		"damage_dealt_to_enemies": damage_dealt_to_enemies,
+		"amulet_offers_total": amulet_offers_total,
+		"amulet_offers_by_source": amulet_offers_by_source.duplicate(true),
 	}
 
 
@@ -542,10 +568,12 @@ func add_xp(amount: int) -> void:
 	stats_changed.emit()
 
 
-func set_xp_modifiers(gain_multiplier: float, magnet_bonus: float) -> void:
+var xp_magnet_multiplier: float = 1.0
+func set_xp_modifiers(gain_multiplier: float, magnet_bonus: float, magnet_multiplier: float = 1.0) -> void:
 	xp_gain_multiplier = maxf(0.0, gain_multiplier)
 	xp_magnet_bonus = maxf(0.0, magnet_bonus)
-	var radius := float(terrain.get("xp_magnet_radius", 7.5)) + xp_magnet_bonus
+	xp_magnet_multiplier = clampf(magnet_multiplier, 0.25, 4.0)
+	var radius := (float(terrain.get("xp_magnet_radius", 7.5)) + xp_magnet_bonus) * xp_magnet_multiplier
 	for gem in _gems:
 		if is_instance_valid(gem) and gem.active:
 			gem.set_magnet_radius(radius)
@@ -760,6 +788,14 @@ func dev_drop_item(item_id: String) -> bool:
 
 
 ## DevMode: dropa item comum (ou escolha entre 2). Marca taint.
+func dev_force_amulet_offer(source: String = "dev") -> bool:
+	mark_dev_taint("oferta de amuleto forçada pelo Modo Dev")
+	pending_amulet_offers.append(source)
+	amulet_offer_queued.emit(source)
+	stats_changed.emit()
+	return true
+
+
 func dev_drop_common_item(choice: bool = false) -> bool:
 	mark_dev_taint("item comum dropado pelo Modo Dev")
 	if choice:
@@ -848,6 +884,7 @@ func _physics_process(delta: float) -> void:
 	_freeze_timer = maxf(0.0, _freeze_timer - delta)
 	if phase == Phase.PREPARATION:
 		elapsed += delta
+		_update_amulet_offers()
 		_update_common_item_sources()
 		_update_events(delta)
 		time_remaining = maxf(0.0, duration_seconds - elapsed)
@@ -1256,6 +1293,7 @@ func _on_enemy_died(enemy: RunEnemy) -> void:
 		if enemy.is_elite:
 			elites_defeated += 1
 			item_bonus_coins += 18
+			_maybe_queue_amulet_offer("elite")
 			if drop_common_choice(enemy.global_position, "elite"):
 				announcement.emit("ELITE DERROTADO! +18 moedas — escolha 1 item comum", Color(1.0, 0.82, 0.35), 2.4)
 			else:
@@ -1344,7 +1382,7 @@ func _drop_xp(value: int, pos: Vector3) -> void:
 			nearest.add_value(value)
 			return
 	var gem := _obtain_gem()
-	gem.configure(value, pos, _player, float(terrain.get("xp_magnet_radius", 7.5)) + xp_magnet_bonus)
+	gem.configure(value, pos, _player, (float(terrain.get("xp_magnet_radius", 7.5)) + xp_magnet_bonus) * xp_magnet_multiplier)
 
 
 func _obtain_gem() -> XpGem:
@@ -1372,6 +1410,9 @@ func _on_gem_collected(gem: XpGem) -> void:
 		if _event_gems_collected >= int(active_event.get("goal", 8)):
 			_complete_event(true)
 	_update_objectives()
+	var build := get_tree().get_first_node_in_group("run_build")
+	if build != null and build.has_method("on_xp_gem_collected"):
+		build.call("on_xp_gem_collected")
 	add_xp(gem.value)
 
 
@@ -1444,6 +1485,7 @@ func _update_objectives() -> void:
 					str(CommonItemCatalogScript.draw("comum", _rng).get("id", "")),
 					reward_pos, "objective") or drop_item(_random_item_id(), reward_pos):
 				item_text = " e um item comum"
+		_maybe_queue_amulet_offer("objective")
 		announcement.emit(
 			"✓ Objetivo completo +%d moedas%s" % [reward, item_text],
 			Color(0.55, 1.0, 0.72), 2.2
@@ -1523,6 +1565,86 @@ func dev_complete_objective() -> bool:
 		stats_changed.emit()
 		return true
 	return false
+
+
+
+# ------------------------------------------------ amuletos funcionais (37)
+func amulet_offer_cap_segment() -> int:
+	if duration_seconds < 150.0:
+		return 0
+	return 3 if duration_seconds >= 480.0 else 2
+
+
+func _update_amulet_offers() -> void:
+	if phase != Phase.PREPARATION or duration_seconds < 150.0:
+		return
+	if elapsed >= _next_amulet_offer_at and time_remaining > 45.0:
+		if _queue_amulet_offer("altar"):
+			_schedule_next_amulet_offer()
+		else:
+			_next_amulet_offer_at = INF
+
+
+func _schedule_next_amulet_offer() -> void:
+	if amulet_offers_segment >= amulet_offer_cap_segment():
+		_next_amulet_offer_at = INF
+		return
+	var fraction := 0.55 if amulet_offers_segment == 1 else 0.82
+	_next_amulet_offer_at = maxf(elapsed + 90.0, duration_seconds * fraction)
+
+
+func _maybe_queue_amulet_offer(source: String) -> bool:
+	# Elite/objetivo/evento antecipam a próxima oferta, mas nunca antes
+	# de 60s nem furando intervalo/cap: fonte muda o ritmo, não o total.
+	if elapsed < 60.0 or time_remaining <= 45.0:
+		return false
+	if elapsed - _last_amulet_offer_elapsed < 90.0:
+		return false
+	if _queue_amulet_offer(source):
+		_schedule_next_amulet_offer()
+		return true
+	return false
+
+
+func _queue_amulet_offer(source: String) -> bool:
+	if phase != Phase.PREPARATION:
+		return false
+	if amulet_offers_segment >= amulet_offer_cap_segment():
+		return false
+	if amulet_offers_total >= 6: # teto anti-farm entre segmentos/Endless
+		return false
+	if not pending_amulet_offers.is_empty():
+		return false
+	pending_amulet_offers.append(source)
+	amulet_offers_total += 1
+	amulet_offers_segment += 1
+	_count(amulet_offers_by_source, source)
+	_last_amulet_offer_elapsed = elapsed
+	announcement.emit("◇ ALTAR DE AMULETOS: escolha 1 entre 3 ou recuse", Color(0.95, 0.78, 0.45), 2.8)
+	amulet_offer_queued.emit(source)
+	stats_changed.emit()
+	return true
+
+
+func consume_amulet_offer() -> String:
+	if pending_amulet_offers.is_empty():
+		return ""
+	return pending_amulet_offers.pop_front()
+
+
+func amulet_refusal_reward() -> Dictionary:
+	var terrain_id := str(terrain.get("id", ""))
+	var terrain_index := maxi(0, int(terrain_id.trim_prefix("floresta")) - 1) if terrain_id.begins_with("floresta") else 0
+	return {"coins": 25 + terrain_index * 10, "xp": 10 + level * 2}
+
+
+func grant_amulet_refusal() -> Dictionary:
+	var reward := amulet_refusal_reward()
+	item_bonus_coins += int(reward["coins"])
+	add_xp(int(reward["xp"]))
+	announcement.emit("Amuleto recusado: +%d moedas e +%d XP" % [int(reward["coins"]), int(reward["xp"])], Color(0.75, 0.90, 1.0), 2.4)
+	stats_changed.emit()
+	return reward
 
 
 # ------------------------------------------------------------- eventos (item 9)
@@ -1637,6 +1759,7 @@ func _complete_event(success: bool) -> void:
 			event_pos, "event")
 		if not got_common:
 			drop_item(_random_item_id(), event_pos)
+		_maybe_queue_amulet_offer("event")
 		announcement.emit("EVENTO COMPLETO! +%d moedas e um item comum" % coins, Color(0.55, 1.0, 0.65), 2.4)
 	else:
 		announcement.emit("Evento encerrado sem recompensa", Color(0.85, 0.85, 0.9), 1.8)
@@ -1818,7 +1941,7 @@ func _on_common_item_collected(pickup: CommonItemPickup) -> void:
 	var build := get_tree().get_first_node_in_group("run_build")
 	var granted := false
 	if build != null and build.has_method("grant_common_item"):
-		granted = bool(build.call("grant_common_item", item_id))
+		granted = bool(build.call("grant_common_item", item_id, 1, source))
 	if not granted:
 		return
 	common_items_collected += 1
