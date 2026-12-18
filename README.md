@@ -197,7 +197,7 @@ Na primeira vez, um **tutorial contextual** curto acompanha os primeiros passos 
 
 O visual é 100% procedural (sem modelos ou assets externos): cada terreno tem paleta própria de céu, neblina, luz, chão, flora e props — Clareira Gelatinosa verde, Fundição azul-aço, Palco violeta/rosa e Jardim do Eclipse âmbar — com fundo escuro e contido para monstros, bosses e telegraphs saltarem da tela. A grade do chão é sutil, a borda da arena é listrada e os portais do hub têm faixa/anel coloridos e nomes legíveis de longe.
 
-A leitura de combate usa código redundante (cor + forma, nunca só cor): **perigo** é laranja/vermelho com anel forte e forma honesta (o explosivo telegrafa um disco do tamanho real da explosão); **suas habilidades** têm anel interno ciano/branco; **área segura** é verde/ciano com anel espesso. Elites mostram símbolo + nome do modificador, o jogador tem contorno colorido e anel no chão para não sumir na horda, e cada boss muda de forma/cor na fase final. Nas configurações, **telegraphs em alto contraste** trocam perigo para amarelo e seguro para ciano, a **escala do HUD** ajusta as fontes e a **qualidade de partículas** controla a quantidade/custo visual, mantendo tamanho legível mesmo na qualidade baixa.
+A leitura de combate usa código redundante (cor + forma, nunca só cor): **perigo** é laranja/vermelho com anel forte e forma honesta (o explosivo telegrafa um disco do tamanho real da explosão); **suas habilidades** têm anel interno ciano/branco; **área segura** é verde/ciano com anel espesso. Elites mostram símbolo + nome do modificador, o jogador tem contorno colorido e anel no chão para não sumir na horda, e cada boss muda de forma/cor na fase final. Nas configurações em abas, **telegraphs em alto contraste** trocam perigo para amarelo e seguro para ciano, a **escala do HUD** ajusta as fontes e a **qualidade de partículas** controla a quantidade/custo visual, mantendo tamanho legível mesmo na qualidade baixa.
 
 ## Modo Dev (F1)
 
@@ -308,3 +308,6 @@ godot --headless --path . --log-file <caminho_log> --quit-after 3
 Confira se o código de saída é `0` e se não há `ERROR:` ou `SCRIPT ERROR:` no log. Para validar a Boss Arena diretamente, rode a cena `res://arenas/boss_arena.tscn` do mesmo jeito. Headless confirma carregamento e erros de script, mas não substitui playtest de gameplay, câmera e sensação dos ataques.
 
 O caminho recomendado é `python tools/validate_project.py` com `GODOT_BIN` apontando para o Godot 4.8: ele também confere versão/metadados, presets, workflows e abre hub, Boss Arena, planície natural e arena inicial. Exportação de verdade continua exigindo os templates 4.8 e teste do executável fora do editor.
+
+
+A **previsão de pouso** vem ligada por padrão e mostra um anel ciano no chão onde você deve cair; desligue em Configurações > Acessibilidade se preferir a tela limpa. LB/RB troca as abas de configurações no gamepad.

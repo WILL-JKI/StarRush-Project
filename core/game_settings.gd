@@ -9,7 +9,7 @@ extends Node
 
 signal settings_changed(key: String)
 
-const SETTINGS_VERSION := 4
+const SETTINGS_VERSION := 5
 const DEFAULT_SETTINGS_PATH := "user://starrush_settings.json"
 const RESOLUTIONS := [
 	Vector2i(1280, 720),
@@ -44,6 +44,7 @@ func default_values() -> Dictionary:
 		"first_person_fov": 75.0,
 		"first_person_head_bob": 0.35, # 0 desliga (acessibilidade)
 		"directional_indicators": true,
+		"landing_preview": true, # etapa 25; ligado por padrão a pedido do Will
 		# Gamepad (item 14).
 		"gamepad_deadzone": 0.18,
 		"gamepad_sensitivity": 1.0,
@@ -203,7 +204,7 @@ func _sanitize(key: String, value: Variant) -> Variant:
 		"tutorial_step":
 			return clampi(int(value), 0, 99)
 		"mute_all", "invert_y", "gamepad_invert_y", "vibration_enabled", \
-		"hitstop_enabled", "damage_numbers", "directional_indicators", \
+		"hitstop_enabled", "damage_numbers", "directional_indicators", "landing_preview", \
 		"high_contrast_telegraphs", "fullscreen", "vsync", "tutorial_seen":
 			return bool(value)
 		_:
