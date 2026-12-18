@@ -83,6 +83,8 @@ O pool mistura status e habilidades automáticas, com raridades (comum/incomum/r
 
 Tsuba, Yuna e Bram compartilham o modelo rigado por enquanto, mas têm silhueta procedural, cores e arma flutuante próprias no hub e na arena. Passivas: **Tsuba — Equilíbrio** (+6% velocidade de projétil, sem penalidade; recomenda Bolt), **Yuna — Cometa** (+12% velocidade, dash 15% mais rápido, −10% HP; recomenda Rajada) e **Bram — Baluarte** (+25% HP, +10% dano, escudo inicial de 25; mais lento e projétil 6% mais lento; recomenda Orbe). A recomendação é só guia: qualquer personagem pode equipar qualquer arma desbloqueada, e a escolha fica salva por personagem.
 
+**Design futuro (em breve, ainda não jogável):** o elenco de design tem 5 personagens (Tsuba/Yuna/Bram jogáveis + **Nilo, o Cartógrafo do Vazio** e **Sable, a Colecionadora de Dívidas**), 7 armas/classes (incl. **Chicote de Invocação** e **Ferrão do Eclipse**, lâmina curta e ágil de curtíssimo alcance) e 15 amuletos de benefício+custo com limite proposto de 3 por run. Eles vivem como placeholders seguros em `core/design_catalog.gd`, aparecem no códice como prévia **em breve** (PT/EN) e **não** estão na loja, na seleção ou no save. Documento completo: `docs/DESIGN_PERSONAGENS_ARMAS_AMULETOS.md`.
+
 DPS teórico abaixo usa personagem base, sem upgrades/hazard/modificadores/tempo de mira. Dispersão pressupõe os 3 projéteis acertando; Lança/Orbe mostram alvo único (perfurar/área somam contra grupos, com falloff/teto):
 
 | Arma | Dano | Cadência | Vel. projétil | Alcance | Especial | DPS teórico | Desbloqueio |
@@ -135,7 +137,7 @@ No painel de terrenos do hub, **★ Códice / Conquistas / Estatísticas** abre 
 - **Conquistas**: 38 objetivos de longo prazo — primeira vitória, cada boss, todos os terrenos, Modo Expert, invocação antecipada, elites, eventos, objetivos secundários, evolução, sinergias, compras, elenco completo, nível alto, boss sem tomar dano e mais. Cada uma mostra progresso, paga moedas uma única vez ao desbloquear (com toast na tela) e algumas concedem um **título cosmético** equipável.
 - **Estatísticas**: runs/vitórias/derrotas por terreno, boss, personagem e arma inicial; abates por arquétipo e elites por modificador; gemas, itens, eventos e objetivos; invocações antecipadas e vitórias Expert; moedas ganhas/gastas; tempo jogado/preparação/boss; maior nível; dano causado/recebido; sinergias e evoluções usadas.
 - **Histórico**: as últimas 20 runs legítimas com data, terreno, personagem, resultado, arma, nível, abates, moedas e build.
-- **Códice** (Bosses / Inimigos / Habilidades / Terrenos / Personagens / Armas): descrição, dicas, stats base e contadores de encontros/abates/vitórias. Entradas começam como **???** e revelam ao encontrar, derrotar, comprar ou concluir.
+- **Códice** (Bosses / Inimigos / Habilidades / Terrenos / Personagens / Armas / Amuletos): descrição, dicas, stats base e contadores de encontros/abates/vitórias. Entradas começam como **???** e revelam ao encontrar, derrotar, comprar ou concluir; entradas **em breve** (Nilo/Sable, armas/classes e amuletos de design) são prévia consultável, fora da contagem de desbloqueadas.
 
 Runs de debug (qualquer intervenção do F1 na run, ajuste manual de HP, boss manual sem Troca comprada, terreno desbloqueado só na sessão) não contam para moedas, estatísticas, conquistas nem códice. Abrir o painel F1 sem intervir, e a invocação antecipada legítima, não marcam debug.
 
@@ -247,6 +249,7 @@ res://
 │   ├── dev_mode.gd             # Autoload do Modo Dev (F1)
 │   ├── meta_progression.gd     # Autoload do save/moeda/loja fora da run
 │   ├── weapon_catalog.gd       # Armas iniciais (stats/DPS/preço/requisito)
+│   ├── design_catalog.gd       # Design futuro: 5 personagens/7 armas-classes/15 amuletos (placeholders em breve)
 │   ├── shop_catalog.gd         # Catálogo da loja e dos personagens
 │   ├── shop_ui.gd              # Painel da loja no hub
 │   ├── achievement_catalog.gd  # Catálogo de conquistas
