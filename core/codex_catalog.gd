@@ -12,6 +12,7 @@ const UpgradeCatalogScript := preload("res://core/upgrade_catalog.gd")
 const ShopCatalogScript := preload("res://core/shop_catalog.gd")
 const RunEnemyScript := preload("res://enemies/run_enemy.gd")
 const WeaponCatalogScript := preload("res://core/weapon_catalog.gd")
+const DesignCatalogScript := preload("res://core/design_catalog.gd")
 
 const BOSS_DETAILS := {
 	"slime_king": {
@@ -200,6 +201,28 @@ static func weapon_entries() -> Array[Dictionary]:
 			"tip": str(weapon.get("tip", "")),
 			"stats": WeaponCatalogScript.summary_text(weapon) + " • seleção salva por personagem",
 		})
+	# Prévia de design (etapa 28): armas/classes futuras, sistema distinto
+	# das armas iniciais acima. Não compráveis nem equipáveis.
+	for weapon in DesignCatalogScript.get_weapons():
+		result.append({
+			"category": "weapons",
+			"id": "design_" + str(weapon.get("id", "")),
+			"name": "◇ %s (em breve)" % str(weapon.get("name", "")),
+			"subtitle": "Arma/classe de design • %s • %s • ainda não jogável nem comprável" % [
+				str(weapon.get("role", "")), str(weapon.get("range_label", "")),
+			],
+			"description": str(weapon.get("summary", "")),
+			"tip": "Especial — %s Caminhos: %s / %s" % [
+				str(weapon.get("special", "")),
+				str(weapon.get("path_a", "")), str(weapon.get("path_b", "")),
+			],
+			"stats": "Fraqueza: %s • Sinergias: %s • Complexidade: %s" % [
+				str(weapon.get("weakness", "")),
+				str(weapon.get("synergies", "")),
+				str(weapon.get("complexity", "")),
+			],
+			"coming_soon": true,
+		})
 	return result
 
 
@@ -216,6 +239,49 @@ static func character_entries() -> Array[Dictionary]:
 			"tip": str(character.get("passive", "")),
 			"stats": "Arma recomendada: %s • seleção de arma salva separadamente para este personagem." % str(WeaponCatalogScript.get_weapon(str(character.get("recommended_weapon_id", "bolt"))).get("name", "")),
 		})
+	# Prévia de design (etapa 28): Nilo/Sable ainda não jogáveis/compráveis.
+	for character in DesignCatalogScript.coming_soon_characters():
+		result.append({
+			"category": "characters",
+			"id": "design_" + str(character.get("id", "")),
+			"name": "◇ %s — %s (em breve)" % [
+				str(character.get("name", "")), str(character.get("title", "")),
+			],
+			"subtitle": "Personagem de design • ainda não jogável nem comprável",
+			"description": str(character.get("summary", "")),
+			"tip": "Crescimento: %s Passiva de design: %s" % [
+				str(character.get("growth_design", "")),
+				str(character.get("passive_design", "")),
+			],
+			"stats": "Fraqueza: %s • Sinergias: %s • Desbloqueio (design): %s" % [
+				str(character.get("weakness", "")),
+				str(character.get("synergies", "")),
+				str(character.get("unlock_design", "")),
+			],
+			"coming_soon": true,
+		})
+	return result
+
+
+## Amuletos de design (etapa 28): só prévia no códice, ainda não obtíveis.
+static func amulet_entries() -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	for amulet in DesignCatalogScript.get_amulets():
+		result.append({
+			"category": "amulets",
+			"id": "design_" + str(amulet.get("id", "")),
+			"name": "◇ %s (em breve)" % str(amulet.get("name", "")),
+			"subtitle": "Amuleto de design • %s • limite de %d por run (design) • ainda não obtível" % [
+				str(amulet.get("rarity", "")),
+				DesignCatalogScript.MAX_AMULETS_PER_RUN,
+			],
+			"description": "Benefício: %s Custo: %s" % [
+				str(amulet.get("benefit", "")), str(amulet.get("cost", "")),
+			],
+			"tip": "Sinergias: %s" % str(amulet.get("synergies", "")),
+			"stats": "Risco de balanceamento: %s" % str(amulet.get("balance_risk", "")),
+			"coming_soon": true,
+		})
 	return result
 
 
@@ -227,4 +293,5 @@ static func entries_for_category(category: String) -> Array[Dictionary]:
 		"terrains": return terrain_entries()
 		"characters": return character_entries()
 		"weapons": return weapon_entries()
+		"amulets": return amulet_entries()
 	return []

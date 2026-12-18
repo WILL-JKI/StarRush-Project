@@ -19,6 +19,7 @@ const TABS := [
 	{"id": "terrains", "label": "Terrenos"},
 	{"id": "characters", "label": "Personagens"},
 	{"id": "weapons", "label": "Armas"},
+	{"id": "amulets", "label": "Amuletos"},
 ]
 
 var _meta: Node
@@ -408,22 +409,52 @@ func _build_history() -> void:
 
 func _build_codex(category: String) -> void:
 	var entries := CodexCatalogScript.entries_for_category(category)
+	# Entradas "em breve" (design, etapa 28) são prévia consultável:
+	# não contam como desbloqueadas nem entram no denominador.
 	var unlocked_count := 0
+	var real_count := 0
+	var coming_soon_count := 0
 	for entry in entries:
+		if bool(entry.get("coming_soon", false)):
+			coming_soon_count += 1
+			continue
+		real_count += 1
 		var state: Dictionary = _meta.call(
 			"codex_entry_state", category, str(entry.get("id", ""))
 		)
 		if bool(state.get("unlocked", false)):
 			unlocked_count += 1
-	_add_text("Entradas desbloqueadas: %d/%d. Encontre, derrote, compre ou conclua para revelar." % [
-		unlocked_count, entries.size(),
-	], 13, Color(0.75, 0.84, 0.98))
+	if category == "amulets":
+		_add_text("%d amuletos de design (em breve): benefício sempre com custo explícito; limite proposto de 3 por run." % entries.size(),
+			13, Color(0.75, 0.84, 0.98))
+	else:
+		_add_text("Entradas desbloqueadas: %d/%d. Encontre, derrote, compre ou conclua para revelar." % [
+			unlocked_count, real_count,
+		], 13, Color(0.75, 0.84, 0.98))
+	if coming_soon_count > 0:
+		_add_text("Entradas em breve são placeholders de design: visíveis para consulta, mas ainda não jogáveis, compráveis ou obtíveis.",
+			13, Color(0.85, 0.78, 0.55))
 	for entry in entries:
 		var entry_id := str(entry.get("id", ""))
-		var state: Dictionary = _meta.call("codex_entry_state", category, entry_id)
+		var coming_soon := bool(entry.get("coming_soon", false))
+		var state: Dictionary = {} if coming_soon else _meta.call(
+			"codex_entry_state", category, entry_id)
 		var unlocked := bool(state.get("unlocked", false))
 		var card := _card()
-		if unlocked:
+		if coming_soon:
+			_card_label(card, str(entry.get("name", entry_id)), 17,
+				Color(0.85, 0.78, 0.55))
+			_card_label(card, str(entry.get("subtitle", "")), 13,
+				Color(0.85, 0.78, 0.55))
+			_card_label(card, str(entry.get("description", "")))
+			if not str(entry.get("tip", "")).is_empty():
+				_card_label(card, str(entry.get("tip", "")), 13,
+					Color(0.82, 0.90, 1.0))
+			_card_label(card, str(entry.get("stats", "")), 13,
+				Color(0.75, 0.84, 0.98))
+			_card_label(card, "Placeholder de design — sem efeito no jogo atual.",
+				13, Color(0.85, 0.78, 0.55))
+		elif unlocked:
 			_card_label(card, str(entry.get("name", entry_id)), 17, Color(1.0, 0.85, 0.42))
 			_card_label(card, str(entry.get("subtitle", "")), 13, Color(0.72, 0.95, 0.78))
 			_card_label(card, str(entry.get("description", "")))
@@ -436,8 +467,9 @@ func _build_codex(category: String) -> void:
 			_card_label(card, _locked_hint(category), 13, Color(0.75, 0.84, 0.98))
 			_card_label(card, "Silhueta desconhecida — descrição, dicas e stats revelam ao desbloquear.",
 				13, Color(0.62, 0.68, 0.82))
-		_card_label(card, str(state.get("counters", "")), 13,
-			Color(0.72, 0.95, 0.78) if unlocked else Color(0.62, 0.68, 0.82))
+		if not coming_soon:
+			_card_label(card, str(state.get("counters", "")), 13,
+				Color(0.72, 0.95, 0.78) if unlocked else Color(0.62, 0.68, 0.82))
 
 
 func _locked_hint(category: String) -> String:
@@ -454,6 +486,8 @@ func _locked_hint(category: String) -> String:
 			return "Compre este personagem na loja para revelar."
 		"weapons":
 			return "Compre esta arma inicial na loja para revelar."
+		"amulets":
+			return "Amuleto de design ainda não obtível."
 	return "Ainda não descoberto."
 
 

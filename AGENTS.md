@@ -41,6 +41,7 @@ res://
 │   ├── meta_progression.gd     # Autoload do save/moeda/loja fora da run (user://)
 │   ├── shop_catalog.gd         # Catálogo da loja e dos personagens jogáveis
 │   ├── weapon_catalog.gd       # Armas iniciais: stats, DPS teórico, preço/requisito (item 17)
+│   ├── design_catalog.gd       # Design futuro (etapa 28): 5 personagens/7 armas-classes/15 amuletos, placeholders em breve
 │   ├── shop_ui.gd              # Painel da loja no hub (abas, compra com confirmação)
 │   ├── achievement_catalog.gd  # Catálogo de conquistas (métrica, alvo, recompensa, título)
 │   ├── codex_catalog.gd        # Descrições/dicas do códice derivadas dos catálogos
@@ -241,3 +242,7 @@ res://
 
 ### HUD limpo (etapa 27)
 - `RunBuild.hud_chips()` + `icon`/`short_name` no catálogo geram chips; `summary_text()` continua para pausa/histórico. Sinergia só vira banner ao ativar. Objetivos concluídos colapsam após ~4s e viram resumo quando todos terminam. Invocação antecipada só aparece como pill sob o timer quando disponível/armada. Hazard permanente virou estado curto contextual; hint `[F1] Modo Dev` permanente removido (só voo/god ativos). Não reintroduzir painel de run/controles/build textual no gameplay sem pedido explícito.
+
+### Catálogo de design (etapa 28)
+- `core/design_catalog.gd` (`DesignCatalog`) + `docs/DESIGN_PERSONAGENS_ARMAS_AMULETOS.md`: 5 personagens (Tsuba/Yuna/Bram jogáveis pelos sistemas atuais; Nilo/Sable placeholder), 7 armas/classes de design (Chicote de Invocação, Ferrão do Eclipse ágil de curtíssimo alcance, Espada Longa, Arco de Prisma, Cajado de Marés, Adagas Gêmeas, Martelo Sísmico) e 15 amuletos benefício+custo/raridade/sinergia (limite proposto 3/run). Placeholders têm `available=false`/`playable=false`/`coming_soon=true`, ids `design_*` no códice e **não** entram em loja/seleção/save/pool/run; `get_*` desconhecido devolve `{}` sem fallback. Armas/classes de design são sistema futuro distinto das 5 armas iniciais.
+- Códice ganhou aba **Amuletos** (10ª; teclas 1–9 cobrem as 9 primeiras, LB/RB/clique alcançam Amuletos) e prévias em breve em Personagens/Armas, fora do contador de desbloqueadas. Textos PT-fonte com EN em `SOURCE_EN` (+ chaves `design.*` em `KEYED_TEXT`). Para implementar um placeholder: criar o conteúdo no sistema dono, virar flags aqui e remover a prévia duplicada.

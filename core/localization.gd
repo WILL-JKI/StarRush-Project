@@ -262,6 +262,10 @@ func _build_patterns() -> void:
 	_pattern("Desafio Diário", "Daily Challenge")
 	_pattern("Modo Expert", "Expert Mode")
 	_pattern("Troca de Boss", "Boss Swap")
+	_pattern("^(\\d+) amuletos de design \\(em breve\\): benefício sempre com custo explícito; limite proposto de 3 por run\\.$",
+		"$1 design amulets (coming soon): every benefit has an explicit cost; proposed limit of 3 per run.")
+	_pattern("^Entradas desbloqueadas: (\\d+)/(\\d+)\\. Encontre, derrote, compre ou conclua para revelar\\.$",
+		"Entries unlocked: $1/$2. Encounter, defeat, buy, or complete to reveal.")
 	_pattern("^Nv (\\d+)$", "Lv $1")
 	_pattern("Tempo (\\d+:\\d+)", "Time $1")
 	_pattern("Objetivos (\\d+)/(\\d+)", "Objectives $1/$2")
