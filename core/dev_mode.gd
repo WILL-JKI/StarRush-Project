@@ -338,13 +338,16 @@ func _refresh_weapon_test_button() -> void:
 
 func _process(_delta: float) -> void:
 	var player := _get_player()
-	var active_tags: Array[String] = ["[F1] Modo Dev"]
+	# Etapa 30: sem "[F1] Modo Dev" permanente ocupando o canto da tela.
+	# O hint só aparece para estados ativos que afetam a leitura da run.
+	var active_tags: Array[String] = []
 	if player != null:
 		if player.get("fly_mode") == true:
 			active_tags.append("VOO ATIVO")
 		if player.get("god_mode") == true:
 			active_tags.append("GOD MODE")
 	_hint_label.text = "  |  ".join(active_tags)
+	_hint_label.visible = not active_tags.is_empty()
 
 	if not _panel.visible:
 		return

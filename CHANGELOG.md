@@ -6,6 +6,8 @@ Todas as mudanças relevantes do StarRush são registradas aqui. O projeto ainda
 
 ### Alterado
 
+- HUD simplificado: removidos painéis grandes de jogador/run e nome/arma/build textual/controles permanentes; HP/XP compactos, timer em pill, barra do boss substituindo o timer, objetivos no canto inferior direito, chips de build, status contextual, banners/conquistas em fila e resultado em modal limitado com dim, scroll e botões fixos.
+
 - Configurações reorganizadas em abas (Áudio, Vídeo, Câmera, Controles, Acessibilidade e Idioma), navegáveis por mouse, teclado e LB/RB no gamepad. Nova previsão de pouso ligada por padrão: anel ciano no chão estima onde o jogador pousará considerando velocidade, input aéreo, dash, parede e obstáculos; pode ser desligada em Acessibilidade.
 
 - Partículas bem mais legíveis: bursts de impacto/morte/coleta, poeira de passos/pouso, rastro do dash e partículas ambientes ganharam tamanho, duração, brilho e quantidade maiores, com fade/curva de escala e respeito à qualidade configurada.

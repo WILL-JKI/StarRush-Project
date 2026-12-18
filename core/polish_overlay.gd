@@ -33,6 +33,7 @@ var _binding_buttons: Dictionary = {} # "action|category" -> Button
 var _binding_feedback: Label
 var _help_text: Label
 var _pause_buttons: Dictionary = {}
+var _pause_build_label: Label
 var _settings_tab_pages: Array[Control] = []
 var _settings_tab_buttons: Array[Button] = []
 var _settings_tab_index: int = 0
@@ -196,10 +197,7 @@ func _blocking_panel_open() -> bool:
 
 
 func _result_panel_open() -> bool:
-	var scene := get_tree().current_scene
-	if scene == null:
-		return false
-	var end_panel := scene.find_child("RunEndPanel", true, false)
+	var end_panel := get_tree().root.find_child("RunEndPanel", true, false)
 	return end_panel != null and (end_panel as CanvasItem).visible
 
 
@@ -239,6 +237,7 @@ func _open_overlay(mode: String, from_pause: bool) -> void:
 	_settings_box.visible = mode == "settings"
 	_help_box.visible = mode == "help"
 	_refresh_pause_buttons()
+	_refresh_pause_build()
 	_refresh_tutorial()
 	_grab_first_focus.call_deferred()
 
@@ -269,6 +268,19 @@ func _refresh_pause_buttons() -> void:
 		var btn := _pause_box.find_child(button_name, false, false) as Button
 		if btn != null:
 			btn.disabled = not in_arena
+
+
+## Build detalhada sai do HUD permanente e mora na pausa (etapa 30).
+func _refresh_pause_build() -> void:
+	if _pause_build_label == null:
+		return
+	var scene := get_tree().current_scene
+	var build := scene.get_node_or_null("RunBuild") if scene != null and _in_arena() else null
+	if build == null or not build.has_method("summary_text"):
+		_pause_build_label.visible = false
+		return
+	_pause_build_label.text = str(build.call("summary_text"))
+	_pause_build_label.visible = true
 
 
 func _in_main_menu() -> bool:
@@ -379,10 +391,14 @@ func _set_tutorial_step(step: int) -> void:
 	_refresh_tutorial()
 
 
+func tutorial_panel_visible() -> bool:
+	return _tutorial_panel != null and _tutorial_panel.visible
+
+
 func _refresh_tutorial() -> void:
 	if _tutorial_panel == null:
 		return
-	var visible := _tutorial_visible() and _mode == "" and not _codex_or_shop_open()
+	var visible := _tutorial_visible() and _mode == "" and not _codex_or_shop_open() and not _result_panel_open()
 	_tutorial_panel.visible = visible
 	if not visible:
 		return
@@ -397,7 +413,7 @@ func _refresh_tutorial() -> void:
 		"② No painel, escolha o modo e a Floresta 1. A loja fica fora da run:\ncompre personagens, habilidades e opções com moedas.",
 		"③ Na preparação: %s atira, %s dá dash\n(toque) ou corre (segurar), %s pula." % [
 			pr.call("primary_attack"), pr.call("dash"), pr.call("jump")],
-		"④ Derrote monstros e colete as gemas verdes de XP.\nLeia o hazard do terreno no HUD e os objetivos opcionais.",
+		"④ Derrote monstros e colete XP.\nObjetivos opcionais ficam no canto inferior direito.",
 		"⑤ Ao subir de nível, escolha 1 de 3 cartas (%s).\nMonte sinergias para preparar a build contra o boss." % (
 			"D-pad/analógico + A" if gamepad else "clique ou 1/2/3"),
 		"⑥ Quando o timer zerar o boss surge. Sentiu-se pronto antes?\nPressione %s duas vezes para invocar com bônus de moedas." % pr.call("summon_boss"),
@@ -442,7 +458,7 @@ func _codex_or_shop_open() -> bool:
 
 func _update_tutorial_context() -> void:
 	if _tutorial_panel != null:
-		var should_show := _tutorial_visible() and _mode == "" and not _codex_or_shop_open()
+		var should_show := _tutorial_visible() and _mode == "" and not _codex_or_shop_open() and not _result_panel_open()
 		if _tutorial_panel.visible != should_show:
 			_refresh_tutorial()
 	if not _tutorial_visible() or _mode != "":
@@ -1115,25 +1131,27 @@ func _build_objective_toast() -> void:
 	_objective_panel = PanelContainer.new()
 	_objective_panel.name = "ObjectiveToast"
 	_objective_panel.anchor_left = 0.5
+	_objective_panel.anchor_top = 1.0
 	_objective_panel.anchor_right = 0.5
-	_objective_panel.offset_left = -360.0
-	_objective_panel.offset_top = 18.0
-	_objective_panel.offset_right = 360.0
-	_objective_panel.offset_bottom = 82.0
+	_objective_panel.anchor_bottom = 1.0
+	_objective_panel.offset_left = -260.0
+	_objective_panel.offset_top = -58.0
+	_objective_panel.offset_right = 260.0
+	_objective_panel.offset_bottom = -14.0
 	_objective_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var style := StyleBoxFlat.new()
 	style.bg_color = Color(0.03, 0.08, 0.13, 0.96)
 	style.border_color = Color(0.40, 0.90, 1.0)
 	style.set_border_width_all(2)
 	style.set_corner_radius_all(12)
-	style.set_content_margin_all(12)
+	style.set_content_margin_all(8)
 	_objective_panel.add_theme_stylebox_override("panel", style)
 	_objective_label = Label.new()
 	_objective_label.name = "ObjectiveToastLabel"
 	_objective_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_objective_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_objective_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_objective_label.add_theme_font_size_override("font_size", 16)
+	_objective_label.add_theme_font_size_override("font_size", 13)
 	_objective_label.add_theme_color_override("font_color", Color(0.82, 0.97, 1.0))
 	_objective_panel.add_child(_objective_label)
 	_objective_panel.visible = false
@@ -1145,7 +1163,7 @@ func show_objective(text: String) -> void:
 		return
 	_objective_label.text = text
 	_objective_panel.visible = true
-	_objective_until_ms = Time.get_ticks_msec() + 5200
+	_objective_until_ms = Time.get_ticks_msec() + 4200
 
 
 func objective_visible() -> bool:
@@ -1153,31 +1171,34 @@ func objective_visible() -> bool:
 
 
 func _update_objective_toast() -> void:
+	if _objective_panel != null and _result_panel_open():
+		_objective_panel.visible = false
+		return
 	if _objective_panel != null and _objective_panel.visible and Time.get_ticks_msec() >= _objective_until_ms:
 		_objective_panel.visible = false
 
 func _build_achievement_toast() -> void:
 	_achievement_toast = PanelContainer.new()
 	_achievement_toast.name = "AchievementToast"
-	_achievement_toast.anchor_left = 0.5
-	_achievement_toast.anchor_right = 0.5
-	_achievement_toast.offset_left = -330.0
-	_achievement_toast.offset_top = 18.0
-	_achievement_toast.offset_right = 330.0
-	_achievement_toast.offset_bottom = 104.0
+	_achievement_toast.anchor_left = 1.0
+	_achievement_toast.anchor_right = 1.0
+	_achievement_toast.offset_left = -344.0
+	_achievement_toast.offset_top = 14.0
+	_achievement_toast.offset_right = -14.0
+	_achievement_toast.offset_bottom = 72.0
 	_achievement_toast.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var style := StyleBoxFlat.new()
 	style.bg_color = Color(0.08, 0.07, 0.03, 0.97)
 	style.border_color = Color(1.0, 0.78, 0.28)
 	style.set_border_width_all(2)
 	style.set_corner_radius_all(12)
-	style.set_content_margin_all(12)
+	style.set_content_margin_all(8)
 	_achievement_toast.add_theme_stylebox_override("panel", style)
 	_achievement_label = Label.new()
-	_achievement_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_achievement_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	_achievement_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_achievement_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_achievement_label.add_theme_font_size_override("font_size", 17)
+	_achievement_label.add_theme_font_size_override("font_size", 13)
 	_achievement_label.add_theme_color_override("font_color", Color(1.0, 0.90, 0.55))
 	_achievement_toast.add_child(_achievement_label)
 	_achievement_toast.visible = false
@@ -1220,8 +1241,23 @@ func achievement_toast_visible() -> bool:
 	return _achievement_toast != null and _achievement_toast.visible
 
 
+func achievement_queue_size() -> int:
+	return _achievement_queue.size()
+
+
+## Resultado lista as conquistas; toast por cima do modal só duplicaria.
+func clear_achievement_toasts() -> void:
+	_achievement_queue.clear()
+	_achievement_until_ms = 0
+	if _achievement_toast != null:
+		_achievement_toast.visible = false
+
+
 func _update_achievement_toast() -> void:
 	if _achievement_toast == null:
+		return
+	if _result_panel_open():
+		clear_achievement_toasts()
 		return
 	if not _achievement_signal_connected:
 		_connect_achievement_signal()
@@ -1233,13 +1269,13 @@ func _update_achievement_toast() -> void:
 		return
 	var unlock: Dictionary = _achievement_queue.pop_front()
 	var title := str(unlock.get("title", ""))
-	_achievement_label.text = "★ CONQUISTA DESBLOQUEADA ★\n%s  •  +%d moedas%s" % [
+	_achievement_label.text = "★ %s  •  +%d moedas%s" % [
 		str(unlock.get("name", "Conquista")),
 		int(unlock.get("reward_coins", 0)),
 		"  •  Título: " + title if not title.is_empty() else "",
 	]
 	_achievement_toast.visible = true
-	_achievement_until_ms = now + 3600
+	_achievement_until_ms = now + 3000
 	var audio := _audio()
 	if audio != null:
 		audio.call("play_sfx", "level_up", 1.12)
@@ -1259,6 +1295,15 @@ func _build_pause_box() -> VBoxContainer:
 	var box := VBoxContainer.new()
 	box.name = "PauseBox"
 	box.add_theme_constant_override("separation", 8)
+	_pause_build_label = Label.new()
+	_pause_build_label.name = "PauseBuildSummary"
+	_pause_build_label.custom_minimum_size = Vector2(560, 0)
+	_pause_build_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_pause_build_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_pause_build_label.add_theme_font_size_override("font_size", 13)
+	_pause_build_label.add_theme_color_override("font_color", Color(0.78, 0.90, 1.0))
+	_pause_build_label.visible = false
+	box.add_child(_pause_build_label)
 	var continue_btn := _menu_button("Continuar", "PauseContinue")
 	_pause_buttons["continue"] = continue_btn
 	continue_btn.pressed.connect(_on_continue_pressed)
@@ -1693,23 +1738,23 @@ func _build_tutorial() -> void:
 	_tutorial_panel.name = "TutorialPanel"
 	_tutorial_panel.anchor_top = 1.0
 	_tutorial_panel.anchor_bottom = 1.0
-	_tutorial_panel.offset_left = 18.0
-	_tutorial_panel.offset_top = -158.0
-	_tutorial_panel.offset_right = 500.0
-	_tutorial_panel.offset_bottom = -18.0
+	_tutorial_panel.offset_left = 14.0
+	_tutorial_panel.offset_top = -132.0
+	_tutorial_panel.offset_right = 394.0
+	_tutorial_panel.offset_bottom = -14.0
 	_tutorial_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var style := StyleBoxFlat.new()
 	style.bg_color = Color(0.05, 0.08, 0.13, 0.88)
 	style.border_color = Color(0.45, 0.90, 0.75, 0.9)
 	style.set_border_width_all(2)
 	style.set_corner_radius_all(10)
-	style.set_content_margin_all(12.0)
+	style.set_content_margin_all(9.0)
 	_tutorial_panel.add_theme_stylebox_override("panel", style)
 	add_child(_tutorial_panel)
 	_tutorial_label = Label.new()
 	_tutorial_label.name = "TutorialLabel"
 	_tutorial_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_tutorial_label.add_theme_font_size_override("font_size", 14)
+	_tutorial_label.add_theme_font_size_override("font_size", 13)
 	_tutorial_label.add_theme_color_override("font_color", Color(0.92, 0.98, 1.0))
 	_tutorial_panel.add_child(_tutorial_label)
 
