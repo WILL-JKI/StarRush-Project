@@ -57,6 +57,9 @@ var _particle_base_amounts: Dictionary = {}
 var _achievement_toast: PanelContainer
 var _achievement_label: Label
 var _achievement_queue: Array = []
+var _objective_panel: PanelContainer
+var _objective_label: Label
+var _objective_until_ms: int = 0
 var _achievement_until_ms: int = 0
 var _achievement_signal_connected: bool = false
 ## Indicadores direcionais de primeira pessoa (etapa 21): dano recebido e
@@ -136,6 +139,8 @@ func _input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 			return
 		if event.is_action_pressed("pause_game"):
+			if _in_main_menu():
+				return
 			# Loja/terrenos/level up/DevMode fecham com Esc/B nas próprias
 			# telas; não abrir pausa por cima deles. Start também fica
 			# reservado nesses contextos para não empilhar menus.
@@ -266,6 +271,11 @@ func _refresh_pause_buttons() -> void:
 			btn.disabled = not in_arena
 
 
+func _in_main_menu() -> bool:
+	var scene := get_tree().current_scene
+	return scene != null and scene.scene_file_path.ends_with("main_menu.tscn")
+
+
 func _in_arena() -> bool:
 	var scene := get_tree().current_scene
 	return scene != null and scene.scene_file_path.ends_with("boss_arena.tscn")
@@ -296,6 +306,17 @@ func _on_hub_pressed() -> void:
 	_play_ui("choice")
 
 
+func _on_main_menu_pressed() -> void:
+	_mode = ""
+	_return_to_pause = false
+	_root.visible = false
+	get_tree().paused = false
+	Engine.time_scale = 1.0
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	get_tree().change_scene_to_file("res://arenas/main_menu.tscn")
+	_play_ui("choice")
+
+
 func _play_ui(sfx_id: String) -> void:
 	var audio := _audio()
 	if audio != null:
@@ -311,7 +332,7 @@ func tutorial_step() -> int:
 
 func _tutorial_visible() -> bool:
 	var settings := _settings()
-	return settings != null and not bool(settings.call("get_bool", "tutorial_seen"))
+	return settings != null and not _in_main_menu() and not bool(settings.call("get_bool", "tutorial_seen"))
 
 
 func dismiss_tutorial() -> void:
@@ -320,6 +341,10 @@ func dismiss_tutorial() -> void:
 		settings.call("set_value", "tutorial_seen", true)
 	_refresh_tutorial()
 	_play_ui("choice")
+	var scene := get_tree().current_scene
+	if scene != null and scene.scene_file_path.ends_with("debug_hub.tscn"):
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+		show_objective("Objetivo: aproxime-se do portal TERRENOS e pressione E para escolher a Floresta 1.")
 
 
 func restart_tutorial() -> void:
@@ -709,6 +734,7 @@ func _process(delta: float) -> void:
 	_update_damage_numbers(delta)
 	_update_tutorial_context()
 	_update_achievement_toast()
+	_update_objective_toast()
 	_track_scene()
 	_scan_timer -= delta
 	if _scan_timer <= 0.0:
@@ -951,6 +977,7 @@ func _build_ui() -> void:
 	add_child(_flash)
 	_build_directional_indicators()
 	_build_achievement_toast()
+	_build_objective_toast()
 
 
 func _build_directional_indicators() -> void:
@@ -1083,6 +1110,52 @@ func _place_direction_label(label: Label, world_direction: Vector3, camera: Came
 	label.add_theme_color_override("font_color", color)
 
 
+
+func _build_objective_toast() -> void:
+	_objective_panel = PanelContainer.new()
+	_objective_panel.name = "ObjectiveToast"
+	_objective_panel.anchor_left = 0.5
+	_objective_panel.anchor_right = 0.5
+	_objective_panel.offset_left = -360.0
+	_objective_panel.offset_top = 18.0
+	_objective_panel.offset_right = 360.0
+	_objective_panel.offset_bottom = 82.0
+	_objective_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.03, 0.08, 0.13, 0.96)
+	style.border_color = Color(0.40, 0.90, 1.0)
+	style.set_border_width_all(2)
+	style.set_corner_radius_all(12)
+	style.set_content_margin_all(12)
+	_objective_panel.add_theme_stylebox_override("panel", style)
+	_objective_label = Label.new()
+	_objective_label.name = "ObjectiveToastLabel"
+	_objective_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_objective_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_objective_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_objective_label.add_theme_font_size_override("font_size", 16)
+	_objective_label.add_theme_color_override("font_color", Color(0.82, 0.97, 1.0))
+	_objective_panel.add_child(_objective_label)
+	_objective_panel.visible = false
+	add_child(_objective_panel)
+
+
+func show_objective(text: String) -> void:
+	if _objective_panel == null:
+		return
+	_objective_label.text = text
+	_objective_panel.visible = true
+	_objective_until_ms = Time.get_ticks_msec() + 5200
+
+
+func objective_visible() -> bool:
+	return _objective_panel != null and _objective_panel.visible
+
+
+func _update_objective_toast() -> void:
+	if _objective_panel != null and _objective_panel.visible and Time.get_ticks_msec() >= _objective_until_ms:
+		_objective_panel.visible = false
+
 func _build_achievement_toast() -> void:
 	_achievement_toast = PanelContainer.new()
 	_achievement_toast.name = "AchievementToast"
@@ -1205,6 +1278,9 @@ func _build_pause_box() -> VBoxContainer:
 	var hub_btn := _menu_button("Voltar ao hub", "PauseHub")
 	hub_btn.pressed.connect(_on_hub_pressed)
 	box.add_child(hub_btn)
+	var main_menu_btn := _menu_button("Menu principal", "PauseMainMenu")
+	main_menu_btn.pressed.connect(_on_main_menu_pressed)
+	box.add_child(main_menu_btn)
 	return box
 
 

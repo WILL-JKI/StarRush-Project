@@ -5,7 +5,7 @@ Guia de contexto e convenções para agentes de IA que trabalham neste projeto G
 ## Visão Geral
 - **Projeto**: `StarRush` — protótipo de jogo 3D no estilo **Boss Rush**.
 - **Engine**: Godot `4.8` (`Mobile` renderer, `D3D12` no Windows, física `Jolt Physics`).
-- **Cena principal (`run/main_scene`)**: `res://arenas/debug_hub.tscn`.
+- **Cena principal (`run/main_scene`)**: `res://arenas/main_menu.tscn` (tela de título; Jogar entra no hub `debug_hub.tscn`, que continua rodável direto no editor para testes).
 - **Addons/Autoloads** (`project.godot`): `res://addons/godot_ai/plugin.cfg`, `res://addons/godot_omni/plugin.cfg`, `_mcp_game_helper`, `GameSettings` (`res://core/game_settings.gd`, preferências/acessibilidade/controles), `Localization` (`res://core/localization.gd`, idioma PT/EN), `InputManager` (`res://core/input_manager.gd`, dispositivo atual/prompts/vibração/hot-plug), `AudioManager` (`res://core/audio_manager.gd`, áudio procedural), `PolishOverlay` (`res://core/polish_overlay.gd`, pausa/configurações/ajuda/tutorial/feedback), `MetaProgression` (`res://core/meta_progression.gd`, save/loja) e `DevMode` (`res://core/dev_mode.gd`), nessa ordem.
 
 ---
@@ -21,7 +21,8 @@ res://
 │   ├── terrain_catalog.gd      # Catálogo de terrenos/fases (duração, boss, unlock, tema, hazard, objetivos)
 │   ├── terrain_identity.gd     # Props/hazard próprios de cada terreno (item 12)
 │   ├── arena.tscn              # Arena simples inicial (movimentação básica)
-│   ├── debug_hub.tscn          # Cena principal de debug com obstáculos, alvo e portais
+│   ├── main_menu.tscn/.gd      # Tela de título procedural (Jogar/Configurações/Ajuda/Sair)
+│   ├── debug_hub.tscn          # Hub jogável com obstáculos, alvo discreto e portais
 │   ├── boss_arena.tscn         # Arena ampla (140x140m) com obstáculos e combate contra boss
 │   ├── natural_plains.tscn     # Cenário natural de teste visual (relevos, rochas, grama)
 │   └── shaders/
@@ -231,3 +232,9 @@ res://
 ### Configurações em abas e previsão de pouso (etapa 25)
 - Settings v5 adiciona `landing_preview=true` por padrão, preservando valores v4 e anteriores pela migração por defaults/sanitize. UI em seis abas (Áudio/Vídeo/Câmera/Controles/Acessibilidade/Idioma), LB/RB e PageUp/PageDown trocam aba e restauram foco na página; remapeamento/reset continuam em Controles e reset geral abaixo das abas.
 - Marcador `LandingPreviewMarker` (anel+cruz+ponto ciano, sem colisão) é filho top-level do jogador e some em pausa/menu. Previsão segmentada a 30 Hz por até ~2,5 s usa velocidade, input aéreo mantido, gravidade assimétrica/corte de pulo, dash em curso, wall slide e raycasts contra a máscara do jogador; parede desliza a simulação em vez de virar pouso. Não adivinha double/wall jump futuro ainda não apertado. Oculta no chão, fly, root, morte, menu/pausa ou opção desligada; alto contraste clareia o ciano sem virar amarelo de perigo.
+
+
+### Menu principal e fluxo inicial (etapa 26)
+- F5/projeto e exportado abrem `main_menu.tscn`: STAR RUSH, Jogar, Configurações, Ajuda e controles, Sair (desktop; seguro em web/headless), versão e objetivo. Mouse visível, foco inicial em Jogar, navegação por teclado/gamepad pelos botões focáveis. Configurações/Ajuda usam o PolishOverlay e ao fechar devolvem mouse visível + foco ao título.
+- Jogar entra no hub (`debug_hub.tscn`, nome de arquivo preservado para testes/DevMode), captura o mouse e só então o tutorial contextual aparece; no título ele fica oculto. Concluir/pular no hub mantém controles/portais, recaptura o mouse e mostra objetivo do portal TERRENOS. Rever tutorial pela ajuda no título agenda para o próximo Jogar; no hub/arena reabre sem prender.
+- Esc/P no título não abre pausa. Pausa no hub/arena ganhou **Menu principal** explícito; voltar ao hub da run/pausa continua indo ao hub, nunca ao título sem essa opção. Rodar `debug_hub.tscn` direto no editor continua válido.

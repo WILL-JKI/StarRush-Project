@@ -26,6 +26,7 @@ ROOT = Path(__file__).resolve().parents[1]
 EXPECTED_VERSION = "0.2.0-alpha"
 EXPECTED_NUMERIC_VERSION = "0.2.0.0"
 MAIN_SCENES = (
+    "res://arenas/main_menu.tscn",
     "res://arenas/debug_hub.tscn",
     "res://arenas/boss_arena.tscn",
     "res://arenas/natural_plains.tscn",
@@ -73,7 +74,7 @@ def validate_structure() -> list[str]:
     require('config/icon="res://icon.svg"' in project, "project.godot: ícone ausente", errors)
     require('"4.8"' in project, "project.godot: feature 4.8 ausente", errors)
     require(
-        'run/main_scene="res://arenas/debug_hub.tscn"' in project,
+        'run/main_scene="res://arenas/main_menu.tscn"' in project,
         "project.godot: cena principal inesperada",
         errors,
     )
@@ -140,6 +141,12 @@ def validate_structure() -> list[str]:
         require(re.search(pattern, localization_catalog) is not None, f"localization_catalog.gd: chave sem pt/en: {key}", errors)
     require("const SOURCE_EN" in localization_catalog, "localization_catalog.gd: SOURCE_EN ausente", errors)
 
+    menu = read_text("arenas/main_menu.gd")
+    require(
+        'ProjectSettings.get_setting("application/config/version"' in menu,
+        "main_menu.gd: versão do projeto não é exibida",
+        errors,
+    )
     hub = read_text("arenas/debug_hub.gd")
     require(
         'ProjectSettings.get_setting("application/config/version"' in hub,

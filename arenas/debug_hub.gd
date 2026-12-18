@@ -34,7 +34,7 @@ var _character_visual: CharacterVariantVisual
 
 func _ready() -> void:
 	var version := str(ProjectSettings.get_setting("application/config/version", "dev"))
-	title_label.text = "HUB DE DEBUG  //  STAR RUSH  v%s" % version
+	title_label.text = "HUB  //  STAR RUSH  v%s" % version
 	var audio := get_node_or_null("/root/AudioManager")
 	if audio != null:
 		audio.call("set_music_context", "hub", 0)
