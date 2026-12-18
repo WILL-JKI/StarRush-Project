@@ -109,6 +109,13 @@ var _contact_cooldown: float = 0.0
 var _flash_timer: float = 0.0
 var _death_timer: float = 0.0
 var _bob_phase: float = 0.0
+## Flags pré-computadas no configure (etapa 31): evita comparar string e
+## alocar array literal (`archetype in [...]`) por monstro por frame.
+var _bob_speed: float = 4.5
+var _bob_amplitude: float = 0.16
+var _squash_amount: float = 0.03
+var _heavy_push: bool = false
+var _visual_key: String = ""
 var _visual: Node3D
 var _flash_shell: MeshInstance3D
 var _hurtbox: Area3D
@@ -186,6 +193,11 @@ func configure(
 	_flash_timer = 0.0
 	_death_timer = 0.0
 	_bob_phase = randf() * TAU
+	_bob_speed = 7.0 if archetype == "swift" or archetype == "bomber" else 4.5
+	_bob_amplitude = 0.05 if archetype == "tank" or archetype == "shieldbearer" else 0.16
+	_squash_amount = 0.07 if archetype == "chaser" else 0.03
+	_heavy_push = archetype == "tank" or archetype == "shieldbearer" \
+		or archetype == "summoner"
 	_state = "chase"
 	_state_timer = 0.0
 	_ability_cooldown = randf_range(1.0, 2.2)
@@ -298,9 +310,7 @@ func take_damage(amount: float, hit_pos: Vector3 = Vector3.ZERO, _hit_segment: N
 		var push := global_position - hit_pos
 		push.y = 0.0
 		if push.length_squared() > 0.001:
-			var push_amount := 0.22
-			if archetype in ["tank", "shieldbearer", "summoner"] or is_elite:
-				push_amount = 0.06
+			var push_amount := 0.06 if _heavy_push or is_elite else 0.22
 			global_position += push.normalized() * push_amount
 	if current_hp <= 0.0:
 		_die()
@@ -383,11 +393,11 @@ func _physics_process(delta: float) -> void:
 		rotation.y = lerp_angle(rotation.y, atan2(to_player.x, to_player.z), minf(1.0, delta * 8.0))
 	_update_telegraph(dir, dist)
 
-	_bob_phase += delta * (7.0 if archetype in ["swift", "bomber"] else 4.5)
+	_bob_phase += delta * _bob_speed
 	if _visual != null:
-		var bob := absf(sin(_bob_phase)) * (0.16 if archetype not in ["tank", "shieldbearer"] else 0.05)
+		var bob := absf(sin(_bob_phase)) * _bob_amplitude
 		_visual.position.y = bob
-		var squash := 1.0 + sin(_bob_phase * 2.0) * (0.07 if archetype == "chaser" else 0.03)
+		var squash := 1.0 + sin(_bob_phase * 2.0) * _squash_amount
 		if _state == "fuse":
 			squash = 1.0 + sin(_age_pulse() * 28.0) * 0.16
 		_visual.scale = Vector3(2.0 - squash, squash, 2.0 - squash) * _base_scale
@@ -517,7 +527,7 @@ func _update_telegraph(dir: Vector3, dist: float) -> void:
 		length = maxf(2.0, dist)
 		width = 0.30
 		color = Color(0.75, 1.0, 0.25, 0.78)
-	elif archetype == "charger" and _state in ["windup", "charging"]:
+	elif archetype == "charger" and (_state == "windup" or _state == "charging"):
 		show = true
 		length = 10.0
 		width = 1.5
@@ -586,6 +596,16 @@ func _build_nodes() -> void:
 
 
 func _rebuild_visual(cfg: Dictionary, accent: Color) -> void:
+	# Etapa 31: pool reutilizando o mesmo arquétipo/elite/terreno não
+	# destrói e recria ~6 MeshInstance3D a cada spawn.
+	var visual_key := archetype + "|" + elite_modifier + "|" + accent.to_html()
+	if visual_key == _visual_key and _visual.get_child_count() > 0:
+		if _flash_shell != null:
+			_flash_shell.visible = false
+		_elite_label.visible = is_elite
+		_base_scale = Vector3.ONE * (1.55 if is_elite else 1.0)
+		return
+	_visual_key = visual_key
 	for child in _visual.get_children():
 		child.queue_free()
 	var color: Color = cfg["color"]

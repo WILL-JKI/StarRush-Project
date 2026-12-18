@@ -53,6 +53,11 @@ var _bonus_label: Label
 var _hazard_label: Label
 var _hazard_announced: bool = false
 var _known_synergy_ids: Dictionary = {}
+## Performance do HUD (etapa 31): partes pesadas (objetivos/chips/status/
+## layout) a 10 Hz no _process; sinais de mudança forçam na hora. Texto
+## de label só é atribuído quando muda (evita relayout/localização).
+var _hud_heavy_last_msec: int = -1000
+var _player_health_node: Node
 var _banner_queue: Array[Dictionary] = []
 var _banner_priority: int = -1
 var _banner_key: String = ""
@@ -1002,6 +1007,11 @@ func _apply_hud_panel_style(panel: PanelContainer, alpha: float = 0.62, margin: 
 	if panel == null:
 		return
 	var accent: Color = _terrain_config.get("theme", {}).get("accent", Color(0.45, 0.8, 1.0))
+	# Etapa 31: não recriar StyleBoxFlat a cada update de HUD.
+	var style_key := "%s|%.3f|%.1f" % [accent.to_html(), alpha, margin]
+	if panel.has_meta("hud_style_key") and str(panel.get_meta("hud_style_key")) == style_key:
+		return
+	panel.set_meta("hud_style_key", style_key)
 	var style := StyleBoxFlat.new()
 	style.bg_color = Color(0.03, 0.05, 0.09, alpha)
 	style.border_color = Color(accent.r, accent.g, accent.b, 0.45)
@@ -1202,28 +1212,41 @@ func _return_to_hub() -> void:
 	get_tree().change_scene_to_file("res://arenas/debug_hub.tscn")
 
 
-func _update_run_hud() -> void:
+static func _set_label_text(label: Label, text: String) -> void:
+	if label != null and label.text != text:
+		label.text = text
+
+
+func _update_run_hud(force_heavy: bool = true) -> void:
 	if run_manager == null or _timer_panel == null:
 		return
-	_layout_top_hud()
+	var now_msec := Time.get_ticks_msec()
+	var heavy_due := force_heavy or now_msec - _hud_heavy_last_msec >= 100
+	if heavy_due:
+		_hud_heavy_last_msec = now_msec
+		_layout_top_hud()
 	var preparation := run_manager.phase == RunManager.Phase.PREPARATION
-	_timer_context_label.text = _terrain_context_text
-	_run_timer_label.text = _format_time(run_manager.time_remaining) if preparation else "BOSS"
+	_set_label_text(_timer_context_label, _terrain_context_text)
+	_set_label_text(_run_timer_label,
+		_format_time(run_manager.time_remaining) if preparation else "BOSS")
 	_run_timer_label.modulate = Color(1.0, 0.62, 0.35) if preparation and run_manager.time_remaining <= 10.0 else Color.WHITE
 	if player != null:
-		_hp_value_label.text = "%d/%d" % [ceili(player.current_hp), ceili(player.max_hp)]
-		var health := player.get_node_or_null("Health")
-		var shield := float(health.get("shield_hp")) if health != null else 0.0
-		_shield_label.text = "⬢ %d" % ceili(shield)
+		_set_label_text(_hp_value_label, "%d/%d" % [ceili(player.current_hp), ceili(player.max_hp)])
+		if _player_health_node == null or not is_instance_valid(_player_health_node):
+			_player_health_node = player.get_node_or_null("Health")
+		var shield := float(_player_health_node.get("shield_hp")) \
+			if _player_health_node != null else 0.0
+		_set_label_text(_shield_label, "⬢ %d" % ceili(shield))
 		_shield_label.visible = shield > 0.5
-	_level_label.text = "Nv %d" % run_manager.level
+	_set_label_text(_level_label, "Nv %d" % run_manager.level)
 	_xp_bar.max_value = maxi(1, run_manager.xp_to_next)
 	_xp_bar.value = clampi(run_manager.xp, 0, run_manager.xp_to_next)
-	_xp_value_label.text = "%d/%d" % [run_manager.xp, run_manager.xp_to_next]
-	_update_objectives_hud()
-	_update_build_chips()
-	_update_context_status()
-	_update_summon_prompt()
+	_set_label_text(_xp_value_label, "%d/%d" % [run_manager.xp, run_manager.xp_to_next])
+	if heavy_due:
+		_update_objectives_hud()
+		_update_build_chips()
+		_update_context_status()
+		_update_summon_prompt()
 
 
 func _update_objectives_hud() -> void:
@@ -1257,14 +1280,14 @@ func _update_objectives_hud() -> void:
 		if not completed and int(state.get("target", 1)) > 1:
 			progress = " %d/%d" % [int(state.get("progress", 0)), int(state.get("target", 1))]
 		var reward := int(state.get("reward_coins", state.get("reward", 0)))
-		label.text = "%s %s%s  +%d●" % [mark, str(state.get("label", "Objetivo")), progress, reward]
+		_set_label_text(label, "%s %s%s  +%d●" % [mark, str(state.get("label", "Objetivo")), progress, reward])
 		label.modulate = Color(0.55, 1.0, 0.72) if completed else (Color(0.65, 0.68, 0.75) if failed else Color.WHITE)
 		label.visible = true
 		visible_rows += 1
 	var show_summary := all_finished and visible_rows == 0
 	_objective_summary_label.visible = show_summary
 	if show_summary:
-		_objective_summary_label.text = "✓ Objetivos %d/%d" % [completed_count, states.size()]
+		_set_label_text(_objective_summary_label, "✓ Objetivos %d/%d" % [completed_count, states.size()])
 		visible_rows = 1
 	_objectives_panel.visible = not _run_ended and not _level_up_open and not states.is_empty()
 	_objectives_panel.offset_top = -float(38 + visible_rows * 20)
@@ -1351,17 +1374,17 @@ func _update_context_status() -> void:
 		var progress_text := ""
 		if int(event_data.get("goal", 1)) > 1:
 			progress_text = " %d/%d" % [int(event_data.get("progress", 0)), int(event_data.get("goal", 1))]
-		_event_label.text = "★ %s%s • %ds" % [str(event_data.get("label", "EVENTO")), progress_text, ceili(float(event_data.get("time_left", 0.0)))]
+		_set_label_text(_event_label, "★ %s%s • %ds" % [str(event_data.get("label", "EVENTO")), progress_text, ceili(float(event_data.get("time_left", 0.0)))])
 		_event_bar.max_value = maxf(1.0, float(event_data.get("duration", 1.0)))
 		_event_bar.value = clampf(float(event_data.get("time_left", 0.0)), 0.0, _event_bar.max_value)
 	var hazard_text := _hazard_short_text()
-	_hazard_label.text = hazard_text
+	_set_label_text(_hazard_label, hazard_text)
 	_hazard_label.visible = not hazard_text.is_empty()
 	if not hazard_text.is_empty() and not _hazard_announced:
 		_hazard_announced = true
 		_show_banner(hazard_text, Color(0.72, 0.98, 0.90), 1.8, 30, "hazard_first")
 	var bonus := run_manager.item_bonus_coins + run_manager.objective_bonus_coins
-	_bonus_label.text = "● +%d bônus" % bonus
+	_set_label_text(_bonus_label, "● +%d bônus" % bonus)
 	_bonus_label.visible = bonus > 0
 	var lines := (2 if has_event else 0) + (1 if _hazard_label.visible else 0) + (1 if bonus > 0 else 0)
 	_status_panel.visible = not _run_ended and not _level_up_open and lines > 0
@@ -1465,7 +1488,7 @@ func _sync_boss_hud() -> void:
 
 func _process(delta: float) -> void:
 	if run_manager != null and run_manager.phase in [RunManager.Phase.PREPARATION, RunManager.Phase.TRANSITION, RunManager.Phase.BOSS]:
-		_update_run_hud()
+		_update_run_hud(false)
 	if _early_arm_timer > 0.0:
 		_early_arm_timer -= delta
 	if _transition_timer > 0.0 and not _run_ended:

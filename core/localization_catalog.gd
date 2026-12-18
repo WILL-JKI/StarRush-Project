@@ -43,6 +43,19 @@ const KEYED_TEXT := {
 	"items.sell": {"pt": "Vender", "en": "Sell"},
 	"items.trade": {"pt": "Trocar 3 comuns por 1 incomum/raro", "en": "Trade 3 commons for 1 uncommon/rare"},
 	"items.reroll": {"pt": "Reroll: 2 comuns → 1", "en": "Reroll: 2 commons → 1"},
+	"settings.performance_overlay": {"pt": "Desempenho (FPS)", "en": "Performance (FPS)"},
+	"settings.performance_overlay.off": {"pt": "Desligado", "en": "Off"},
+	"settings.performance_overlay.fps": {"pt": "FPS", "en": "FPS"},
+	"settings.performance_overlay.detailed": {"pt": "Detalhado", "en": "Detailed"},
+	"settings.performance_overlay.hint": {
+		"pt": "Mostra FPS (e, no detalhado, tempos/contagens) num canto discreto. Atualiza 3×/s.",
+		"en": "Shows FPS (and, in detailed mode, timings/counts) in a discreet corner. Updates 3x/s.",
+	},
+	"perf.monsters": {"pt": "monstros", "en": "monsters"},
+	"perf.projectiles": {"pt": "proj", "en": "proj"},
+	"perf.nodes": {"pt": "nós", "en": "nodes"},
+	"perf.draw_calls": {"pt": "draw", "en": "draw"},
+	"perf.memory": {"pt": "mem", "en": "mem"},
 }
 
 ## Preenchido abaixo (mapa PT -> EN das superfícies existentes).
@@ -766,6 +779,9 @@ const SOURCE_EN := {
 	"Pule a onda dos saltos curtos, saia do círculo do slam e limpe as geleinhas antes que cercem você.": "Jump the wave from its short hops, leave the slam circle, and clear the little slimes before they surround you.",
 	"Pulso Nova": "Nova Pulse",
 	"Qualidade de partículas": "Particle quality",
+	"Desempenho (FPS)": "Performance (FPS)",
+	"Detalhado": "Detailed",
+	"Mostra FPS (e, no detalhado, tempos/contagens) num canto discreto. Atualiza 3×/s.": "Shows FPS (and, in detailed mode, timings/counts) in a discreet corner. Updates 3x/s.",
 	"Quase não toma dano de frente graças à placa do escudo.": "Takes almost no damage from the front thanks to its shield plate.",
 	"Quatro Coroas": "Four Crowns",
 	"Quebra-Geleia": "Slimebreaker",

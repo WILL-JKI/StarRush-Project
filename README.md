@@ -191,7 +191,7 @@ Em **Configurações (F2) > Idioma**, escolha **Automático**, **Português** ou
 
 O jogo tem **áudio 100% procedural**, sem arquivos de som: efeitos sintetizados em runtime (tiro, acertos, mortes, XP, level up, compra, dash, elites/eventos, boss, vitória/derrota) com limites anti-spam, e música ambiente em loop que muda entre hub, preparação e boss, com tom levemente diferente por terreno.
 
-**Esc/P** (ou **Start**) pausa de verdade na arena (continuar, configurações, ajuda, reiniciar ou voltar ao hub) e abre o menu no hub. **F2** abre as configurações: idioma automático/português/inglês, câmera preferida (terceira pessoa é o padrão), FOV e balanço de cabeça da primeira pessoa, indicadores direcionais, volumes geral/SFX/música e mute, sensibilidade do mouse, inverter Y, deadzone/curva/sensibilidade do gamepad, mira assistida, vibração, remapeamento de controles, tremor de câmera, intensidade de flashes, hitstop, números de dano, tamanho do HUD/fontes, telegraphs em alto contraste, qualidade de partículas, tela cheia, resolução e VSync — tudo aplicado na hora, persistido separado do save de progresso e com botão de restaurar padrões. **H** abre a ajuda com objetivo, controles e leitura de combate.
+**Esc/P** (ou **Start**) pausa de verdade na arena (continuar, configurações, ajuda, reiniciar ou voltar ao hub) e abre o menu no hub. **F2** abre as configurações: idioma automático/português/inglês, câmera preferida (terceira pessoa é o padrão), FOV e balanço de cabeça da primeira pessoa, indicadores direcionais, volumes geral/SFX/música e mute, sensibilidade do mouse, inverter Y, deadzone/curva/sensibilidade do gamepad, mira assistida, vibração, remapeamento de controles, tremor de câmera, intensidade de flashes, hitstop, números de dano, tamanho do HUD/fontes, telegraphs em alto contraste, qualidade de partículas, desempenho (overlay de FPS desligado/FPS/detalhado no canto da tela), tela cheia, resolução e VSync — tudo aplicado na hora, persistido separado do save de progresso e com botão de restaurar padrões. **H** abre a ajuda com objetivo, controles e leitura de combate.
 
 Na primeira vez, um **tutorial contextual** curto acompanha os primeiros passos (mover/câmera, terrenos/loja, atirar/dash, XP, cartas e invocação do boss com **B**), avançando pelas suas ações sem bloquear o jogo; dá para pular com **Ctrl+Enter** e rever depois pela ajuda.
 
@@ -263,6 +263,7 @@ res://
 │   └── run_manager.gd          # Timer, spawner sob o diretor, XP/nível, transição, escala e recompensa
 ├── enemies/                    # Monstros procedurais da preparação + projétil do atirador
 ├── pickups/                    # Gemas de XP, itens consumíveis e pickups de itens comuns
+├── docs/                       # Design, balanceamento, itens comuns e performance (PERFORMANCE.md)
 ├── tools/
 │   └── validate_project.py     # Validação estrutural + Godot headless (só stdlib)
 ├── .github/workflows/          # CI de validação e exportação manual

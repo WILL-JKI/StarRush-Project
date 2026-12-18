@@ -35,6 +35,14 @@ var _segment_sales: int = 0
 var _segment_trades: int = 0
 var _segment_rerolls: int = 0
 var _item_effects: Dictionary = {}
+## Caches de performance (etapa 31): chips/sinergias só mudam quando a
+## build muda; alvos só mudam entre frames físicos.
+var _hud_chips_cache: Array[Dictionary] = []
+var _hud_chips_key: int = -1
+var _synergies_cache: Array[Dictionary] = []
+var _synergies_key: int = -1
+var _target_areas_cache: Array[Area3D] = []
+var _target_areas_frame: int = -1
 var _lifesteal_budget: float = LIFESTEAL_HEAL_CAP_PER_SECOND
 var _shield_regen_delay: float = 0.0
 var _proc_guard: bool = false
@@ -272,7 +280,12 @@ func item_effects() -> Dictionary:
 
 
 func item_effect(key: String) -> float:
-	return float(item_effects().get(key, 0.0))
+	# Etapa 31: lê o cache direto. Antes item_effects() duplicava o
+	# dicionário inteiro a cada chamada — e isto é chamado várias vezes
+	# por frame físico (regen, escudo, cooldowns, raios das habilidades).
+	if _item_effects.is_empty():
+		_item_effects = CommonItemCatalogScript.aggregate(item_stacks)
+	return float(_item_effects.get(key, 0.0))
 
 
 func grant_common_item(item_id: String, count: int = 1) -> bool:
@@ -559,7 +572,13 @@ func can_apply(upgrade_id: String) -> bool:
 
 
 func active_synergies() -> Array[Dictionary]:
-	return UpgradeCatalogScript.active_synergies(stacks)
+	# Cache por conteúdo dos stacks: has_synergy() é chamado nos ticks das
+	# habilidades e hud_chips() a cada frame de HUD.
+	var key := stacks.hash()
+	if key != _synergies_key:
+		_synergies_key = key
+		_synergies_cache = UpgradeCatalogScript.active_synergies(stacks)
+	return _synergies_cache
 
 
 func has_synergy(synergy_id: String) -> bool:
@@ -746,6 +765,19 @@ func summary_text() -> String:
 ## Chips compactos do HUD (etapa 30): ícone + sigla + stacks. O texto
 ## completo continua em summary_text() para pausa/histórico/resultado.
 func hud_chips() -> Array[Dictionary]:
+	# Etapa 31: montar chips custava ~0,57 ms com build cheia e era feito
+	# a cada frame de HUD. Cache invalidado pelo conteúdo da build.
+	var key := stacks.hash() ^ (item_stacks.hash() * 31) \
+		^ (rerolls_left * 131) ^ (bans_left * 137) \
+		^ (1 if strategy_unlocked else 0)
+	if key == _hud_chips_key:
+		return _hud_chips_cache
+	_hud_chips_key = key
+	_hud_chips_cache = _build_hud_chips()
+	return _hud_chips_cache
+
+
+func _build_hud_chips() -> Array[Dictionary]:
 	var chips: Array[Dictionary] = []
 	for upgrade in UpgradeCatalogScript.get_all():
 		var count := stack_count(str(upgrade.get("id", "")))
@@ -1956,12 +1988,20 @@ func _apply_ability_damage(target: Node, damage: float, hit_pos: Vector3, segmen
 
 
 func _target_areas() -> Array[Area3D]:
+	# Etapa 31: várias habilidades varrem os grupos no mesmo frame físico
+	# (~145 µs por varredura no cap 80). Cache válido por frame físico;
+	# quem chama só itera, nunca muta o array.
+	var frame := Engine.get_physics_frames()
+	if frame == _target_areas_frame:
+		return _target_areas_cache
+	_target_areas_frame = frame
 	var result: Array[Area3D] = []
 	for group_name in ["damageable", "boss_hurtbox"]:
 		for node in get_tree().get_nodes_in_group(group_name):
 			var area := node as Area3D
 			if area != null and area.monitorable and not result.has(area):
 				result.append(area)
+	_target_areas_cache = result
 	return result
 
 

@@ -336,21 +336,31 @@ func _refresh_weapon_test_button() -> void:
 		_weapon_test_btn.text = "Arma teste: %s (debug, sem crédito)" % str(WeaponCatalogScript.get_weapon(test_weapon_id).get("name", test_weapon_id))
 
 
+var _dev_info_last_msec: int = 0
+
+
 func _process(_delta: float) -> void:
 	var player := _get_player()
 	# Etapa 30: sem "[F1] Modo Dev" permanente ocupando o canto da tela.
 	# O hint só aparece para estados ativos que afetam a leitura da run.
-	var active_tags: Array[String] = []
+	# Etapa 31: sem montar string/array por frame quando nada está ativo.
+	var hint_text := ""
 	if player != null:
 		if player.get("fly_mode") == true:
-			active_tags.append("VOO ATIVO")
+			hint_text = "VOO ATIVO"
 		if player.get("god_mode") == true:
-			active_tags.append("GOD MODE")
-	_hint_label.text = "  |  ".join(active_tags)
-	_hint_label.visible = not active_tags.is_empty()
+			hint_text = "GOD MODE" if hint_text.is_empty() else hint_text + "  |  GOD MODE"
+	if _hint_label.text != hint_text:
+		_hint_label.text = hint_text
+	_hint_label.visible = not hint_text.is_empty()
 
 	if not _panel.visible:
 		return
+	# Painel aberto: leitura a 4 Hz basta (antes formatava tudo por frame).
+	var now_msec := Time.get_ticks_msec()
+	if now_msec - _dev_info_last_msec < 250:
+		return
+	_dev_info_last_msec = now_msec
 
 	var scene_name := "Nenhuma"
 	if get_tree().current_scene != null:
