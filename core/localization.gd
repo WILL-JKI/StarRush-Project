@@ -262,6 +262,9 @@ func _build_patterns() -> void:
 	_pattern("Desafio Diário", "Daily Challenge")
 	_pattern("Modo Expert", "Expert Mode")
 	_pattern("Troca de Boss", "Boss Swap")
+	_pattern("^Nv (\\d+)$", "Lv $1")
+	_pattern("Tempo (\\d+:\\d+)", "Time $1")
+	_pattern("Objetivos (\\d+)/(\\d+)", "Objectives $1/$2")
 
 
 func _build_phrase_pairs() -> void:

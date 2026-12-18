@@ -22,35 +22,59 @@ const CharacterVariantVisualScript := preload("res://characters/shared/character
 var boss: Node3D
 var _boss_config: Dictionary = {}
 var _terrain_config: Dictionary = {}
-var _terrain_label: Label
+var _terrain_context_text: String = ""
 var _player_spawn: Vector3 = Vector3(0.0, 0.05, 22.0)
 var _banner_timer: float = 0.0
 var _solid_footprints: Array[Rect2] = []
 var _boss_bars_container: VBoxContainer
 var _boss_bar_rows: Array[Dictionary] = []
 var run_manager: RunManager
-var _run_panel: PanelContainer
-var _run_title_label: Label
+## HUD limpo (etapa 30): só essencial permanente; detalhe vai para
+## pausa/resultado/códice. Nomes antigos de painel não são reutilizados
+## para não esconder texto grande atrás de um layout novo.
+var _timer_panel: PanelContainer
+var _timer_context_label: Label
 var _run_timer_label: Label
-var _run_stats_label: Label
+var _hp_value_label: Label
+var _shield_label: Label
 var _xp_bar: ProgressBar
 var _level_label: Label
+var _xp_value_label: Label
+var _objectives_panel: PanelContainer
+var _objective_labels: Array[Label] = []
+var _objective_summary_label: Label
+var _objective_completed_at: Dictionary = {}
+var _build_chips_box: HFlowContainer
+var _build_chips_signature: String = ""
+var _status_panel: PanelContainer
+var _event_label: Label
+var _event_bar: ProgressBar
+var _bonus_label: Label
+var _hazard_label: Label
+var _hazard_announced: bool = false
+var _known_synergy_ids: Dictionary = {}
+var _banner_queue: Array[Dictionary] = []
+var _banner_priority: int = -1
+var _banner_key: String = ""
+var _end_dim: ColorRect
 var _end_panel: PanelContainer
+var _end_subtitle_label: Label
+var _end_stats_label: Label
+var _end_reward_label: Label
+var _end_scroll_box: VBoxContainer
 var _run_ended: bool = false
 var run_build: RunBuild
 var level_up_ui: LevelUpUI
-var _build_label: Label
 var _mouse_mode_before_level_up: int = Input.MOUSE_MODE_CAPTURED
 var _level_up_open: bool = false
 # Transição/invocação/resultado (item 6).
 const TRANSITION_BREATHER_SECONDS := 2.2
 const EARLY_SUMMON_CONFIRM_SECONDS := 4.0
 var _end_title_label: Label
-var _end_summary_label: Label
 var _next_terrain_btn: Button
 var _restart_btn: Button
 var _hub_btn: Button
-var _controls_label: Label
+var _summon_panel: PanelContainer
 var _summon_prompt_label: Label
 var _early_arm_timer: float = 0.0
 var _transition_timer: float = 0.0
@@ -96,17 +120,17 @@ func _ready() -> void:
 	_build_boss_bars_container()
 	_build_perimeter_monoliths()
 	_build_test_obstacles()
-	_build_terrain_identity()
+	_buildterrain_identity()
 	_build_grass_patches()
 	_player_spawn = player.global_position
 	_apply_character_visual()
 	_build_run_hud()
-	_refresh_control_prompts()
 	var input_manager := get_node_or_null("/root/InputManager")
 	if input_manager != null and input_manager.has_signal("device_changed"):
 		input_manager.device_changed.connect(func(_device: String): _refresh_control_prompts())
 	_build_summon_prompt()
 	_build_end_panel()
+	_refresh_control_prompts()
 	_layout_top_hud()
 	_start_run()
 
@@ -226,7 +250,7 @@ func _resolve_terrain() -> void:
 
 ## Props/hazard próprios do terreno. Construído antes da grama e da run
 ## para os footprints entrarem no spawner e no scatter visual.
-func _build_terrain_identity() -> void:
+func _buildterrain_identity() -> void:
 	terrain_identity = TerrainIdentityScript.new() as TerrainIdentity
 	add_child(terrain_identity)
 	terrain_identity.setup(_terrain_config, player)
@@ -234,23 +258,13 @@ func _build_terrain_identity() -> void:
 
 
 func _build_terrain_label() -> void:
-	_terrain_label = Label.new()
-	_terrain_label.name = "TerrainLabel"
-	_terrain_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_terrain_label.add_theme_font_size_override("font_size", 14)
-	var accent: Color = _terrain_config.get("theme", {}).get("accent", Color.WHITE)
-	_terrain_label.add_theme_color_override("font_color", accent.lightened(0.3))
-	_terrain_label.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.8))
-	_terrain_label.text = "%s%s — %s • %s%s" % [
+	# Etapa 30: terreno/modo aparecem só como contexto curto da pill do
+	# timer; nada de linha permanente dentro do painel do boss.
+	_terrain_context_text = "%s%s%s" % [
 		"%s • " % GameModeCatalogScript.mode_name(_mode_id) if _mode_id != "normal" else "",
 		str(_terrain_config.get("display_name", "")),
-		str(_terrain_config.get("identity_name", "")),
-		str(_terrain_config.get("difficulty_label", "")),
 		" • EXPERT" if _expert_mode else "",
 	]
-	boss_vbox.add_child(_terrain_label)
-	boss_vbox.move_child(_terrain_label, 0)
-
 
 func _apply_terrain_theme() -> void:
 	var theme: Dictionary = _terrain_config.get("theme", {})
@@ -361,6 +375,8 @@ func _start_run() -> void:
 	_boss_config = {}
 	_run_ended = false
 	_end_panel.visible = false
+	if _end_dim != null:
+		_end_dim.visible = false
 	_early_arm_timer = 0.0
 	_transition_timer = 0.0
 	_boss_area_states.clear()
@@ -412,8 +428,8 @@ func _start_run() -> void:
 	_last_boss_hp = -1.0
 	_boss_fight_damage_events = 0
 	_last_player_hp = player.current_hp
-	if _summon_prompt_label != null:
-		_summon_prompt_label.visible = false
+	if _summon_panel != null:
+		_summon_panel.visible = false
 	if _spawn_ring != null:
 		_spawn_ring.visible = false
 	player.set_physics_process(true)
@@ -472,32 +488,27 @@ func _start_run() -> void:
 		if continuing and run_manager.pending_level_ups > 0:
 			_try_open_level_up.call_deferred()
 	$HUD/BossBarPanel.visible = false
-	_run_panel.visible = true
+	_clear_banner_queue()
+	_objective_completed_at.clear()
+	_hazard_announced = false
+	_known_synergy_ids.clear()
+	_build_chips_signature = ""
+	_set_gameplay_hud_visible(true)
 	var audio := get_node_or_null("/root/AudioManager")
 	if audio != null:
 		audio.call("set_music_context", "preparation", TerrainCatalog.get_terrain_index(str(_terrain_config.get("id", ""))))
 	var banner_title := "%s — %s%s" % [
 		str(_terrain_config.get("display_name", "")),
 		str(_terrain_config.get("identity_name", "")),
-		" — MODO EXPERT" if _expert_mode else "",
+		" • EXPERT" if _expert_mode else "",
 	]
 	if _mode_id != "normal":
-		banner_title = "%s • %s\n%s" % [
+		banner_title = "%s • %s — %s" % [
 			GameModeCatalogScript.mode_name(_mode_id), _mode_segment_label(), banner_title]
-	var banner_detail := "%s + %s\n%s" % [
-		str(_character_config.get("name", "Tsuba")),
-		str(_weapon_config.get("name", "Bolt Equilibrado")),
-		str(_terrain_config.get("hazard_description", "")),
-	]
+	var banner_detail := "◆ %s" % str(_terrain_config.get("hazard_name", ""))
 	if not _modifier_ids.is_empty():
-		banner_detail += "\n" + " • ".join(GameModeCatalogScript.modifier_names(_modifier_ids))
-	_show_banner(
-		"%s\n%s\nPrepare-se: o boss surge em %s" % [
-			banner_title, banner_detail, _format_time(run_manager.time_remaining),
-		],
-		Color(0.55, 0.95, 0.65),
-		3.4
-	)
+		banner_detail += "  •  " + " • ".join(GameModeCatalogScript.modifier_names(_modifier_ids))
+	_show_banner("%s\n%s" % [banner_title, banner_detail], Color(0.55, 0.95, 0.65), 2.6, 20, "run_start")
 	_update_run_hud()
 
 
@@ -510,8 +521,12 @@ func _on_run_announcement(text: String, color: Color, seconds: float) -> void:
 			audio.call("play_sfx", "elite")
 		elif text.begins_with("EVENTO") or text.begins_with("Evento"):
 			audio.call("play_sfx", "event")
-	_show_banner(text, color, seconds)
-
+	var priority := 40
+	if text.begins_with("EVENTO") or text.begins_with("★") or text.begins_with("ELITE"):
+		priority = 60
+	elif text.begins_with("✓"):
+		priority = 50
+	_show_banner(text, color, seconds, priority)
 
 func _on_boss_warning(seconds_left: int) -> void:
 	if _run_ended:
@@ -520,19 +535,14 @@ func _on_boss_warning(seconds_left: int) -> void:
 	if audio != null:
 		audio.call("play_sfx", "boss_warning", 0.9 + float(10 - seconds_left) * 0.035)
 	_show_banner(
-		"O BOSS SURGE EM %ds\n%s" % [seconds_left, str(_terrain_config.get("boss_label", ""))],
-		Color(1.0, 0.62, 0.3),
-		0.92
+		"⚠ %s em %ds" % [str(_terrain_config.get("boss_label", "Boss")), seconds_left],
+		Color(1.0, 0.62, 0.3), 0.92, 90, "boss_warning"
 	)
 
-
-## Transição formal: limpa projéteis, spawna o boss com telegraph e respiro
-## (boss congelado e sem hurtbox ativa) antes de a luta começar. Gemas de XP
-## continuam coletáveis e level up pendente abre antes de o boss atacar.
 func _on_boss_time_reached() -> void:
 	_early_arm_timer = 0.0
-	if _summon_prompt_label != null:
-		_summon_prompt_label.visible = false
+	if _summon_panel != null:
+		_summon_panel.visible = false
 	_clear_projectiles()
 	_spawn_selected_boss()
 	_boss_encountered = boss != null
@@ -542,10 +552,10 @@ func _on_boss_time_reached() -> void:
 	_sync_boss_hud()
 	var boss_name := str(_boss_config.get("display_name", _terrain_config.get("boss_label", "BOSS")))
 	var mode := run_manager.summon_mode if run_manager != null else "timer"
-	var headline := "O BOSS SURGIU!"
+	var headline := "⚠ %s" % boss_name
 	if mode == "early":
-		headline = "BOSS INVOCADO ANTECIPADAMENTE!"
-	_show_banner("%s\n%s" % [headline, boss_name], Color(1.0, 0.45, 0.35), TRANSITION_BREATHER_SECONDS)
+		headline = "⚠ %s invocado!" % boss_name
+	_show_banner(headline, Color(1.0, 0.45, 0.35), TRANSITION_BREATHER_SECONDS, 95, "boss_spawn")
 	var audio := get_node_or_null("/root/AudioManager")
 	if audio != null:
 		audio.call("play_sfx", "boss_spawn")
@@ -598,7 +608,7 @@ func _activate_boss_after_transition() -> void:
 			var area := node as Area3D
 			# Restaura o estado original (ex.: Serena começa sem hurtbox).
 			area.set_deferred("monitorable", bool(_boss_area_states.get(area.get_instance_id(), true)))
-		_show_banner("LUTEM!", Color(1.0, 0.8, 0.4), 1.0)
+		_show_banner("LUTEM!", Color(1.0, 0.8, 0.4), 0.9, 80, "boss_fight")
 		var audio := get_node_or_null("/root/AudioManager")
 		if audio != null:
 			audio.call("play_sfx", "boss_attack", 0.85)
@@ -682,6 +692,7 @@ func _try_open_level_up() -> void:
 	if not run_manager.consume_pending_level_up():
 		return
 	_level_up_open = true
+	_set_gameplay_hud_visible(false)
 	get_tree().paused = true
 	level_up_ui.open_offers(
 		run_build.draw_offers(3),
@@ -741,6 +752,7 @@ func _on_level_up_choice(upgrade_id: String) -> void:
 		return
 	get_tree().paused = false
 	Input.mouse_mode = _mouse_mode_before_level_up
+	_set_gameplay_hud_visible(true)
 	_update_run_hud()
 
 
@@ -751,210 +763,418 @@ func _close_level_up_for_end() -> void:
 		level_up_ui.close()
 
 
-func _show_banner(text: String, color: Color, seconds: float) -> void:
-	result_label.text = text
-	result_label.modulate = color
+## Fila única de banners (etapa 30): prioridade maior interrompe menor;
+## mesma chave substitui (contagem do boss). Resultado limpa tudo.
+func _show_banner(text: String, color: Color, seconds: float, priority: int = 40, key: String = "") -> void:
+	if _run_ended and priority < 100:
+		return
+	var entry := {"text": text, "color": color, "seconds": seconds, "priority": priority, "key": key}
+	if result_label.visible and _banner_timer > 0.0:
+		if not key.is_empty() and key == _banner_key:
+			_display_banner(entry)
+			return
+		if priority >= 80 and priority > _banner_priority:
+			_display_banner(entry)
+			return
+		if not key.is_empty():
+			_banner_queue = _banner_queue.filter(func(item: Dictionary) -> bool: return str(item.get("key", "")) != key)
+		_banner_queue.append(entry)
+		_banner_queue.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a.get("priority", 0)) > int(b.get("priority", 0)))
+		if _banner_queue.size() > 4:
+			_banner_queue.resize(4)
+		return
+	_display_banner(entry)
+
+
+func _display_banner(entry: Dictionary) -> void:
+	result_label.text = str(entry.get("text", ""))
+	result_label.modulate = entry.get("color", Color.WHITE)
 	result_label.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.92))
 	result_label.add_theme_constant_override("shadow_offset_x", 2)
 	result_label.add_theme_constant_override("shadow_offset_y", 2)
+	result_label.add_theme_constant_override("outline_size", 8)
+	result_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
 	result_label.visible = true
-	_banner_timer = seconds
+	_banner_timer = float(entry.get("seconds", 2.0))
+	_banner_priority = int(entry.get("priority", 40))
+	_banner_key = str(entry.get("key", ""))
+	_layout_top_hud()
 
+
+func _clear_banner_queue() -> void:
+	_banner_queue.clear()
+	_banner_timer = 0.0
+	_banner_priority = -1
+	_banner_key = ""
+	if result_label != null:
+		result_label.visible = false
+
+
+func _advance_banner_queue() -> void:
+	_banner_priority = -1
+	_banner_key = ""
+	if _run_ended or _banner_queue.is_empty():
+		result_label.visible = false
+		return
+	_display_banner(_banner_queue.pop_front())
 
 func _format_time(seconds: float) -> String:
 	var total := int(ceil(maxf(0.0, seconds)))
 	return "%d:%02d" % [total / 60, total % 60]
 
 
+func _hud_label(text: String, font_size: int, color: Color = Color.WHITE) -> Label:
+	var label := Label.new()
+	label.text = text
+	label.add_theme_font_size_override("font_size", font_size)
+	label.add_theme_color_override("font_color", color)
+	label.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.85))
+	label.add_theme_constant_override("shadow_offset_x", 1)
+	label.add_theme_constant_override("shadow_offset_y", 1)
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return label
+
+
+func _hud_bar(height: float, fill_color: Color) -> ProgressBar:
+	var bar := ProgressBar.new()
+	bar.custom_minimum_size = Vector2(0, height)
+	bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bar.show_percentage = false
+	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var fill := StyleBoxFlat.new()
+	fill.bg_color = fill_color
+	fill.set_corner_radius_all(4)
+	bar.add_theme_stylebox_override("fill", fill)
+	var bg := StyleBoxFlat.new()
+	bg.bg_color = Color(0.04, 0.06, 0.10, 0.82)
+	bg.set_corner_radius_all(4)
+	bar.add_theme_stylebox_override("background", bg)
+	return bar
+
+
+## HUD permanente mínimo: HP/XP, timer ou boss, objetivos, chips e
+## status contextual. Nome/arma/build textual/controles saíram da tela.
 func _build_run_hud() -> void:
-	_run_panel = PanelContainer.new()
-	_run_panel.name = "RunPanel"
-	_run_panel.anchor_left = 0.5
-	_run_panel.anchor_right = 0.5
-	_run_panel.offset_left = -235.0
-	_run_panel.offset_top = 14.0
-	_run_panel.offset_right = 235.0
-	_run_panel.offset_bottom = 228.0
-	_apply_hud_panel_style(_run_panel)
-	_run_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	_run_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	_run_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	$HUD.add_child(_run_panel)
-	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 2)
-	_run_panel.add_child(vbox)
-	_run_title_label = Label.new()
-	_run_title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_run_title_label.add_theme_font_size_override("font_size", 15)
-	vbox.add_child(_run_title_label)
-	_run_timer_label = Label.new()
-	_run_timer_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_run_timer_label.add_theme_font_size_override("font_size", 28)
-	vbox.add_child(_run_timer_label)
-	_run_stats_label = Label.new()
-	_run_stats_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_run_stats_label.add_theme_font_size_override("font_size", 11)
-	vbox.add_child(_run_stats_label)
-	# Nível/XP no painel do jogador.
+	# --- Jogador (top-left): HP + número, XP fina + nível. ---
+	var player_panel := $HUD/PlayerPanel as PanelContainer
+	player_panel.offset_left = 14.0
+	player_panel.offset_top = 14.0
+	player_panel.offset_right = 286.0
+	player_panel.offset_bottom = 82.0
+	_apply_hud_panel_style(player_panel, 0.58, 8.0)
 	var player_vbox := $HUD/PlayerPanel/VBox as VBoxContainer
-	_level_label = Label.new()
-	_level_label.add_theme_font_size_override("font_size", 13)
-	player_vbox.add_child(_level_label)
-	player_vbox.move_child(_level_label, 2)
-	_xp_bar = ProgressBar.new()
-	_xp_bar.custom_minimum_size = Vector2(0, 12)
-	_xp_bar.show_percentage = false
-	var xp_fill := StyleBoxFlat.new()
-	xp_fill.bg_color = Color(0.35, 0.95, 0.45)
-	xp_fill.corner_radius_top_left = 4
-	xp_fill.corner_radius_top_right = 4
-	xp_fill.corner_radius_bottom_right = 4
-	xp_fill.corner_radius_bottom_left = 4
-	_xp_bar.add_theme_stylebox_override("fill", xp_fill)
-	var xp_bg := StyleBoxFlat.new()
-	xp_bg.bg_color = Color(0.08, 0.09, 0.13, 0.85)
-	xp_bg.corner_radius_top_left = 4
-	xp_bg.corner_radius_top_right = 4
-	xp_bg.corner_radius_bottom_right = 4
-	xp_bg.corner_radius_bottom_left = 4
-	_xp_bar.add_theme_stylebox_override("background", xp_bg)
-	player_vbox.add_child(_xp_bar)
-	player_vbox.move_child(_xp_bar, 3)
-	_build_label = Label.new()
-	_build_label.add_theme_font_size_override("font_size", 11)
-	_build_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_build_label.custom_minimum_size = Vector2(252.0, 0.0)
-	_build_label.max_lines_visible = 3
-	_build_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	_build_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_build_label.clip_text = false
-	player_vbox.add_child(_build_label)
-	player_vbox.move_child(_build_label, 4)
-	$HUD/PlayerPanel.offset_left = 14.0
-	$HUD/PlayerPanel.offset_top = 14.0
-	$HUD/PlayerPanel.offset_right = 302.0
-	$HUD/PlayerPanel.offset_bottom = 206.0
-	_apply_hud_panel_style($HUD/PlayerPanel as PanelContainer)
-	var controls_label := $HUD/PlayerPanel/VBox/ControlsLabel as Label
-	_controls_label = controls_label
-	if controls_label != null:
-		controls_label.custom_minimum_size.x = 252.0
-		controls_label.add_theme_font_size_override("font_size", 10)
-		controls_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		controls_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		controls_label.clip_text = false
+	player_vbox.add_theme_constant_override("separation", 4)
+	for child in player_vbox.get_children():
+		if child != player_hp_bar:
+			child.queue_free()
+	player_vbox.remove_child(player_hp_bar)
+	var hp_row := HBoxContainer.new()
+	hp_row.add_theme_constant_override("separation", 6)
+	player_vbox.add_child(hp_row)
+	hp_row.add_child(_hud_label("♥", 15, Color(1.0, 0.55, 0.55)))
+	player_hp_bar.custom_minimum_size = Vector2(0, 17)
+	player_hp_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hp_row.add_child(player_hp_bar)
+	_hp_value_label = _hud_label("100/100", 12)
+	_hp_value_label.custom_minimum_size = Vector2(62, 0)
+	_hp_value_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	hp_row.add_child(_hp_value_label)
+	_shield_label = _hud_label("", 11, Color(0.55, 0.90, 1.0))
+	_shield_label.visible = false
+	hp_row.add_child(_shield_label)
+	var xp_row := HBoxContainer.new()
+	xp_row.add_theme_constant_override("separation", 6)
+	player_vbox.add_child(xp_row)
+	_level_label = _hud_label("Nv 1", 11, Color(0.72, 0.98, 0.78))
+	_level_label.custom_minimum_size = Vector2(38, 0)
+	xp_row.add_child(_level_label)
+	_xp_bar = _hud_bar(8.0, Color(0.35, 0.95, 0.45))
+	xp_row.add_child(_xp_bar)
+	_xp_value_label = _hud_label("0/5", 10, Color(0.78, 0.92, 0.82))
+	_xp_value_label.custom_minimum_size = Vector2(38, 0)
+	_xp_value_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	xp_row.add_child(_xp_value_label)
+
+	# --- Timer (top-center): pill pequena; boss substitui na luta. ---
+	_timer_panel = PanelContainer.new()
+	_timer_panel.name = "TimerPanel"
+	_timer_panel.anchor_left = 0.5
+	_timer_panel.anchor_right = 0.5
+	_timer_panel.offset_left = -86.0
+	_timer_panel.offset_top = 12.0
+	_timer_panel.offset_right = 86.0
+	_timer_panel.offset_bottom = 66.0
+	_timer_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_timer_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_apply_hud_panel_style(_timer_panel, 0.58, 6.0)
+	$HUD.add_child(_timer_panel)
+	var timer_vbox := VBoxContainer.new()
+	timer_vbox.add_theme_constant_override("separation", 0)
+	_timer_panel.add_child(timer_vbox)
+	_timer_context_label = _hud_label("", 10, Color(0.78, 0.90, 1.0))
+	_timer_context_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_timer_context_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	timer_vbox.add_child(_timer_context_label)
+	_run_timer_label = _hud_label("5:00", 25)
+	_run_timer_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	timer_vbox.add_child(_run_timer_label)
+
+	# --- Objetivos (bottom-right): lista curta, fundo mínimo. ---
+	_objectives_panel = PanelContainer.new()
+	_objectives_panel.name = "ObjectivesPanel"
+	_objectives_panel.anchor_left = 1.0
+	_objectives_panel.anchor_top = 1.0
+	_objectives_panel.anchor_right = 1.0
+	_objectives_panel.anchor_bottom = 1.0
+	_objectives_panel.offset_left = -314.0
+	_objectives_panel.offset_top = -126.0
+	_objectives_panel.offset_right = -14.0
+	_objectives_panel.offset_bottom = -14.0
+	_objectives_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_apply_hud_panel_style(_objectives_panel, 0.42, 8.0)
+	$HUD.add_child(_objectives_panel)
+	var objectives_vbox := VBoxContainer.new()
+	objectives_vbox.add_theme_constant_override("separation", 2)
+	_objectives_panel.add_child(objectives_vbox)
+	var objectives_title := _hud_label("OBJETIVOS", 10, Color(0.72, 0.90, 1.0))
+	objectives_vbox.add_child(objectives_title)
+	_objective_labels.clear()
+	for i in range(3):
+		var objective_label := _hud_label("", 12)
+		objective_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		objectives_vbox.add_child(objective_label)
+		_objective_labels.append(objective_label)
+	_objective_summary_label = _hud_label("", 12, Color(0.55, 1.0, 0.72))
+	_objective_summary_label.visible = false
+	objectives_vbox.add_child(_objective_summary_label)
+
+	# --- Build (bottom-left): chips ícone+sigla+stacks. ---
+	_build_chips_box = HFlowContainer.new()
+	_build_chips_box.name = "BuildChips"
+	_build_chips_box.anchor_top = 1.0
+	_build_chips_box.anchor_bottom = 1.0
+	_build_chips_box.offset_left = 14.0
+	_build_chips_box.offset_top = -92.0
+	_build_chips_box.offset_right = 430.0
+	_build_chips_box.offset_bottom = -14.0
+	_build_chips_box.add_theme_constant_override("h_separation", 5)
+	_build_chips_box.add_theme_constant_override("v_separation", 5)
+	_build_chips_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_build_chips_box.visible = false
+	$HUD.add_child(_build_chips_box)
+
+	# --- Status contextual (top-right): evento/bônus/hazard ativo. ---
+	_status_panel = PanelContainer.new()
+	_status_panel.name = "ContextStatusPanel"
+	_status_panel.anchor_left = 1.0
+	_status_panel.anchor_right = 1.0
+	_status_panel.offset_left = -286.0
+	_status_panel.offset_top = 14.0
+	_status_panel.offset_right = -14.0
+	_status_panel.offset_bottom = 92.0
+	_status_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_apply_hud_panel_style(_status_panel, 0.55, 8.0)
+	_status_panel.visible = false
+	$HUD.add_child(_status_panel)
+	var status_vbox := VBoxContainer.new()
+	status_vbox.add_theme_constant_override("separation", 3)
+	_status_panel.add_child(status_vbox)
+	_event_label = _hud_label("", 12, Color(1.0, 0.85, 0.45))
+	status_vbox.add_child(_event_label)
+	_event_bar = _hud_bar(6.0, Color(1.0, 0.72, 0.30))
+	status_vbox.add_child(_event_bar)
+	_hazard_label = _hud_label("", 12, Color(0.72, 0.98, 0.90))
+	status_vbox.add_child(_hazard_label)
+	_bonus_label = _hud_label("", 12, Color(1.0, 0.88, 0.45))
+	status_vbox.add_child(_bonus_label)
+
+	# Boss compacto; título pequeno e barras sem painel de run atrás.
+	boss_title.add_theme_font_size_override("font_size", 15)
+	boss_state_label.add_theme_font_size_override("font_size", 11)
+	($HUD/BossBarPanel/VBox as VBoxContainer).add_theme_constant_override("separation", 3)
+	result_label.add_theme_font_size_override("font_size", 24)
+	result_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 
 
-## Estilo coeso dos painéis de HUD (item 18): fundo escuro translúcido,
-## borda fina no acento do terreno e cantos arredondados. O mundo continua
-## visível atrás sem perder contraste do texto.
-func _apply_hud_panel_style(panel: PanelContainer) -> void:
+func _apply_hud_panel_style(panel: PanelContainer, alpha: float = 0.62, margin: float = 8.0) -> void:
 	if panel == null:
 		return
 	var accent: Color = _terrain_config.get("theme", {}).get("accent", Color(0.45, 0.8, 1.0))
 	var style := StyleBoxFlat.new()
-	style.bg_color = Color(0.03, 0.05, 0.09, 0.78)
-	style.border_color = Color(accent.r, accent.g, accent.b, 0.55)
+	style.bg_color = Color(0.03, 0.05, 0.09, alpha)
+	style.border_color = Color(accent.r, accent.g, accent.b, 0.45)
 	style.set_border_width_all(1)
 	style.set_corner_radius_all(8)
-	style.set_content_margin_all(10.0)
+	style.set_content_margin_all(margin)
 	panel.add_theme_stylebox_override("panel", style)
+
+
+func _set_gameplay_hud_visible(visible_now: bool) -> void:
+	var show := visible_now and not _run_ended and not _level_up_open
+	($HUD/PlayerPanel as Control).visible = show
+	if _timer_panel != null:
+		_timer_panel.visible = show and run_manager != null and run_manager.phase == RunManager.Phase.PREPARATION
+	($HUD/BossBarPanel as Control).visible = show and boss != null and run_manager != null \
+		and run_manager.phase in [RunManager.Phase.TRANSITION, RunManager.Phase.BOSS]
+	if _objectives_panel != null:
+		_objectives_panel.visible = show and run_manager != null and not run_manager.objective_states.is_empty()
+	if _build_chips_box != null:
+		_build_chips_box.visible = show and _build_chips_box.get_child_count() > 0
+	if _status_panel != null and not show:
+		_status_panel.visible = false
+	if _summon_panel != null and not show:
+		_summon_panel.visible = false
+	($HUD/Crosshair as Control).visible = show
+	if not show:
+		_clear_banner_queue()
+	_layout_top_hud()
 
 
 func _layout_top_hud() -> void:
 	var boss_panel := $HUD/BossBarPanel as PanelContainer
-	boss_panel.offset_left = -260.0
-	boss_panel.offset_right = 260.0
-	_apply_hud_panel_style(boss_panel)
-	if _run_panel == null:
-		return
-	var boss_phase := run_manager != null and (run_manager.phase == RunManager.Phase.BOSS or run_manager.phase == RunManager.Phase.TRANSITION)
-	if boss_phase:
-		boss_panel.offset_top = 14.0
-		boss_panel.offset_bottom = 140.0
-		# Faixa compacta: título/timer somem (a barra do boss já diz tudo);
-		# ficam nível/abates/escala em até 3 linhas.
-		_run_title_label.visible = false
-		_run_timer_label.visible = false
-		_run_panel.offset_top = 146.0
-		_run_panel.offset_bottom = 214.0
-		result_label.offset_top = -102.0
-		result_label.offset_bottom = -22.0
-	else:
-		_run_title_label.visible = true
-		_run_timer_label.visible = true
-		_run_panel.offset_top = 14.0
-		_run_panel.offset_bottom = 228.0
-		boss_panel.offset_top = 236.0
-		boss_panel.offset_bottom = 362.0
-		result_label.offset_top = -96.0
-		result_label.offset_bottom = -16.0
+	var viewport_width := get_viewport().get_visible_rect().size.x if is_inside_tree() else 1280.0
+	var polish_for_width := get_node_or_null("/root/PolishOverlay")
+	var toast_visible := polish_for_width != null and polish_for_width.has_method("achievement_toast_visible") and bool(polish_for_width.call("achievement_toast_visible"))
+	var boss_width := minf(440.0 if toast_visible else 540.0, maxf(340.0, viewport_width - 620.0))
+	boss_panel.offset_left = -boss_width * 0.5
+	boss_panel.offset_right = boss_width * 0.5
+	boss_panel.offset_top = 12.0
+	var visible_bars := 0
+	for row_data in _boss_bar_rows:
+		if (row_data["row"] as Control).visible:
+			visible_bars += 1
+	boss_panel.offset_bottom = 12.0 + 58.0 + float(maxi(1, visible_bars)) * 21.0
+	_apply_hud_panel_style(boss_panel, 0.62, 8.0)
+	var boss_phase := run_manager != null and run_manager.phase in [RunManager.Phase.TRANSITION, RunManager.Phase.BOSS]
+	if _timer_panel != null:
+		_timer_panel.visible = not _run_ended and not _level_up_open and not boss_phase \
+			and run_manager != null and run_manager.phase == RunManager.Phase.PREPARATION
+	boss_panel.visible = not _run_ended and not _level_up_open and boss_phase and boss != null
+	# Banner abaixo de timer/boss, nunca sobre os painéis.
+	result_label.anchor_left = 0.5
+	result_label.anchor_top = 0.0
+	result_label.anchor_right = 0.5
+	result_label.anchor_bottom = 0.0
+	result_label.offset_left = -380.0
+	result_label.offset_right = 380.0
+	result_label.offset_top = (boss_panel.offset_bottom + 10.0) if boss_phase else 76.0
+	result_label.offset_bottom = result_label.offset_top + 64.0
+	# Achievement toast ocupa o topo direito; status desce para não sobrepor.
+	var polish := get_node_or_null("/root/PolishOverlay")
+	var achievement_visible := polish != null and polish.has_method("achievement_toast_visible") \
+		and bool(polish.call("achievement_toast_visible"))
+	if _status_panel != null:
+		_status_panel.offset_top = 82.0 if achievement_visible else 14.0
+	# Tutorial ocupa bottom-left; chips sobem enquanto ele está visível.
+	var tutorial_visible := polish != null and polish.has_method("tutorial_panel_visible") \
+		and bool(polish.call("tutorial_panel_visible"))
+	if _build_chips_box != null:
+		_build_chips_box.offset_top = -210.0 if tutorial_visible else -92.0
+		_build_chips_box.offset_bottom = -140.0 if tutorial_visible else -14.0
 
 
 func _build_summon_prompt() -> void:
-	_summon_prompt_label = Label.new()
-	_summon_prompt_label.name = "EarlySummonPrompt"
-	_summon_prompt_label.anchor_left = 0.5
-	_summon_prompt_label.anchor_top = 1.0
-	_summon_prompt_label.anchor_right = 0.5
-	_summon_prompt_label.anchor_bottom = 1.0
-	_summon_prompt_label.offset_left = -330.0
-	_summon_prompt_label.offset_top = -92.0
-	_summon_prompt_label.offset_right = 330.0
-	_summon_prompt_label.offset_bottom = -34.0
+	_summon_panel = PanelContainer.new()
+	_summon_panel.name = "EarlySummonPrompt"
+	_summon_panel.anchor_left = 0.5
+	_summon_panel.anchor_right = 0.5
+	_summon_panel.offset_left = -250.0
+	_summon_panel.offset_top = 72.0
+	_summon_panel.offset_right = 250.0
+	_summon_panel.offset_bottom = 108.0
+	_summon_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_summon_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_apply_hud_panel_style(_summon_panel, 0.72, 7.0)
+	_summon_panel.visible = false
+	$HUD.add_child(_summon_panel)
+	_summon_prompt_label = _hud_label("", 13, Color(1.0, 0.88, 0.50))
 	_summon_prompt_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_summon_prompt_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_summon_prompt_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_summon_prompt_label.add_theme_font_size_override("font_size", 16)
-	_summon_prompt_label.add_theme_color_override("font_color", Color(1.0, 0.85, 0.45))
-	_summon_prompt_label.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.9))
-	_summon_prompt_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_summon_prompt_label.visible = false
-	$HUD.add_child(_summon_prompt_label)
+	_summon_panel.add_child(_summon_prompt_label)
 
 
 func _build_end_panel() -> void:
+	_end_dim = ColorRect.new()
+	_end_dim.name = "RunEndDim"
+	_end_dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_end_dim.color = Color(0.01, 0.02, 0.04, 0.68)
+	_end_dim.mouse_filter = Control.MOUSE_FILTER_STOP
+	_end_dim.visible = false
+	$HUD.add_child(_end_dim)
 	_end_panel = PanelContainer.new()
 	_end_panel.name = "RunEndPanel"
 	_end_panel.anchor_left = 0.5
 	_end_panel.anchor_top = 0.5
 	_end_panel.anchor_right = 0.5
 	_end_panel.anchor_bottom = 0.5
-	_end_panel.offset_left = -270.0
-	_end_panel.offset_top = 36.0
-	_end_panel.offset_right = 270.0
-	_end_panel.offset_bottom = 330.0
+	_end_panel.offset_left = -320.0
+	_end_panel.offset_top = -262.0
+	_end_panel.offset_right = 320.0
+	_end_panel.offset_bottom = 262.0
 	_end_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_end_panel.grow_vertical = Control.GROW_DIRECTION_BOTH
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.035, 0.055, 0.09, 0.985)
+	style.border_color = Color(0.45, 0.85, 1.0, 0.75)
+	style.set_border_width_all(1)
+	style.set_corner_radius_all(12)
+	style.set_content_margin_all(18.0)
+	_end_panel.add_theme_stylebox_override("panel", style)
 	$HUD.add_child(_end_panel)
 	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 8)
+	vbox.add_theme_constant_override("separation", 7)
 	_end_panel.add_child(vbox)
-	_end_title_label = Label.new()
+	_end_title_label = _hud_label("", 30)
 	_end_title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_end_title_label.add_theme_font_size_override("font_size", 22)
 	vbox.add_child(_end_title_label)
-	_end_summary_label = Label.new()
-	_end_summary_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_end_summary_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_end_summary_label.add_theme_font_size_override("font_size", 14)
-	vbox.add_child(_end_summary_label)
+	_end_subtitle_label = _hud_label("", 14, Color(0.82, 0.92, 1.0))
+	_end_subtitle_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_end_subtitle_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	vbox.add_child(_end_subtitle_label)
+	_end_stats_label = _hud_label("", 13, Color(0.88, 0.94, 1.0))
+	_end_stats_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_end_stats_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	vbox.add_child(_end_stats_label)
+	_end_reward_label = _hud_label("", 16, Color(1.0, 0.88, 0.45))
+	_end_reward_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_end_reward_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	vbox.add_child(_end_reward_label)
+	var scroll := ScrollContainer.new()
+	scroll.name = "RunEndScroll"
+	scroll.custom_minimum_size = Vector2(0, 150)
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	vbox.add_child(scroll)
+	_end_scroll_box = VBoxContainer.new()
+	_end_scroll_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_end_scroll_box.add_theme_constant_override("separation", 6)
+	scroll.add_child(_end_scroll_box)
+	var buttons := HBoxContainer.new()
+	buttons.name = "RunEndButtons"
+	buttons.alignment = BoxContainer.ALIGNMENT_CENTER
+	buttons.add_theme_constant_override("separation", 8)
+	vbox.add_child(buttons)
 	_restart_btn = Button.new()
 	_restart_btn.name = "RunEndRestart"
+	_restart_btn.custom_minimum_size = Vector2(170, 42)
 	_restart_btn.text = "Repetir run"
 	_restart_btn.pressed.connect(_restart_encounter)
-	vbox.add_child(_restart_btn)
+	buttons.add_child(_restart_btn)
 	_next_terrain_btn = Button.new()
+	_next_terrain_btn.name = "RunEndNext"
+	_next_terrain_btn.custom_minimum_size = Vector2(190, 42)
 	_next_terrain_btn.text = "Próximo terreno"
 	_next_terrain_btn.pressed.connect(_go_to_next_terrain)
 	_next_terrain_btn.visible = false
-	vbox.add_child(_next_terrain_btn)
+	buttons.add_child(_next_terrain_btn)
 	_hub_btn = Button.new()
 	_hub_btn.name = "RunEndHub"
+	_hub_btn.custom_minimum_size = Vector2(170, 42)
 	_hub_btn.text = "Voltar ao hub"
 	_hub_btn.pressed.connect(_return_to_hub)
-	vbox.add_child(_hub_btn)
+	buttons.add_child(_hub_btn)
 	_end_panel.visible = false
-
 
 func _go_to_next_terrain() -> void:
 	if _mode_id != "normal":
@@ -981,90 +1201,187 @@ func _return_to_hub() -> void:
 
 
 func _update_run_hud() -> void:
-	if run_manager == null or _run_panel == null:
+	if run_manager == null or _timer_panel == null:
 		return
-	var terrain_name := str(_terrain_config.get("display_name", "Terreno"))
-	var boss_label := str(_terrain_config.get("boss_label", "Boss"))
-	var mode_prefix := "%s • %s — " % [GameModeCatalogScript.mode_name(_mode_id), _mode_segment_label()] if _mode_id != "normal" else ""
-	if run_manager.phase == RunManager.Phase.PREPARATION:
-		_run_panel.visible = true
-		_run_title_label.text = "%s%s%s — preparação para %s" % [
-			mode_prefix, terrain_name, " [EXPERT]" if _expert_mode else "", boss_label,
-		]
-		_run_timer_label.text = _format_time(run_manager.time_remaining)
-		if _mode_id == "boss_rush":
-			_run_timer_label.text += "  •  total %s" % _format_time(_total_elapsed_seconds())
-		elif _mode_id == "endless":
-			_run_timer_label.text += "  •  sobreviveu %s" % _format_time(_total_elapsed_seconds())
-		_run_timer_label.modulate = Color(1.0, 0.45, 0.35) if run_manager.time_remaining <= 30.0 else Color.WHITE
-	else:
-		_run_title_label.text = "%s%s — %s" % [mode_prefix, terrain_name, boss_label]
-		_run_timer_label.text = "BOSS" if run_manager.phase in [RunManager.Phase.BOSS, RunManager.Phase.TRANSITION] else _format_time(0.0)
-		if _mode_id in ["boss_rush", "endless"]:
-			_run_timer_label.text += "  •  total %s" % _format_time(_total_elapsed_seconds())
-	var stats_text := "Nível %d • Abates %d • Monstros %d" % [
-		run_manager.level, run_manager.kills, run_manager.alive_enemy_count()
-	]
-	if _mode_id == "boss_rush":
-		stats_text += "\nBosses %d/4 • moedas acumuladas %d • cura 35%% ao avançar" % [
-			int(_mode_session.get("bosses_defeated", 0)), int(_mode_session.get("accumulated_coins", 0))]
-	elif _mode_id == "endless":
-		stats_text += "\nBosses derrotados %d • moedas acumuladas %d • escala ×%.2f" % [
-			int(_mode_session.get("bosses_defeated", 0)), int(_mode_session.get("accumulated_coins", 0)),
-			float(_segment_config.get("scale", 1.0))]
-	elif _mode_id == "daily":
-		stats_text += "\nSeed %d • %s" % [int(_mode_session.get("seed", 0)), " • ".join(GameModeCatalogScript.modifier_names(_modifier_ids))]
-	# QA item 15: na fase boss o painel compacta (sem objetivos/hazard)
-	# para não sobrepor banner e barra de HP do boss.
-	var in_preparation := run_manager.phase == RunManager.Phase.PREPARATION
-	var event_text := run_manager.event_status_text() if in_preparation else ""
-	if event_text != "":
-		stats_text += "\n" + event_text
-	if terrain_identity != null and in_preparation:
-		stats_text += "\n" + terrain_identity.status_text()
-	var objective_text := run_manager.objective_status_text() if in_preparation else ""
-	if objective_text != "":
-		stats_text += "\n" + objective_text
-	var health_node := player.get_node_or_null("Health")
-	if health_node != null and float(health_node.get("shield_hp")) > 0.0:
-		stats_text += "\nEscudo temporário: %.0f" % float(health_node.get("shield_hp"))
-	if run_manager.item_bonus_coins + run_manager.objective_bonus_coins > 0:
-		stats_text += "\nMoedas bônus da run: +%d (itens +%d • objetivos +%d)" % [
-			run_manager.item_bonus_coins + run_manager.objective_bonus_coins,
-			run_manager.item_bonus_coins,
-			run_manager.objective_bonus_coins,
-		]
-	if run_manager.phase == RunManager.Phase.PREPARATION:
-		var preview := run_manager.early_summon_preview()
-		if bool(preview.get("available", false)):
-			stats_text += "\n%s Invocar boss agora: +%d moedas (boss +%.0f%% HP)" % [
-				_prompt("summon_boss"),
-				int(preview.get("bonus_coins", 0)),
-				float(preview.get("boss_hp_bonus_fraction", 0.0)) * 100.0,
-			]
-		else:
-			stats_text += "\nInvocação antecipada %s libera em %ds" % [_prompt("summon_boss"), int(ceil(float(preview.get("seconds_until_available", 0.0))))]
-	elif not _boss_scale_breakdown.is_empty():
-		stats_text += "\nHP do boss ×%.2f (terreno/manual ×%.2f • nível ×%.2f%s%s)" % [
-			float(_boss_scale_breakdown.get("total_multiplier", 1.0)),
-			float(_boss_scale_breakdown.get("base_multiplier", 1.0)),
-			float(_boss_scale_breakdown.get("level_scale", 1.0)),
-			" • antecipada ×%.2f" % float(_boss_scale_breakdown.get("early_scale", 1.0)) if float(_boss_scale_breakdown.get("early_scale", 1.0)) > 1.001 else "",
-			" • expert ×%.2f" % float(_boss_scale_breakdown.get("expert_scale", 1.0)) if float(_boss_scale_breakdown.get("expert_scale", 1.0)) > 1.001 else "",
-		]
-	_run_stats_label.text = stats_text
-	_level_label.text = "Nível %d  •  XP %d/%d%s" % [
-		run_manager.level,
-		run_manager.xp,
-		run_manager.xp_to_next,
-		"  •  +%d upgrade(s)" % run_manager.pending_level_ups if run_manager.pending_level_ups > 0 else "",
-	]
-	_xp_bar.max_value = maxi(1, run_manager.xp_to_next)
-	_xp_bar.value = run_manager.xp
-	if _build_label != null and run_build != null:
-		_build_label.text = run_build.summary_text()
 	_layout_top_hud()
+	var preparation := run_manager.phase == RunManager.Phase.PREPARATION
+	_timer_context_label.text = _terrain_context_text
+	_run_timer_label.text = _format_time(run_manager.time_remaining) if preparation else "BOSS"
+	_run_timer_label.modulate = Color(1.0, 0.62, 0.35) if preparation and run_manager.time_remaining <= 10.0 else Color.WHITE
+	if player != null:
+		_hp_value_label.text = "%d/%d" % [ceili(player.current_hp), ceili(player.max_hp)]
+		var health := player.get_node_or_null("Health")
+		var shield := float(health.get("shield_hp")) if health != null else 0.0
+		_shield_label.text = "⬢ %d" % ceili(shield)
+		_shield_label.visible = shield > 0.5
+	_level_label.text = "Nv %d" % run_manager.level
+	_xp_bar.max_value = maxi(1, run_manager.xp_to_next)
+	_xp_bar.value = clampi(run_manager.xp, 0, run_manager.xp_to_next)
+	_xp_value_label.text = "%d/%d" % [run_manager.xp, run_manager.xp_to_next]
+	_update_objectives_hud()
+	_update_build_chips()
+	_update_context_status()
+	_update_summon_prompt()
 
+
+func _update_objectives_hud() -> void:
+	if _objectives_panel == null:
+		return
+	var states := run_manager.objective_states
+	var now := _total_elapsed_seconds()
+	var visible_rows := 0
+	var completed_count := 0
+	var all_finished := not states.is_empty()
+	for i in range(_objective_labels.size()):
+		var label := _objective_labels[i]
+		if i >= states.size():
+			label.visible = false
+			continue
+		var state: Dictionary = states[i]
+		var completed := bool(state.get("completed", false))
+		var failed := bool(state.get("failed", false))
+		if completed:
+			completed_count += 1
+			if not _objective_completed_at.has(i):
+				_objective_completed_at[i] = now
+		if not completed and not failed:
+			all_finished = false
+		# Concluído fica legível por alguns segundos e depois colapsa.
+		if completed and now - float(_objective_completed_at.get(i, now)) > 4.0:
+			label.visible = false
+			continue
+		var mark := "✓" if completed else ("✗" if failed else "○")
+		var progress := ""
+		if not completed and int(state.get("target", 1)) > 1:
+			progress = " %d/%d" % [int(state.get("progress", 0)), int(state.get("target", 1))]
+		var reward := int(state.get("reward_coins", state.get("reward", 0)))
+		label.text = "%s %s%s  +%d●" % [mark, str(state.get("label", "Objetivo")), progress, reward]
+		label.modulate = Color(0.55, 1.0, 0.72) if completed else (Color(0.65, 0.68, 0.75) if failed else Color.WHITE)
+		label.visible = true
+		visible_rows += 1
+	var show_summary := all_finished and visible_rows == 0
+	_objective_summary_label.visible = show_summary
+	if show_summary:
+		_objective_summary_label.text = "✓ Objetivos %d/%d" % [completed_count, states.size()]
+		visible_rows = 1
+	_objectives_panel.visible = not _run_ended and not _level_up_open and not states.is_empty()
+	_objectives_panel.offset_top = -float(38 + visible_rows * 20)
+
+
+func _update_build_chips() -> void:
+	if _build_chips_box == null or run_build == null:
+		return
+	var chips := run_build.hud_chips()
+	var signature_parts: Array[String] = []
+	for chip in chips:
+		signature_parts.append(str(chip.get("id", "")) + ":" + str(chip.get("text", "")))
+	var signature := "|".join(signature_parts)
+	if signature != _build_chips_signature:
+		_build_chips_signature = signature
+		for child in _build_chips_box.get_children():
+			child.queue_free()
+		var category_colors := {
+			"status": Color(0.45, 0.80, 1.0), "habilidade": Color(0.72, 0.55, 1.0),
+			"evolução": Color(1.0, 0.82, 0.35), "sinergia": Color(0.55, 1.0, 0.72),
+			"estratégia": Color(0.85, 0.90, 1.0), "especial": Color(1.0, 0.70, 0.45),
+		}
+		for chip in chips:
+			var panel := PanelContainer.new()
+			panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			panel.tooltip_text = str(chip.get("tooltip", ""))
+			var accent: Color = category_colors.get(str(chip.get("category", "status")), Color.WHITE)
+			var style := StyleBoxFlat.new()
+			style.bg_color = Color(0.03, 0.05, 0.09, 0.62)
+			style.border_color = Color(accent.r, accent.g, accent.b, 0.65)
+			style.set_border_width_all(1)
+			style.set_corner_radius_all(6)
+			style.set_content_margin_all(5.0)
+			panel.add_theme_stylebox_override("panel", style)
+			var label := _hud_label(str(chip.get("text", "")), 11)
+			panel.add_child(label)
+			_build_chips_box.add_child(panel)
+	# Sinergia só vira toast quando ativa; depois é só chip discreto.
+	for synergy in run_build.active_synergies():
+		var synergy_id := str(synergy.get("id", ""))
+		if not _known_synergy_ids.has(synergy_id):
+			_known_synergy_ids[synergy_id] = true
+			_show_banner("★ Sinergia: %s" % str(synergy.get("name", "")), Color(0.55, 1.0, 0.72), 2.2, 55, "synergy_" + synergy_id)
+	_build_chips_box.visible = not _run_ended and not _level_up_open and not chips.is_empty()
+
+
+func _hazard_short_text() -> String:
+	if terrain_identity == null or not terrain_identity.has_method("hazard_state"):
+		return ""
+	var state: Dictionary = terrain_identity.call("hazard_state")
+	var hazard_id := str(state.get("hazard_id", ""))
+	var in_hazard := bool(state.get("player_in_hazard", false))
+	var in_benefit := bool(state.get("player_in_benefit", false))
+	match hazard_id:
+		"gelatin_puddles":
+			return "◆ Geleia: velocidade ↓" if in_hazard else ""
+		"electric_conduits":
+			var phase := str(state.get("conduit_phase", ""))
+			if phase == "telegraph":
+				return "⚠ Conduíte: saia da linha"
+			if phase == "discharge":
+				return "⚡ Conduíte descarregando"
+			return ""
+		"compass_circles":
+			return "♪ Compasso: dano/cadência ↑" if in_benefit else ""
+		"eclipse_light_shadow":
+			if in_benefit:
+				return "☀ Luz: velocidade ↑"
+			return "☾ Sombra: velocidade ↓" if in_hazard else ""
+	return ""
+
+
+func _update_context_status() -> void:
+	if _status_panel == null:
+		return
+	var event_data := run_manager.event_hud_data()
+	var has_event := not event_data.is_empty()
+	_event_label.visible = has_event
+	_event_bar.visible = has_event
+	if has_event:
+		var progress_text := ""
+		if int(event_data.get("goal", 1)) > 1:
+			progress_text = " %d/%d" % [int(event_data.get("progress", 0)), int(event_data.get("goal", 1))]
+		_event_label.text = "★ %s%s • %ds" % [str(event_data.get("label", "EVENTO")), progress_text, ceili(float(event_data.get("time_left", 0.0)))]
+		_event_bar.max_value = maxf(1.0, float(event_data.get("duration", 1.0)))
+		_event_bar.value = clampf(float(event_data.get("time_left", 0.0)), 0.0, _event_bar.max_value)
+	var hazard_text := _hazard_short_text()
+	_hazard_label.text = hazard_text
+	_hazard_label.visible = not hazard_text.is_empty()
+	if not hazard_text.is_empty() and not _hazard_announced:
+		_hazard_announced = true
+		_show_banner(hazard_text, Color(0.72, 0.98, 0.90), 1.8, 30, "hazard_first")
+	var bonus := run_manager.item_bonus_coins + run_manager.objective_bonus_coins
+	_bonus_label.text = "● +%d bônus" % bonus
+	_bonus_label.visible = bonus > 0
+	var lines := (2 if has_event else 0) + (1 if _hazard_label.visible else 0) + (1 if bonus > 0 else 0)
+	_status_panel.visible = not _run_ended and not _level_up_open and lines > 0
+	_status_panel.offset_bottom = _status_panel.offset_top + float(18 + (28 if has_event else 0) + (20 if _hazard_label.visible else 0) + (20 if bonus > 0 else 0))
+
+
+func _update_summon_prompt() -> void:
+	if _summon_panel == null:
+		return
+	var preview := run_manager.early_summon_preview()
+	var available := bool(preview.get("available", false))
+	var show := not _run_ended and not _level_up_open and available \
+		and run_manager.phase == RunManager.Phase.PREPARATION
+	_summon_panel.visible = show
+	if not show:
+		return
+	var prompt := _prompt("summon_boss")
+	if _early_arm_timer > 0.0:
+		_summon_prompt_label.text = "%s confirmar invocação • +%d● • boss +%d%% HP" % [
+			prompt, int(preview.get("bonus_coins", 0)), roundi(float(preview.get("boss_hp_bonus_fraction", 0.0)) * 100.0)]
+		_summon_prompt_label.modulate = Color(1.0, 0.62, 0.40)
+	else:
+		_summon_prompt_label.text = "%s invocar boss • +%d● • boss +%d%% HP" % [
+			prompt, int(preview.get("bonus_coins", 0)), roundi(float(preview.get("boss_hp_bonus_fraction", 0.0)) * 100.0)]
+		_summon_prompt_label.modulate = Color.WHITE
 
 func _spawn_selected_boss() -> void:
 	var selected_boss_id := BossCatalog.DEFAULT_BOSS_ID
@@ -1137,7 +1454,7 @@ func _sync_boss_hud() -> void:
 	boss_title.text = str(_boss_config.get("hud_title", _boss_config.get("display_name", "BOSS")))
 	boss_title.modulate = Color.WHITE
 	var initial_state := str(_boss_config.get("initial_state_label", ""))
-	boss_state_label.text = "Fase: " + initial_state if not initial_state.is_empty() else "Fase: —"
+	boss_state_label.text = initial_state
 	_refresh_boss_bars()
 
 
@@ -1146,8 +1463,6 @@ func _process(delta: float) -> void:
 		_update_run_hud()
 	if _early_arm_timer > 0.0:
 		_early_arm_timer -= delta
-		if _early_arm_timer <= 0.0 and _summon_prompt_label != null:
-			_summon_prompt_label.visible = false
 	if _transition_timer > 0.0 and not _run_ended:
 		_transition_timer -= delta
 		if _spawn_ring != null and _spawn_ring.visible:
@@ -1159,7 +1474,7 @@ func _process(delta: float) -> void:
 	if _banner_timer > 0.0:
 		_banner_timer -= delta
 		if _banner_timer <= 0.0:
-			result_label.visible = false
+			_advance_banner_queue()
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -1183,27 +1498,18 @@ func _handle_early_summon_input() -> void:
 	var preview := run_manager.early_summon_preview()
 	if not bool(preview.get("available", false)):
 		_show_banner(
-			"Invocação antecipada libera em %ds de preparação" % int(ceil(float(preview.get("seconds_until_available", 0.0)))),
-			Color(1.0, 0.85, 0.45), 1.6
+			"Invocação libera em %ds" % int(ceil(float(preview.get("seconds_until_available", 0.0)))),
+			Color(1.0, 0.85, 0.45), 1.4, 45, "summon_wait"
 		)
 		return
 	if _early_arm_timer > 0.0:
 		_early_arm_timer = 0.0
-		if _summon_prompt_label != null:
-			_summon_prompt_label.visible = false
+		if _summon_panel != null:
+			_summon_panel.visible = false
 		run_manager.request_early_summon()
 		return
 	_early_arm_timer = EARLY_SUMMON_CONFIRM_SECONDS
-	if _summon_prompt_label != null:
-		_summon_prompt_label.text = "Invocar %s agora, com %s de preparação restantes?\nBônus +%d moedas • Boss +%.0f%% HP\nPressione %s de novo para confirmar" % [
-			str(_terrain_config.get("boss_label", "o boss")),
-			_format_time(float(preview.get("time_remaining", 0.0))),
-			int(preview.get("bonus_coins", 0)),
-			float(preview.get("boss_hp_bonus_fraction", 0.0)) * 100.0,
-			_prompt("summon_boss"),
-		]
-		_summon_prompt_label.visible = true
-
+	_update_summon_prompt()
 
 func _restart_encounter() -> void:
 	_close_level_up_for_end()
@@ -1253,10 +1559,7 @@ func _on_boss_phase_changed(phase: int) -> void:
 		boss_title.modulate = Color(1.0, 0.35, 0.65)
 		var phase2_banner := str(_boss_config.get("phase2_banner", ""))
 		if not phase2_banner.is_empty():
-			result_label.text = phase2_banner
-			result_label.modulate = Color(1.0, 0.35, 0.65)
-			result_label.visible = true
-			_banner_timer = 2.4
+			_show_banner(phase2_banner, Color(1.0, 0.35, 0.65), 2.2, 85, "boss_phase")
 	else:
 		boss_title.text = str(_boss_config.get("hud_title", _boss_config.get("display_name", "BOSS")))
 		boss_title.modulate = Color.WHITE
@@ -1308,14 +1611,14 @@ func _refresh_boss_bars() -> void:
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 8)
 		var label := Label.new()
-		label.custom_minimum_size = Vector2(230, 0)
-		label.add_theme_font_size_override("font_size", 13)
+		label.custom_minimum_size = Vector2(112, 0)
+		label.add_theme_font_size_override("font_size", 12)
 		label.add_theme_color_override("font_color", Color.WHITE)
 		label.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.8))
 		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		row.add_child(label)
 		var bar := ProgressBar.new()
-		bar.custom_minimum_size = Vector2(0, 20)
+		bar.custom_minimum_size = Vector2(0, 16)
 		bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		bar.show_percentage = false
 		row.add_child(bar)
@@ -1352,7 +1655,7 @@ func _refresh_boss_bars() -> void:
 
 
 func _on_boss_state_changed(state_name: String) -> void:
-	boss_state_label.text = "Fase: " + state_name
+	boss_state_label.text = state_name
 	var audio := get_node_or_null("/root/AudioManager")
 	if audio != null and not _run_ended:
 		audio.call("play_sfx", "boss_attack", randf_range(0.88, 1.12))
@@ -1435,11 +1738,11 @@ func _advance_mode_segment() -> void:
 		dev.set("selected_boss_id", str(next_terrain.get("boss_id", "")))
 		dev.set("boss_hp_multiplier", float(next_terrain.get("boss_hp_multiplier", 1.0)) * float(dev.get("manual_hp_adjustment")))
 	_show_banner(
-		"BOSS DERROTADO! +%d moedas acumuladas\nCura de %.0f%% • próximo: %s" % [
+		"✓ Boss derrotado +%d● • cura %.0f%% • %s" % [
 			int(reward.get("total_coins", 0)), heal_fraction * 100.0,
 			str(TerrainCatalog.get_terrain(str(updates["terrain_id"])).get("display_name", "")),
 		],
-		Color(0.45, 0.95, 1.0), 1.6
+		Color(0.45, 0.95, 1.0), 1.6, 100, "segment_advance"
 	)
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	get_tree().create_timer(1.6).timeout.connect(func():
@@ -1475,13 +1778,7 @@ func _on_boss_defeated() -> void:
 	_run_ended = true
 	_record_run_result(true)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	_banner_timer = 0.0
-	result_label.text = str(_boss_config.get(
-		"defeated_banner",
-		"BOSS DERROTADO!\nPressione [R] para enfrentar novamente"
-	))
-	result_label.modulate = Color(0.45, 0.95, 1.0)
-	result_label.visible = true
+	_clear_banner_queue()
 
 
 func _on_player_hp_changed(current_hp: float, max_hp: float) -> void:
@@ -1516,10 +1813,7 @@ func _on_player_defeated() -> void:
 	_record_run_result(false)
 	player.set_physics_process(false)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	_banner_timer = 0.0
-	result_label.text = "%s FOI ABATIDA!" % str(_character_config.get("name", "Tsuba")).to_upper()
-	result_label.modulate = Color(1.0, 0.35, 0.3)
-	result_label.visible = true
+	_clear_banner_queue()
 
 
 ## Monta o resultado estruturado da run, registra no save (moedas uma vez
@@ -1531,10 +1825,12 @@ func _on_player_defeated() -> void:
 ##   troca legítima comprada em terreno concluído.
 func _record_run_result(victory: bool) -> void:
 	if _result_recorded or run_manager == null:
+		_end_dim.visible = true
 		_end_panel.visible = true
 		return
 	_result_recorded = true
-	_run_panel.visible = false
+	_clear_banner_queue()
+	_set_gameplay_hud_visible(false)
 	var terrain_id := str(_terrain_config.get("id", ""))
 	var terrain_boss_id := str(_terrain_config.get("boss_id", ""))
 	# Só o Normal conclui/desbloqueia terreno; modos especiais têm
@@ -1693,84 +1989,120 @@ func _record_run_result(victory: bool) -> void:
 	_show_end_summary(victory, legitimate and credit_eligible, newly_unlocked)
 
 
+func _end_section_label(text: String, color: Color = Color.WHITE, font_size: int = 13) -> Label:
+	var label := _hud_label(text, font_size, color)
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	return label
+
+
 func _show_end_summary(victory: bool, legitimate: bool, newly_unlocked: String) -> void:
+	# Modal é a única fonte do resultado: banners/toasts de gameplay somem.
+	_clear_banner_queue()
+	var polish := get_node_or_null("/root/PolishOverlay")
+	if polish != null and polish.has_method("clear_achievement_toasts"):
+		polish.call("clear_achievement_toasts")
+	_set_gameplay_hud_visible(false)
 	_end_title_label.text = ("VITÓRIA!" if victory else "DERROTA") + (" — " + GameModeCatalogScript.mode_name(_mode_id) if _mode_id != "normal" else "")
 	_end_title_label.modulate = Color(0.45, 0.95, 1.0) if victory else Color(1.0, 0.45, 0.4)
-	var lines: Array[String] = []
-	lines.append("%s — %s" % [str(_last_run_result.get("terrain_name", "")), str(_last_run_result.get("boss_name", ""))])
-	lines.append("%s + %s" % [str(_last_run_result.get("character_name", "")), str(_last_run_result.get("weapon_name", ""))])
+	_end_subtitle_label.text = "%s — %s" % [str(_last_run_result.get("terrain_name", "")), str(_last_run_result.get("boss_name", ""))]
+	var stat_parts: Array[String] = [
+		"Tempo %s" % _format_time(float(_last_run_result.get("duration_seconds", 0.0))),
+		"Nível %d" % int(_last_run_result.get("level", 1)),
+		"Abates %d" % int(_last_run_result.get("kills", 0)),
+	]
 	if _mode_id == "boss_rush":
-		lines.append("Bosses derrotados: %d/4 • tempo total %s" % [int(_last_run_result.get("bosses_defeated", 0)), _format_time(float(_last_run_result.get("duration_seconds", 0.0)))])
+		stat_parts.append("Bosses %d/4" % int(_last_run_result.get("bosses_defeated", 0)))
 	elif _mode_id == "endless":
-		lines.append("Sobreviveu %s • ciclo %d • bosses derrotados %d" % [_format_time(float(_last_run_result.get("duration_seconds", 0.0))), int(_last_run_result.get("cycle", 1)), int(_last_run_result.get("bosses_defeated", 0))])
+		stat_parts.append("Ciclo %d" % int(_last_run_result.get("cycle", 1)))
 	elif _mode_id == "daily":
-		lines.append("Seed %d • %s • %d pts" % [int(_last_run_result.get("seed", 0)), str(_last_run_result.get("mode_date", "")), int(_last_run_result.get("score", 0))])
+		stat_parts.append("%d pts" % int(_last_run_result.get("score", 0)))
+	_end_stats_label.text = " • ".join(stat_parts)
+	var reward_parts: Array[String] = ["base %d" % int(_last_run_result.get("base_coins", 0))]
+	var reward_fields := [
+		["bonus_coins", "invocação"], ["accumulated_coins", "segmentos"],
+		["completion_bonus_coins", "conclusão"], ["mode_bonus_coins", "modificadores"],
+		["daily_bonus_coins", "diário"], ["expert_bonus_coins", "expert"],
+		["objective_bonus_coins", "objetivos"], ["fallback_coins", "bolsa"],
+	]
+	for field in reward_fields:
+		var amount := int(_last_run_result.get(str(field[0]), 0))
+		if amount > 0:
+			reward_parts.append("%s +%d" % [str(field[1]), amount])
+	_end_reward_label.text = "● +%d moedas  (%s)%s" % [
+		int(_last_run_result.get("credited_coins", 0)), " + ".join(reward_parts),
+		" • parcial" if not victory and bool(_last_run_result.get("credit_eligible", false)) else "",
+	]
+	for child in _end_scroll_box.get_children():
+		child.queue_free()
+	var notes: Array[String] = []
+	if _mode_id == "daily":
+		notes.append("Seed %d • %s" % [int(_last_run_result.get("seed", 0)), str(_last_run_result.get("mode_date", ""))])
 		if not _modifier_ids.is_empty():
-			lines.append(GameModeCatalogScript.modifiers_summary(_modifier_ids))
+			notes.append(GameModeCatalogScript.modifiers_summary(_modifier_ids))
 		if int(_last_run_result.get("daily_bonus_coins", 0)) > 0:
-			lines.append("Bônus diário resgatado: +%d moedas" % int(_last_run_result.get("daily_bonus_coins", 0)))
+			notes.append("Bônus diário resgatado.")
 		elif bool(_last_run_result.get("daily_training_repeat", false)):
-			lines.append("Treino: bônus diário de hoje já resgatado.")
+			notes.append("Treino: bônus diário de hoje já resgatado.")
 	if bool(_last_run_result.get("early_summon", false)):
-		lines.append("Boss invocado antecipadamente (%s restantes)" % _format_time(float(_last_run_result.get("preparation_remaining", 0.0))))
+		notes.append("Boss invocado com %s restantes." % _format_time(float(_last_run_result.get("preparation_remaining", 0.0))))
 	if bool(_last_run_result.get("expert_mode", false)):
-		lines.append("Modo Expert ativo")
+		notes.append("Modo Expert ativo.")
 	if bool(_last_run_result.get("boss_swap", false)):
-		lines.append("Troca de Boss ativa neste terreno concluído")
-	lines.append("Nível %d • Abates %d" % [int(_last_run_result.get("level", 1)), int(_last_run_result.get("kills", 0))])
-	lines.append(str(_last_run_result.get("build_summary", "")))
-	var reward_line := "Recompensa: +%d moedas" % int(_last_run_result.get("credited_coins", 0))
-	var parts: Array[String] = ["base %d" % int(_last_run_result.get("base_coins", 0))]
-	if int(_last_run_result.get("bonus_coins", 0)) > 0:
-		parts.append("invocação +%d" % int(_last_run_result.get("bonus_coins", 0)))
-	if int(_last_run_result.get("accumulated_coins", 0)) > 0:
-		parts.append("segmentos anteriores %d" % int(_last_run_result.get("accumulated_coins", 0)))
-	if int(_last_run_result.get("completion_bonus_coins", 0)) > 0:
-		parts.append("conclusão +%d" % int(_last_run_result.get("completion_bonus_coins", 0)))
-	if int(_last_run_result.get("mode_bonus_coins", 0)) > 0:
-		parts.append("modificadores +%d" % int(_last_run_result.get("mode_bonus_coins", 0)))
-	if int(_last_run_result.get("daily_bonus_coins", 0)) > 0:
-		parts.append("bônus diário +%d" % int(_last_run_result.get("daily_bonus_coins", 0)))
-	if int(_last_run_result.get("expert_bonus_coins", 0)) > 0:
-		parts.append("expert +%d" % int(_last_run_result.get("expert_bonus_coins", 0)))
-	if int(_last_run_result.get("objective_bonus_coins", 0)) > 0:
-		parts.append("objetivos +%d" % int(_last_run_result.get("objective_bonus_coins", 0)))
-	if int(_last_run_result.get("fallback_coins", 0)) > 0:
-		parts.append("bolsa +%d" % int(_last_run_result.get("fallback_coins", 0)))
-	reward_line += " (%s)" % " + ".join(parts)
-	if not victory and bool(_last_run_result.get("credit_eligible", false)):
-		reward_line += " — parcial pela run"
-	lines.append(reward_line)
-	var objective_lines: Array[String] = []
-	for objective in _last_run_result.get("objectives", []):
-		if objective is Dictionary:
-			objective_lines.append("%s %s" % ["✓" if bool(objective.get("completed", false)) else "○", str(objective.get("label", "Objetivo"))])
-	if not objective_lines.is_empty():
-		lines.append("Objetivos secundários: %s" % " • ".join(objective_lines))
-	for unlock in _last_run_result.get("achievement_unlocks", []):
-		if unlock is Dictionary:
-			lines.append("★ Conquista: %s (+%d moedas%s)" % [
-				str(unlock.get("name", "")),
-				int(unlock.get("reward_coins", 0)),
-				" • título: " + str(unlock.get("title", "")) if not str(unlock.get("title", "")).is_empty() else "",
-			])
+		notes.append("Troca de Boss ativa neste terreno concluído.")
+	for note in notes:
+		_end_scroll_box.add_child(_end_section_label(note, Color(0.82, 0.92, 1.0), 12))
+	var objectives: Array = _last_run_result.get("objectives", [])
+	if not objectives.is_empty():
+		_end_scroll_box.add_child(_end_section_label("OBJETIVOS", Color(0.72, 0.90, 1.0), 11))
+		for objective in objectives:
+			if objective is Dictionary:
+				var completed := bool(objective.get("completed", false))
+				_end_scroll_box.add_child(_end_section_label(
+					"%s %s  +%d●" % ["✓" if completed else "○", str(objective.get("label", "Objetivo")), int(objective.get("reward_coins", objective.get("reward", 0)))],
+					Color(0.55, 1.0, 0.72) if completed else Color(0.78, 0.84, 0.92), 12))
+	var unlocks: Array = _last_run_result.get("achievement_unlocks", [])
+	if not unlocks.is_empty():
+		_end_scroll_box.add_child(_end_section_label("CONQUISTAS", Color(1.0, 0.88, 0.45), 11))
+		for unlock in unlocks:
+			if unlock is Dictionary:
+				_end_scroll_box.add_child(_end_section_label("★ %s  +%d●%s" % [
+					str(unlock.get("name", "")), int(unlock.get("reward_coins", 0)),
+					" • título: " + str(unlock.get("title", "")) if not str(unlock.get("title", "")).is_empty() else "",
+				], Color(1.0, 0.92, 0.62), 12))
+	if run_build != null and not run_build.hud_chips().is_empty():
+		_end_scroll_box.add_child(_end_section_label("BUILD", Color(0.72, 0.90, 1.0), 11))
+		var chips_flow := HFlowContainer.new()
+		chips_flow.add_theme_constant_override("h_separation", 5)
+		chips_flow.add_theme_constant_override("v_separation", 5)
+		chips_flow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_end_scroll_box.add_child(chips_flow)
+		for chip in run_build.hud_chips():
+			var chip_panel := PanelContainer.new()
+			var chip_style := StyleBoxFlat.new()
+			chip_style.bg_color = Color(0.08, 0.12, 0.20, 0.95)
+			chip_style.border_color = Color(0.45, 0.80, 1.0, 0.55)
+			chip_style.set_border_width_all(1)
+			chip_style.set_corner_radius_all(6)
+			chip_style.set_content_margin_all(5.0)
+			chip_panel.add_theme_stylebox_override("panel", chip_style)
+			chip_panel.add_child(_hud_label(str(chip.get("text", "")), 11))
+			chips_flow.add_child(chip_panel)
 	var meta := get_node_or_null("/root/MetaProgression")
 	if meta != null:
-		lines.append("Saldo na loja: %d moedas" % int(meta.get("coins")))
+		_end_scroll_box.add_child(_end_section_label("Saldo na loja: %d moedas" % int(meta.get("coins")), Color(1.0, 0.88, 0.45), 13))
 	if not bool(_last_run_result.get("credit_eligible", false)):
-		lines.append("Run de debug (%s): sem moedas nem conclusão." % str(_last_run_result.get("credit_reason", "")))
+		_end_scroll_box.add_child(_end_section_label("Run de debug (%s): sem moedas nem conclusão." % str(_last_run_result.get("credit_reason", "")), Color(1.0, 0.72, 0.55), 12))
 	elif victory and not legitimate and _mode_id == "normal":
-		lines.append("Troca de Boss: terreno já concluído, sem desbloqueio novo.")
+		_end_scroll_box.add_child(_end_section_label("Troca de Boss: terreno já concluído, sem desbloqueio novo.", Color(0.82, 0.92, 1.0), 12))
 	elif _mode_id != "normal":
-		lines.append("Modo especial: não conclui/desbloqueia terreno.")
+		_end_scroll_box.add_child(_end_section_label("Modo especial: não conclui/desbloqueia terreno.", Color(0.82, 0.92, 1.0), 12))
 	if not newly_unlocked.is_empty():
-		lines.append("Novo terreno desbloqueado: %s!" % str(_last_run_result.get("unlocked_terrain_name", "")))
+		_end_scroll_box.add_child(_end_section_label("Novo terreno desbloqueado: %s!" % str(_last_run_result.get("unlocked_terrain_name", "")), Color(0.55, 1.0, 0.72), 13))
 	elif victory and legitimate:
-		var next_id := str(_last_run_result.get("next_terrain_id", ""))
-		if not next_id.is_empty() and not bool(TerrainCatalog.get_terrain(next_id).get("available", true)):
-			lines.append("%s concluída! O próximo terreno ainda está em breve." % str(_last_run_result.get("terrain_name", "")))
-	_end_summary_label.text = "\n".join(lines)
-	# Atalho para o próximo terreno se ele existe, está disponível e liberado.
+		var next_terrain_id := str(_last_run_result.get("next_terrain_id", ""))
+		if not next_terrain_id.is_empty() and not bool(TerrainCatalog.get_terrain(next_terrain_id).get("available", true)):
+			_end_scroll_box.add_child(_end_section_label("%s concluída! O próximo terreno ainda está em breve." % str(_last_run_result.get("terrain_name", "")), Color(0.55, 1.0, 0.72), 12))
 	var dev := get_node_or_null("/root/DevMode")
 	var next_id := str(_last_run_result.get("next_terrain_id", ""))
 	var can_advance := false
@@ -1780,10 +2112,14 @@ func _show_end_summary(victory: bool, legitimate: bool, newly_unlocked: String) 
 	if can_advance:
 		_next_terrain_btn.text = "Ir para %s %s" % [str(TerrainCatalog.get_terrain(next_id).get("display_name", next_id)), _prompt("next_terrain")]
 	_refresh_control_prompts()
+	_end_dim.visible = true
 	_end_panel.visible = true
-	if _restart_btn != null:
-		_restart_btn.call_deferred("grab_focus")
-
+	_restart_btn.focus_neighbor_right = _next_terrain_btn.get_path() if can_advance else _hub_btn.get_path()
+	_hub_btn.focus_neighbor_left = _next_terrain_btn.get_path() if can_advance else _restart_btn.get_path()
+	if can_advance:
+		_next_terrain_btn.focus_neighbor_left = _restart_btn.get_path()
+		_next_terrain_btn.focus_neighbor_right = _hub_btn.get_path()
+	_restart_btn.call_deferred("grab_focus")
 
 func _prompt(action: String) -> String:
 	var im := get_node_or_null("/root/InputManager")
@@ -1798,24 +2134,12 @@ func _vibrate(kind: String) -> void:
 
 ## Rótulos de controle seguem o último dispositivo/bindings (item 14).
 func _refresh_control_prompts() -> void:
-	var im := get_node_or_null("/root/InputManager")
-	var gamepad := im != null and bool(im.call("is_gamepad_active"))
-	if _controls_label != null:
-		_controls_label.text = (
-			"Analógico E mover | %s dash | %s pular\n%s atirar | %s/%s zoom/FOV | %s câmera\n%s reiniciar" % [
-				_prompt("dash"), _prompt("jump"), _prompt("primary_attack"),
-				_prompt("zoom_out"), _prompt("zoom_in"), _prompt("toggle_camera"),
-				_prompt("restart_encounter")]
-			if gamepad else
-			"%s mover | %s dash/correr | %s pular\n%s atirar | Scroll zoom/FOV | %s câmera\n%s reiniciar" % [
-				"WASD", _prompt("dash"), _prompt("jump"),
-				_prompt("primary_attack"), _prompt("toggle_camera"), _prompt("restart_encounter")]
-		)
+	# Controles permanentes saíram do HUD; ficam tutorial/ajuda/pausa.
+	# Aqui só os atalhos dinâmicos dos botões do resultado.
 	if _restart_btn != null:
 		_restart_btn.text = "Repetir run %s" % _prompt("restart_encounter")
 	if _hub_btn != null:
 		_hub_btn.text = "Voltar ao hub %s" % _prompt("interact")
-
 
 func _build_perimeter_monoliths() -> void:
 	var monolith_mat := StandardMaterial3D.new()

@@ -377,6 +377,36 @@ func summary_text() -> String:
 		text += "\nEstratégia: %d rerolls • %d banimento" % [rerolls_left, bans_left]
 	return text
 
+## Chips compactos do HUD (etapa 30): ícone + sigla + stacks. O texto
+## completo continua em summary_text() para pausa/histórico/resultado.
+func hud_chips() -> Array[Dictionary]:
+	var chips: Array[Dictionary] = []
+	for upgrade in UpgradeCatalogScript.get_all():
+		var count := stack_count(str(upgrade.get("id", "")))
+		if count <= 0:
+			continue
+		chips.append({
+			"id": str(upgrade.get("id", "")),
+			"text": "%s %s ×%d" % [str(upgrade.get("icon", "◆")), str(upgrade.get("short_name", "BUILD")), count],
+			"tooltip": "%s ×%d" % [str(upgrade.get("name", "")), count],
+			"category": str(upgrade.get("category", "status")),
+		})
+	for synergy in active_synergies():
+		chips.append({
+			"id": "synergy_" + str(synergy.get("id", "")),
+			"text": "%s %s" % [str(synergy.get("icon", "★")), str(synergy.get("short_name", "SINERGIA"))],
+			"tooltip": "Sinergia: " + str(synergy.get("name", "")),
+			"category": "sinergia",
+		})
+	if strategy_unlocked and (rerolls_left > 0 or bans_left > 0):
+		chips.append({
+			"id": "strategy",
+			"text": "↻ %d  ⊘ %d" % [rerolls_left, bans_left],
+			"tooltip": "Mesa de Estratégia: %d rerolls • %d banimento" % [rerolls_left, bans_left],
+			"category": "estratégia",
+		})
+	return chips
+
 
 func damage_multiplier() -> float:
 	return (1.0 + 0.12 * float(stack_count("damage"))) \

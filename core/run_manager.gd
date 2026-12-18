@@ -664,6 +664,33 @@ func event_status_text() -> String:
 			return "Evento: CHUVA DE GEMAS — colete %d/%d (%ds)" % [_event_gems_collected, int(active_event.get("goal", 8)), left]
 	return ""
 
+## Dados compactos do evento para o HUD limpo (etapa 30).
+func event_hud_data() -> Dictionary:
+	if active_event.is_empty():
+		return {}
+	var id := str(active_event.get("id", ""))
+	var duration := 20.0
+	var label := "EVENTO"
+	var progress := 0
+	var goal := int(active_event.get("goal", 1))
+	match id:
+		"swarm":
+			label = "ENXAME"
+			progress = _event_kills
+		"hunt":
+			duration = 45.0
+			label = "CAÇADA"
+			progress = 0
+		"gem_rain":
+			duration = 14.0
+			label = "CHUVA DE GEMAS"
+			progress = _event_gems_collected
+	return {
+		"id": id, "label": label, "progress": progress, "goal": goal,
+		"time_left": maxf(0.0, float(active_event.get("time_left", 0.0))),
+		"duration": duration,
+	}
+
 
 func _physics_process(delta: float) -> void:
 	if not _started or phase == Phase.DEFEATED:
@@ -1153,8 +1180,8 @@ func _update_objectives() -> void:
 			if drop_item(_random_item_id(), _player.global_position + Vector3(-2.5, 0.0, 0.0)):
 				item_text = " e um item"
 		announcement.emit(
-			"OBJETIVO SECUNDÁRIO COMPLETO!\n%s (+%d moedas%s)" % [str(state.get("label", "Objetivo")), reward, item_text],
-			Color(0.55, 1.0, 0.72), 2.4
+			"✓ Objetivo completo +%d moedas%s" % [reward, item_text],
+			Color(0.55, 1.0, 0.72), 2.2
 		)
 		var audio := get_node_or_null("/root/AudioManager")
 		if audio != null:
@@ -1250,7 +1277,7 @@ func start_event(event_id: String, force: bool = false) -> bool:
 	match event_id:
 		"swarm":
 			active_event = {"id": "swarm", "time_left": 20.0, "goal": 12, "angle": _rng.randf() * TAU}
-			announcement.emit("EVENTO: ENXAME!\nDerrote 12 monstros do enxame", Color(1.0, 0.55, 0.30), 2.6)
+			announcement.emit("EVENTO: ENXAME!", Color(1.0, 0.55, 0.30), 2.2)
 		"hunt":
 			active_event = {"id": "hunt", "time_left": 45.0, "goal": 1}
 			var modifier: String = ELITE_MODIFIER_IDS[_rng.randi_range(0, ELITE_MODIFIER_IDS.size() - 1)]
@@ -1264,10 +1291,10 @@ func start_event(event_id: String, force: bool = false) -> bool:
 				"event_id": "hunt",
 				"ignore_archetype_cap": true,
 			})
-			announcement.emit("EVENTO: CAÇADA!\nDerrote o elite antes do tempo acabar", Color(1.0, 0.82, 0.35), 2.6)
+			announcement.emit("EVENTO: CAÇADA!", Color(1.0, 0.82, 0.35), 2.2)
 		"gem_rain":
 			active_event = {"id": "gem_rain", "time_left": 14.0, "goal": 8}
-			announcement.emit("EVENTO: CHUVA DE GEMAS!\nColete 8 gemas da chuva", Color(0.45, 0.95, 0.75), 2.6)
+			announcement.emit("EVENTO: CHUVA DE GEMAS!", Color(0.45, 0.95, 0.75), 2.2)
 		_:
 			active_event = {}
 			return false
