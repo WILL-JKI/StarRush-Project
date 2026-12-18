@@ -162,6 +162,19 @@ var _event_kills: int = 0
 var _event_gems_collected: int = 0
 var _freeze_timer: float = 0.0
 var _aura_timer: float = 0.0
+## Caches de performance (etapa 31): vivos/ameaça por frame físico com
+## invalidação em spawn/morte/limpeza (nunca fura cap/orçamento) e buffers
+## reutilizáveis da separação (antes: arrays/dicionário novos por frame).
+var _alive_cache_frame: int = -1
+var _alive_cache_version: int = 0
+var _alive_count_cache: int = 0
+var _alive_threat_cache: float = 0.0
+var _sep_alive: Array = []
+var _sep_positions := PackedVector3Array()
+var _sep_radii := PackedFloat32Array()
+var _sep_vectors := PackedVector3Array()
+var _sep_grid: Dictionary = {}
+var _sep_used_keys: Array[int] = []
 var _last_elite_announcement: String = ""
 var _started: bool = false
 var _last_warning_second: int = -1
@@ -396,12 +409,27 @@ func progress() -> float:
 	return clampf(elapsed / duration_seconds, 0.0, 1.0)
 
 
-func alive_enemy_count() -> int:
-	var count := 0
+func _refresh_alive_cache() -> void:
+	var frame := Engine.get_physics_frames()
+	if frame == _alive_cache_frame:
+		return
+	_alive_cache_frame = frame
+	_alive_count_cache = 0
+	_alive_threat_cache = 0.0
 	for enemy in _enemies:
 		if is_instance_valid(enemy) and enemy.active and not enemy.dying:
-			count += 1
-	return count
+			_alive_count_cache += 1
+			_alive_threat_cache += enemy.threat_cost
+
+
+func _invalidate_alive_cache() -> void:
+	_alive_cache_frame = -1
+	_alive_cache_version += 1
+
+
+func alive_enemy_count() -> int:
+	_refresh_alive_cache()
+	return _alive_count_cache
 
 
 func active_gem_count() -> int:
@@ -422,11 +450,8 @@ func max_enemies() -> int:
 
 ## Ameaça viva somada (custo de cada monstro no orçamento do diretor).
 func alive_threat() -> float:
-	var total := 0.0
-	for enemy in _enemies:
-		if is_instance_valid(enemy) and enemy.active and not enemy.dying:
-			total += enemy.threat_cost
-	return total
+	_refresh_alive_cache()
+	return _alive_threat_cache
 
 
 func _density_multiplier() -> float:
@@ -878,6 +903,7 @@ func _begin_transition(mode: String) -> void:
 		preparation_elapsed_at_boss = duration_seconds
 		preparation_remaining_at_boss = 0.0
 	phase = Phase.TRANSITION
+	_invalidate_alive_cache()
 	active_event = {}
 	_freeze_timer = 0.0
 	for enemy in _enemies:
@@ -1010,6 +1036,7 @@ func _spawn_enemy_at(pool_entry: String, spawn_pos: Vector3, options: Dictionary
 		options
 	)
 	enemy.threat_cost = _threat_cost_for(pool_entry, enemy.elite_modifier, enemy.archetype)
+	_invalidate_alive_cache()
 	if _freeze_timer > 0.0:
 		enemy.freeze(_freeze_timer)
 	_count(encounters_by_archetype, enemy.archetype)
@@ -1101,39 +1128,52 @@ func _is_inside_solid(x: float, z: float) -> bool:
 ## redor são comparados, em vez de O(n²) com a horda inteira. A mesma
 ## passada aplica a aura de velocidade dos invocadores a cada 0,25s.
 func _update_separation() -> void:
-	var alive: Array = []
+	# Etapa 31: mesma grade espacial e mesma matemática, mas sem alocar
+	# array/dicionário/buckets novos a cada frame físico (~750 µs no cap
+	# 80). Buffers são membros reutilizados; chave de célula é int.
+	_sep_alive.clear()
 	for enemy in _enemies:
 		if is_instance_valid(enemy) and enemy.active and not enemy.dying:
-			alive.append(enemy)
-	var n := alive.size()
+			_sep_alive.append(enemy)
+	var n := _sep_alive.size()
 	if n == 0:
 		return
+	_sep_positions.resize(n)
+	_sep_radii.resize(n)
+	_sep_vectors.resize(n)
+	for used_key in _sep_used_keys:
+		(_sep_grid[used_key] as Array).clear()
+	_sep_used_keys.clear()
 	var cell_size := 4.0
-	var grid: Dictionary = {}
 	for i in range(n):
-		var pos: Vector3 = alive[i].global_position
-		var key := Vector2i(floori(pos.x / cell_size), floori(pos.z / cell_size))
-		if not grid.has(key):
-			grid[key] = []
-		(grid[key] as Array).append(i)
-	var separations: Array[Vector3] = []
-	separations.resize(n)
+		var enemy = _sep_alive[i]
+		var pos: Vector3 = enemy.global_position
+		_sep_positions[i] = pos
+		_sep_radii[i] = enemy.radius
+		_sep_vectors[i] = Vector3.ZERO
+		var key := (floori(pos.x / cell_size) + 512) * 1024 \
+			+ (floori(pos.z / cell_size) + 512)
+		if not _sep_grid.has(key):
+			_sep_grid[key] = []
+		var bucket: Array = _sep_grid[key]
+		if bucket.is_empty():
+			_sep_used_keys.append(key)
+		bucket.append(i)
 	for i in range(n):
-		separations[i] = Vector3.ZERO
-	for i in range(n):
-		var a = alive[i]
-		var pos_a: Vector3 = a.global_position
-		var cell := Vector2i(floori(pos_a.x / cell_size), floori(pos_a.z / cell_size))
-		for cx in range(cell.x - 1, cell.x + 2):
-			for cz in range(cell.y - 1, cell.y + 2):
-				var bucket: Array = grid.get(Vector2i(cx, cz), [])
-				for j in bucket:
+		var pos_a := _sep_positions[i]
+		var cell_x := floori(pos_a.x / cell_size)
+		var cell_z := floori(pos_a.z / cell_size)
+		for cx in range(cell_x - 1, cell_x + 2):
+			for cz in range(cell_z - 1, cell_z + 2):
+				var neighbor_key := (cx + 512) * 1024 + (cz + 512)
+				if not _sep_grid.has(neighbor_key):
+					continue
+				for j in _sep_grid[neighbor_key]:
 					if j <= i:
 						continue
-					var b = alive[j]
-					var delta: Vector3 = pos_a - b.global_position
+					var delta := pos_a - _sep_positions[j]
 					delta.y = 0.0
-					var min_dist: float = a.radius + b.radius + 0.25
+					var min_dist := _sep_radii[i] + _sep_radii[j] + 0.25
 					var dist_sq := delta.length_squared()
 					if dist_sq > min_dist * min_dist:
 						continue
@@ -1142,25 +1182,25 @@ func _update_separation() -> void:
 						dist_sq = delta.length_squared()
 					var dist := sqrt(dist_sq)
 					var push := delta / dist * (min_dist - dist) * 2.4
-					separations[i] += push
-					separations[j] -= push
+					_sep_vectors[i] += push
+					_sep_vectors[j] -= push
 	for i in range(n):
-		var sep := separations[i]
+		var sep := _sep_vectors[i]
 		if sep.length() > 3.2:
 			sep = sep.normalized() * 3.2
-		alive[i].set_separation(sep)
+		_sep_alive[i].set_separation(sep)
 	# Aura do invocador: aliados num raio de 7m ficam mais rápidos.
 	_aura_timer -= get_physics_process_delta_time()
 	if _aura_timer <= 0.0:
 		_aura_timer = 0.25
-		for enemy in alive:
-			if enemy.archetype != "summoner":
+		for i in range(n):
+			if _sep_alive[i].archetype != "summoner":
 				continue
-			for ally in alive:
-				if ally == enemy:
+			for j in range(n):
+				if i == j:
 					continue
-				if ally.global_position.distance_squared_to(enemy.global_position) <= 49.0:
-					ally.apply_summoner_buff(0.45)
+				if _sep_positions[j].distance_squared_to(_sep_positions[i]) <= 49.0:
+					_sep_alive[j].apply_summoner_buff(0.45)
 
 
 func _obtain_enemy() -> RunEnemy:
@@ -1184,6 +1224,7 @@ func _on_enemy_damage_taken(_enemy: RunEnemy, amount: float) -> void:
 
 
 func _on_enemy_died(enemy: RunEnemy) -> void:
+	_invalidate_alive_cache()
 	var audio := get_node_or_null("/root/AudioManager")
 	if audio != null:
 		audio.call("play_sfx", "enemy_death", 0.72 if enemy.is_elite else randf_range(0.92, 1.12))
@@ -1335,6 +1376,7 @@ func _on_gem_collected(gem: XpGem) -> void:
 
 
 func _clear_field() -> void:
+	_invalidate_alive_cache()
 	for enemy in _enemies:
 		if is_instance_valid(enemy):
 			enemy.deactivate()

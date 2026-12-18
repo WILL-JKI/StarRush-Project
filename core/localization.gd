@@ -40,6 +40,7 @@ var _known_ids: Dictionary = {}
 var _patterns: Array[Dictionary] = []
 var _phrase_pairs: Array = [] # [pt, en] ordenado por tamanho desc
 var _translate_cache: Dictionary = {}
+var _force_hidden_refresh: bool = false
 var _system_locale_override: String = ""
 
 
@@ -63,6 +64,13 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
+	# Etapa 31: em PT (fonte) não há o que traduzir por frame — o texto
+	# exibido já é a fonte, e nós novos entram pelo node_added. A varredura
+	# de ~1200 nós custava ~1,8-2,6 ms/frame no cap 80. Em EN ela continua
+	# (produtores escrevem PT e a tradução é a última escrita do frame),
+	# com caminho rápido para texto inalterado/escondido.
+	if locale == Catalog.FALLBACK_LOCALE:
+		return
 	_scan_timer -= delta
 	if _scan_timer > 0.0:
 		return
@@ -131,10 +139,30 @@ func _on_settings_changed(key: String) -> void:
 
 func _apply_locale(new_locale: String) -> void:
 	var changed := new_locale != locale
+	var previous_locale := locale
 	locale = new_locale
 	_translate_cache.clear()
 	TranslationServer.set_locale(locale)
+	if changed:
+		# Invalida o caminho rápido de _refresh_node: tudo retraduz uma vez.
+		# Saindo do PT, o texto exibido É a fonte atual (a varredura por
+		# frame fica desligada em PT), então a fonte é recapturada agora.
+		for ref in _text_nodes:
+			var node := ref.get_ref() as Node
+			if node == null:
+				continue
+			if previous_locale == Catalog.FALLBACK_LOCALE \
+					and not (node is OptionButton):
+				node.set_meta(META_SOURCE, str(node.get("text")))
+			if node.has_meta(META_APPLIED):
+				node.remove_meta(META_APPLIED)
+			# OptionButton: manter META_OPTION_APPLIED — é ele que impede
+			# o texto traduzido de virar "fonte" na próxima retradução.
+	# Troca de idioma retraduz tudo, inclusive UI escondida (menus fechados
+	# já abrem no idioma certo); no frame a frame, escondido é pulado.
+	_force_hidden_refresh = true
 	refresh_tree()
+	_force_hidden_refresh = false
 	if changed:
 		language_changed.emit(locale)
 
@@ -347,6 +375,8 @@ func _register(node: Node) -> void:
 	if _known_ids.has(id):
 		return
 	_known_ids[id] = true
+	if _is_skipped(node):
+		return # DevMode/overlay de desempenho: fora da varredura por frame
 	_text_nodes.append(weakref(node))
 	_refresh_node(node)
 
@@ -365,15 +395,24 @@ func _register_recursive(node: Node) -> void:
 
 
 func refresh_registered() -> void:
-	var alive: Array[WeakRef] = []
+	# Etapa 31: isto roda todo frame (process_priority alta, para traduzir
+	# depois dos produtores de HUD). Antes reconstruía o array de vivos e
+	# fazia set_meta em todo nó a cada frame (~2,6 ms/frame no cap 80).
+	# Agora só reconstrói quando algo morreu de fato e _refresh_node tem
+	# caminho rápido para texto inalterado.
+	var any_dead := false
 	for ref in _text_nodes:
 		var node := ref.get_ref() as Node
 		if node == null or not is_instance_valid(node):
+			any_dead = true
 			continue
-		alive.append(ref)
 		_refresh_node(node)
-	_text_nodes = alive
-	if alive.size() != _known_ids.size():
+	if any_dead:
+		var alive: Array[WeakRef] = []
+		for ref in _text_nodes:
+			if ref.get_ref() != null:
+				alive.append(ref)
+		_text_nodes = alive
 		_known_ids.clear()
 		for ref in alive:
 			var node := ref.get_ref() as Node
@@ -382,17 +421,30 @@ func refresh_registered() -> void:
 
 
 func _refresh_node(node: Node) -> void:
-	if _is_skipped(node):
-		return
+	# Nós pulados (DevMode/overlay) nem entram em _text_nodes (_register).
 	if node is OptionButton:
-		_refresh_option_button(node as OptionButton)
+		if _force_hidden_refresh or not node.is_inside_tree() \
+				or node.is_visible_in_tree():
+			_refresh_option_button(node as OptionButton)
 		return
 	var current := str(node.get("text"))
+	# Caminho rápido: produtor não escreveu nada novo desde a última
+	# aplicação — sem traduzir, sem set_meta.
+	if node.has_meta(META_APPLIED) and current == str(node.get_meta(META_APPLIED)):
+		return
+	# Etapa 31: UI escondida (configurações/códice/loja/pausa fechados,
+	# labels de elite/dano invisíveis) não precisa retraduzir por frame.
+	# Ao ficar visível, o refresh deste mesmo frame (prioridade alta, roda
+	# por último) traduz antes do render. Troca de idioma força tudo.
+	if not _force_hidden_refresh and node.is_inside_tree() \
+			and not node.is_visible_in_tree():
+		return
 	if not node.has_meta(META_SOURCE):
 		node.set_meta(META_SOURCE, current)
 		node.set_meta(META_APPLIED, current)
-	elif current != str(node.get_meta(META_APPLIED)):
-		# O produtor escreveu um texto novo (sempre em PT-fonte).
+	elif node.has_meta(META_APPLIED) and current != str(node.get_meta(META_APPLIED)):
+		# O produtor escreveu um texto novo (sempre em PT-fonte). Sem
+		# META_APPLIED é retradução por troca de idioma: a fonte PT fica.
 		node.set_meta(META_SOURCE, current)
 	var source := str(node.get_meta(META_SOURCE))
 	var translated := translate_source(source)

@@ -79,6 +79,24 @@ var _damage_direction_strength: float = 0.0
 var _threat_direction: Vector3 = Vector3.ZERO
 var _threat_timer: float = 0.0
 var _threat_scan_timer: float = 0.0
+## Overlay de desempenho (etapa 31): amostragem barata por frame (um float
+## num anel), texto recalculado a 3 Hz só quando ligado. Fica no canto
+## superior direito, abaixo do status contextual/toast, e continua visível
+## em menus/pausa/configurações para conferir o efeito ao alternar.
+var _perf_panel: PanelContainer
+var _perf_label: Label
+var _perf_frame_ms: Array[float] = []
+var _perf_last_usec: int = 0
+var _perf_update_timer: float = 0.0
+var _perf_mode_cache: int = -1
+## Scans periódicos escalonados (etapa 31): um por vez, com skip quando
+## nada mudou — antes os três juntos custavam ~110 ms a cada 0,75 s.
+var _scan_step: int = 0
+var _hud_scale_applied: float = -1.0
+var _particle_quality_applied: int = -1
+var _contrast_applied: int = -1
+var _scene_has_crosshair_cache: bool = false
+var _crosshair_scene_id: int = -1
 
 
 func _ready() -> void:
@@ -89,9 +107,32 @@ func _ready() -> void:
 	_build_tutorial()
 	var settings := _settings()
 	if settings != null and settings.has_signal("settings_changed"):
-		settings.settings_changed.connect(func(_key: String):
+		settings.settings_changed.connect(func(key: String):
 			_refresh_settings_controls()
-			_scan_timer = 0.0
+			# Só o scan afetado roda de novo; o resto mantém o escalonamento.
+			match key:
+				"hud_scale":
+					_hud_scale_applied = -1.0
+					_scan_step = 0
+					_scan_timer = 0.0
+				"particle_quality":
+					_particle_quality_applied = -1
+					_scan_step = 1
+					_scan_timer = 0.0
+				"high_contrast_telegraphs":
+					_contrast_applied = -1
+					_scan_step = 2
+					_scan_timer = 0.0
+				"performance_overlay":
+					_perf_mode_cache = -1
+					_refresh_performance_overlay(true)
+				"":
+					_hud_scale_applied = -1.0
+					_particle_quality_applied = -1
+					_contrast_applied = -1
+					_perf_mode_cache = -1
+					_scan_timer = 0.0
+					_refresh_performance_overlay(true)
 		)
 	_refresh_tutorial()
 	_refresh_prompts()
@@ -770,12 +811,24 @@ func _process(delta: float) -> void:
 	_update_achievement_toast()
 	_update_objective_toast()
 	_track_scene()
+	_sample_performance_frame()
+	_perf_update_timer -= delta
+	if _perf_update_timer <= 0.0:
+		_perf_update_timer = 1.0 / 3.0
+		_refresh_performance_overlay()
 	_scan_timer -= delta
 	if _scan_timer <= 0.0:
-		_scan_timer = 0.75
-		_apply_hud_scale()
-		_apply_particle_quality()
-		_apply_high_contrast()
+		# Um scan por vez a cada 0,25 s (ciclo completo em 0,75 s, como
+		# antes), nunca os três no mesmo frame.
+		_scan_timer = 0.25
+		match _scan_step % 3:
+			0:
+				_apply_hud_scale()
+			1:
+				_apply_particle_quality()
+			2:
+				_apply_high_contrast()
+		_scan_step += 1
 
 
 func _track_scene() -> void:
@@ -789,6 +842,9 @@ func _track_scene() -> void:
 	_bursts.clear()
 	_contrast_originals.clear()
 	_particle_base_amounts.clear()
+	_hud_scale_applied = -1.0
+	_particle_quality_applied = -1
+	_contrast_applied = -1
 	_scan_timer = 0.0
 	_refresh_tutorial()
 	if scene != null and not _in_arena():
@@ -882,6 +938,12 @@ func _apply_hud_scale() -> void:
 	if settings == null:
 		return
 	var scale := float(settings.call("get_float", "hud_scale"))
+	# Etapa 31: reaplicar o mesmo tamanho em centenas de controles a cada
+	# 0,75 s invalidava tema/layout e custava ~110 ms (pior hitch do jogo).
+	# Agora cada controle guarda o tamanho aplicado e só muda se diferir;
+	# controles novos (chips, cartas) são pegos no próximo ciclo.
+	var scale_changed := not is_equal_approx(scale, _hud_scale_applied)
+	_hud_scale_applied = scale
 	var roots: Array[Node] = []
 	if get_tree().current_scene != null:
 		roots.append(get_tree().current_scene)
@@ -898,8 +960,14 @@ func _apply_hud_scale() -> void:
 			if not control.has_meta("polish_base_font_size"):
 				control.set_meta("polish_base_font_size", control.get_theme_font_size("font_size"))
 			var base := int(control.get_meta("polish_base_font_size"))
-			if base > 0:
-				control.add_theme_font_size_override("font_size", maxi(9, int(round(base * scale))))
+			if base <= 0:
+				continue
+			var target := maxi(9, int(round(base * scale)))
+			if not scale_changed and control.has_meta("polish_applied_font_size") \
+					and int(control.get_meta("polish_applied_font_size")) == target:
+				continue
+			control.set_meta("polish_applied_font_size", target)
+			control.add_theme_font_size_override("font_size", target)
 
 
 func _apply_particle_quality() -> void:
@@ -907,7 +975,10 @@ func _apply_particle_quality() -> void:
 	var scene := get_tree().current_scene
 	if settings == null or scene == null:
 		return
-	var factor: float = [0.35, 0.7, 1.0][clampi(int(settings.call("get_int", "particle_quality")), 0, 2)]
+	var quality := clampi(int(settings.call("get_int", "particle_quality")), 0, 2)
+	var factor: float = [0.35, 0.7, 1.0][quality]
+	var quality_changed := quality != _particle_quality_applied
+	_particle_quality_applied = quality
 	for node in scene.find_children("*", "GPUParticles3D", true, false):
 		var particles := node as GPUParticles3D
 		# Bursts do pool já recebem quantidade pela qualidade em burst();
@@ -917,7 +988,11 @@ func _apply_particle_quality() -> void:
 		var id := particles.get_instance_id()
 		if not _particle_base_amounts.has(id):
 			_particle_base_amounts[id] = particles.amount
-		particles.amount = maxi(2, int(round(float(_particle_base_amounts[id]) * factor)))
+		elif not quality_changed:
+			continue # já aplicado; emissores novos entram pelo ramo acima
+		var target_amount := maxi(2, int(round(float(_particle_base_amounts[id]) * factor)))
+		if particles.amount != target_amount:
+			particles.amount = target_amount
 
 
 func _apply_high_contrast() -> void:
@@ -926,33 +1001,202 @@ func _apply_high_contrast() -> void:
 	if settings == null or scene == null:
 		return
 	var enabled := bool(settings.call("get_bool", "high_contrast_telegraphs"))
+	var enabled_key := 1 if enabled else 0
+	if not enabled and _contrast_originals.is_empty() and _contrast_applied == 0:
+		return # desligado e nada para restaurar: nem varre a cena
+	_contrast_applied = enabled_key
 	for node in scene.find_children("*", "MeshInstance3D", true, false):
 		var mesh_inst := node as MeshInstance3D
+		# Classificação por nome é estável por nó: cache em meta evita
+		# to_lower + buscas de substring em toda mesh a cada ciclo.
+		if mesh_inst.has_meta("polish_telegraph_kind"):
+			var kind := int(mesh_inst.get_meta("polish_telegraph_kind"))
+			if kind == 0:
+				continue
+			_apply_contrast_to(mesh_inst, enabled, kind == 2)
+			continue
 		var lower_name := mesh_inst.name.to_lower()
 		# Marcadores amigos (ex.: meteoro do jogador) nunca viram "perigo".
 		if "friendly" in lower_name:
+			mesh_inst.set_meta("polish_telegraph_kind", 0)
 			continue
 		var is_telegraph := "telegraph" in lower_name or "warning" in lower_name \
 			or "danger" in lower_name or "safe" in lower_name \
 			or "spawnring" in lower_name or "rootrunering" in lower_name
 		if not is_telegraph:
+			mesh_inst.set_meta("polish_telegraph_kind", 0)
 			continue
-		var id := mesh_inst.get_instance_id()
-		if enabled:
-			if not _contrast_originals.has(id):
-				_contrast_originals[id] = mesh_inst.material_override
-			var safe := "safe" in lower_name
-			var mat := StandardMaterial3D.new()
-			mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-			mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-			mat.albedo_color = Color(0.15, 1.0, 0.95, 0.92) if safe else Color(1.0, 0.92, 0.08, 0.94)
-			mat.emission_enabled = true
-			mat.emission = mat.albedo_color
-			mat.emission_energy_multiplier = 3.2
-			mesh_inst.material_override = mat
-		elif _contrast_originals.has(id):
-			mesh_inst.material_override = _contrast_originals[id]
-			_contrast_originals.erase(id)
+		var safe := "safe" in lower_name
+		mesh_inst.set_meta("polish_telegraph_kind", 2 if safe else 1)
+		_apply_contrast_to(mesh_inst, enabled, safe)
+
+
+func _apply_contrast_to(mesh_inst: MeshInstance3D, enabled: bool, safe: bool) -> void:
+	var id := mesh_inst.get_instance_id()
+	if enabled:
+		if _contrast_originals.has(id):
+			return # material de contraste já aplicado neste ciclo de vida
+		_contrast_originals[id] = mesh_inst.material_override
+		var mat := StandardMaterial3D.new()
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mat.albedo_color = Color(0.15, 1.0, 0.95, 0.92) if safe else Color(1.0, 0.92, 0.08, 0.94)
+		mat.emission_enabled = true
+		mat.emission = mat.albedo_color
+		mat.emission_energy_multiplier = 3.2
+		mesh_inst.material_override = mat
+	elif _contrast_originals.has(id):
+		mesh_inst.material_override = _contrast_originals[id]
+		_contrast_originals.erase(id)
+
+
+# ------------------------------------------------- overlay de desempenho
+#
+# Etapa 31: Configurações > Vídeo > Desempenho (FPS): Desligado/FPS/
+# Detalhado (persistente, settings v5). Compacto no canto superior direito
+# (abaixo do status contextual e do toast de conquista), sem mouse e sem
+# entrar no HUD limpo: desligado por padrão. Continua visível em pausa/
+# configurações/menus — é justamente onde o jogador alterna e confere.
+# Texto recalculado a 3 Hz; amostragem é um float por frame num anel de
+# 240 frames (~4 s a 60 FPS) para média e 1% low estáveis.
+
+const PERF_SAMPLE_CAP := 240
+
+
+func _build_performance_overlay() -> void:
+	_perf_panel = PanelContainer.new()
+	_perf_panel.name = "PerformanceOverlay"
+	_perf_panel.anchor_left = 1.0
+	_perf_panel.anchor_right = 1.0
+	_perf_panel.offset_left = -252.0
+	_perf_panel.offset_top = 100.0
+	_perf_panel.offset_right = -12.0
+	_perf_panel.offset_bottom = 132.0
+	_perf_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_perf_panel.set_meta("localization_skip", true)
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.02, 0.04, 0.07, 0.62)
+	style.border_color = Color(0.45, 0.85, 1.0, 0.35)
+	style.set_border_width_all(1)
+	style.set_corner_radius_all(6)
+	style.set_content_margin_all(7.0)
+	style.content_margin_top = 4.0
+	style.content_margin_bottom = 4.0
+	_perf_panel.add_theme_stylebox_override("panel", style)
+	_perf_label = Label.new()
+	_perf_label.name = "PerformanceOverlayLabel"
+	_perf_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_perf_label.add_theme_font_size_override("font_size", 13)
+	_perf_label.add_theme_color_override("font_color", Color(0.85, 0.95, 1.0, 0.95))
+	_perf_panel.add_child(_perf_label)
+	_perf_panel.visible = false
+	add_child(_perf_panel)
+
+
+func performance_overlay_mode() -> int:
+	var settings := _settings()
+	if settings == null:
+		return 0
+	return clampi(int(settings.call("get_int", "performance_overlay")), 0, 2)
+
+
+func performance_overlay_visible() -> bool:
+	return _perf_panel != null and _perf_panel.visible
+
+
+func performance_overlay_text() -> String:
+	return _perf_label.text if _perf_label != null else ""
+
+
+func _sample_performance_frame() -> void:
+	var now := Time.get_ticks_usec()
+	if _perf_last_usec > 0:
+		var frame_ms := clampf(float(now - _perf_last_usec) / 1000.0, 0.0, 250.0)
+		_perf_frame_ms.append(frame_ms)
+		if _perf_frame_ms.size() > PERF_SAMPLE_CAP:
+			_perf_frame_ms.remove_at(0)
+	_perf_last_usec = now
+
+
+## Estatísticas do anel: {fps, frame_ms, low1_fps}. Público para smoke.
+func performance_stats() -> Dictionary:
+	if _perf_frame_ms.is_empty():
+		return {"fps": 0.0, "frame_ms": 0.0, "low1_fps": 0.0, "samples": 0}
+	var total := 0.0
+	for value in _perf_frame_ms:
+		total += value
+	var avg_ms := total / float(_perf_frame_ms.size())
+	var sorted := _perf_frame_ms.duplicate()
+	sorted.sort()
+	var tail := maxi(1, int(ceil(float(sorted.size()) * 0.01)))
+	var tail_total := 0.0
+	for i in range(sorted.size() - tail, sorted.size()):
+		tail_total += sorted[i]
+	var tail_avg := tail_total / float(tail)
+	return {
+		"fps": 1000.0 / avg_ms if avg_ms > 0.0 else 0.0,
+		"frame_ms": avg_ms,
+		"low1_fps": 1000.0 / tail_avg if tail_avg > 0.0 else 0.0,
+		"samples": _perf_frame_ms.size(),
+	}
+
+
+func _perf_word(key: String, fallback: String) -> String:
+	var localization := get_node_or_null("/root/Localization")
+	if localization != null and localization.has_method("t"):
+		var text := str(localization.call("t", key))
+		if text != key:
+			return text
+	return fallback
+
+
+func _active_group_count(group_name: String) -> int:
+	var count := 0
+	for node in get_tree().get_nodes_in_group(group_name):
+		if is_instance_valid(node) and (not ("active" in node) or bool(node.get("active"))):
+			count += 1
+	return count
+
+
+func _refresh_performance_overlay(force: bool = false) -> void:
+	if _perf_panel == null or _perf_label == null:
+		return
+	var mode := performance_overlay_mode()
+	if mode == 0:
+		_perf_panel.visible = false
+		_perf_mode_cache = 0
+		return
+	if not force and mode == _perf_mode_cache and not _perf_panel.visible:
+		return
+	_perf_mode_cache = mode
+	var stats := performance_stats()
+	var fps := float(stats["fps"])
+	var low1 := float(stats["low1_fps"])
+	if mode == 1:
+		_perf_label.text = "FPS %d · 1%% %d" % [int(round(fps)), int(round(low1))]
+	else:
+		var monsters := 0
+		var manager := get_tree().get_first_node_in_group("run_manager")
+		if manager != null and manager.has_method("alive_enemy_count"):
+			monsters = int(manager.call("alive_enemy_count"))
+		var projectiles := _active_group_count("player_projectile") \
+			+ _active_group_count("enemy_projectile") \
+			+ _active_group_count("boss_projectile")
+		_perf_label.text = "FPS %d · 1%% %d · %.1f ms\nproc %.1f · phys %.1f ms\n%s %d · %s %d · %s %d\n%s %d · %s %.0f MB" % [
+			int(round(fps)), int(round(low1)), float(stats["frame_ms"]),
+			Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0,
+			Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0,
+			_perf_word("perf.monsters", "monstros"), monsters,
+			_perf_word("perf.projectiles", "proj"), projectiles,
+			_perf_word("perf.nodes", "nós"),
+			int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT)),
+			_perf_word("perf.draw_calls", "draw"),
+			int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)),
+			_perf_word("perf.memory", "mem"),
+			Performance.get_monitor(Performance.MEMORY_STATIC) / 1048576.0,
+		]
+	_perf_panel.offset_bottom = 100.0 + (32.0 if mode == 1 else 88.0)
+	_perf_panel.visible = true
 
 
 # ----------------------------------------------------------------------- UI
@@ -1014,6 +1258,7 @@ func _build_ui() -> void:
 	_build_directional_indicators()
 	_build_achievement_toast()
 	_build_objective_toast()
+	_build_performance_overlay()
 
 
 func _build_directional_indicators() -> void:
@@ -1068,7 +1313,12 @@ func _update_directional_indicators(delta: float) -> void:
 	# Crosshair próprio só onde a cena não tem um (planície/arena inicial);
 	# hub e Boss Arena já trazem o deles.
 	var scene := get_tree().current_scene
-	var scene_has_crosshair := scene != null and scene.find_child("Crosshair", true, false) != null
+	var scene_id_now := scene.get_instance_id() if scene != null else 0
+	if scene_id_now != _crosshair_scene_id:
+		_crosshair_scene_id = scene_id_now
+		_scene_has_crosshair_cache = scene != null \
+			and scene.find_child("Crosshair", true, false) != null
+	var scene_has_crosshair := _scene_has_crosshair_cache
 	if _first_person_crosshair != null:
 		_first_person_crosshair.visible = first_person and _mode == "" and not scene_has_crosshair
 		if _first_person_crosshair.visible:
@@ -1680,6 +1930,14 @@ func _build_settings_box() -> VBoxContainer:
 	var video_rows: VBoxContainer = pages["Vídeo"]
 	video_rows.add_child(_section_label("VÍDEO E PERFORMANCE"))
 	_add_option(video_rows, "particle_quality", "Qualidade de partículas", ["Baixa", "Média", "Alta"])
+	_add_option(video_rows, "performance_overlay", "Desempenho (FPS)", ["Desligado", "FPS", "Detalhado"])
+	var perf_hint := Label.new()
+	perf_hint.name = "PerformanceOverlayHint"
+	perf_hint.text = "Mostra FPS (e, no detalhado, tempos/contagens) num canto discreto. Atualiza 3×/s."
+	perf_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	perf_hint.add_theme_font_size_override("font_size", 12)
+	perf_hint.add_theme_color_override("font_color", Color(0.75, 0.86, 0.94))
+	video_rows.add_child(perf_hint)
 	_add_option(video_rows, "resolution_index", "Resolução (janela)", ["1280×720", "1600×900", "1920×1080"])
 	_add_check(video_rows, "fullscreen", "Tela cheia")
 	_add_check(video_rows, "vsync", "VSync")

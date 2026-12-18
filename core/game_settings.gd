@@ -63,6 +63,10 @@ func default_values() -> Dictionary:
 		"hud_scale": 1.0,
 		"high_contrast_telegraphs": false,
 		"particle_quality": 1, # 0 baixa, 1 média, 2 alta
+		# Overlay de desempenho (etapa 31): 0 desligado, 1 FPS, 2 detalhado.
+		# Chave nova dentro da v5: settings antigos migram pelo default sem
+		# perder nenhuma preferência (versão do arquivo continua 5).
+		"performance_overlay": 0,
 		# Vídeo.
 		"fullscreen": false,
 		"resolution_index": 0,
@@ -197,7 +201,7 @@ func _sanitize(key: String, value: Variant) -> Variant:
 			return mode if mode in ["auto", "pt", "en"] else "auto"
 		"hud_scale":
 			return clampf(float(value), 0.85, 1.25)
-		"particle_quality":
+		"particle_quality", "performance_overlay":
 			return clampi(int(value), 0, 2)
 		"resolution_index":
 			return clampi(int(value), 0, RESOLUTIONS.size() - 1)
