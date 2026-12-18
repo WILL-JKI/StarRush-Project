@@ -19,6 +19,7 @@ const TABS := [
 	{"id": "terrains", "label": "Terrenos"},
 	{"id": "characters", "label": "Personagens"},
 	{"id": "weapons", "label": "Armas"},
+	{"id": "items", "label": "Itens"},
 	{"id": "amulets", "label": "Amuletos"},
 ]
 
@@ -418,6 +419,8 @@ func _build_codex(category: String) -> void:
 		if bool(entry.get("coming_soon", false)):
 			coming_soon_count += 1
 			continue
+		if bool(entry.get("reference", false)):
+			continue
 		real_count += 1
 		var state: Dictionary = _meta.call(
 			"codex_entry_state", category, str(entry.get("id", ""))
@@ -426,6 +429,9 @@ func _build_codex(category: String) -> void:
 			unlocked_count += 1
 	if category == "amulets":
 		_add_text("%d amuletos de design (em breve): benefício sempre com custo explícito; limite proposto de 3 por run." % entries.size(),
+			13, Color(0.75, 0.84, 0.98))
+	elif category == "items":
+		_add_text("%d itens acumuláveis da run (comuns/incomuns/raros): fontes controladas, venda e troca na pausa." % entries.size(),
 			13, Color(0.75, 0.84, 0.98))
 	else:
 		_add_text("Entradas desbloqueadas: %d/%d. Encontre, derrote, compre ou conclua para revelar." % [
@@ -437,7 +443,8 @@ func _build_codex(category: String) -> void:
 	for entry in entries:
 		var entry_id := str(entry.get("id", ""))
 		var coming_soon := bool(entry.get("coming_soon", false))
-		var state: Dictionary = {} if coming_soon else _meta.call(
+		var reference := bool(entry.get("reference", false))
+		var state: Dictionary = {} if (coming_soon or reference) else _meta.call(
 			"codex_entry_state", category, entry_id)
 		var unlocked := bool(state.get("unlocked", false))
 		var card := _card()
@@ -454,7 +461,7 @@ func _build_codex(category: String) -> void:
 				Color(0.75, 0.84, 0.98))
 			_card_label(card, "Placeholder de design — sem efeito no jogo atual.",
 				13, Color(0.85, 0.78, 0.55))
-		elif unlocked:
+		elif unlocked or reference:
 			_card_label(card, str(entry.get("name", entry_id)), 17, Color(1.0, 0.85, 0.42))
 			_card_label(card, str(entry.get("subtitle", "")), 13, Color(0.72, 0.95, 0.78))
 			_card_label(card, str(entry.get("description", "")))
@@ -467,7 +474,7 @@ func _build_codex(category: String) -> void:
 			_card_label(card, _locked_hint(category), 13, Color(0.75, 0.84, 0.98))
 			_card_label(card, "Silhueta desconhecida — descrição, dicas e stats revelam ao desbloquear.",
 				13, Color(0.62, 0.68, 0.82))
-		if not coming_soon:
+		if not coming_soon and not reference:
 			_card_label(card, str(state.get("counters", "")), 13,
 				Color(0.72, 0.95, 0.78) if unlocked else Color(0.62, 0.68, 0.82))
 
@@ -488,6 +495,8 @@ func _locked_hint(category: String) -> String:
 			return "Compre esta arma inicial na loja para revelar."
 		"amulets":
 			return "Amuleto de design ainda não obtível."
+		"items":
+			return "Item comum da run: elite/evento/objetivo/baú/altar."
 	return "Ainda não descoberto."
 
 

@@ -21,7 +21,12 @@ var _title_label: Label
 var _pause_box: VBoxContainer
 var _settings_box: VBoxContainer
 var _help_box: VBoxContainer
-var _mode: String = "" # "", "pause", "settings", "help"
+var _items_box: VBoxContainer
+var _items_list: VBoxContainer
+var _items_status: Label
+var _items_confirm_key: String = ""
+var _items_focus_name: String = ""
+var _mode: String = "" # "", "pause", "settings", "help", "items"
 var _return_to_pause: bool = false
 var _paused_before_overlay: bool = false
 var _mouse_before_overlay: int = Input.MOUSE_MODE_CAPTURED
@@ -97,6 +102,8 @@ func _ready() -> void:
 			_refresh_tutorial()
 			_refresh_binding_rows()
 			_refresh_settings_controls()
+			if _mode == "items":
+				_refresh_items()
 		)
 	var input_manager := get_node_or_null("/root/InputManager")
 	if input_manager != null and input_manager.has_signal("device_changed"):
@@ -219,6 +226,13 @@ func open_help(from_pause: bool = false) -> void:
 	_play_ui("ui_click")
 
 
+## Inventário de itens comuns + venda/troca (etapa 30), a partir da pausa.
+func open_items() -> void:
+	_items_confirm_key = ""
+	_open_overlay("items", true)
+	_play_ui("ui_click")
+
+
 func _open_overlay(mode: String, from_pause: bool) -> void:
 	if _mode == "":
 		_paused_before_overlay = get_tree().paused
@@ -232,12 +246,16 @@ func _open_overlay(mode: String, from_pause: bool) -> void:
 		"pause": "PAUSA",
 		"settings": "CONFIGURAÇÕES",
 		"help": "AJUDA E CONTROLES",
+		"items": "ITENS COMUNS",
 	}.get(mode, "MENU")
 	_pause_box.visible = mode == "pause"
 	_settings_box.visible = mode == "settings"
 	_help_box.visible = mode == "help"
+	_items_box.visible = mode == "items"
 	_refresh_pause_buttons()
 	_refresh_pause_build()
+	if mode == "items":
+		_refresh_items()
 	_refresh_tutorial()
 	_grab_first_focus.call_deferred()
 
@@ -245,7 +263,7 @@ func _open_overlay(mode: String, from_pause: bool) -> void:
 func close_overlay() -> void:
 	if _mode == "":
 		return
-	if _mode in ["settings", "help"] and _return_to_pause:
+	if _mode in ["settings", "help", "items"] and _return_to_pause:
 		_return_to_pause = false
 		_open_overlay("pause", false)
 		_play_ui("ui_click")
@@ -264,7 +282,7 @@ func close_overlay() -> void:
 
 func _refresh_pause_buttons() -> void:
 	var in_arena := _in_arena()
-	for button_name in ["PauseRestart", "PauseHub"]:
+	for button_name in ["PauseRestart", "PauseHub", "PauseItems"]:
 		var btn := _pause_box.find_child(button_name, false, false) as Button
 		if btn != null:
 			btn.disabled = not in_arena
@@ -980,6 +998,8 @@ func _build_ui() -> void:
 
 	_pause_box = _build_pause_box()
 	vbox.add_child(_pause_box)
+	_items_box = _build_items_box()
+	vbox.add_child(_items_box)
 	_settings_box = _build_settings_box()
 	vbox.add_child(_settings_box)
 	_help_box = _build_help_box()
@@ -1308,6 +1328,10 @@ func _build_pause_box() -> VBoxContainer:
 	_pause_buttons["continue"] = continue_btn
 	continue_btn.pressed.connect(_on_continue_pressed)
 	box.add_child(continue_btn)
+	var items_btn := _menu_button("Itens comuns — vender / trocar", "PauseItems")
+	_pause_buttons["items"] = items_btn
+	items_btn.pressed.connect(open_items)
+	box.add_child(items_btn)
 	var settings_btn := _menu_button("Configurações", "PauseSettings")
 	_pause_buttons["settings"] = settings_btn
 	settings_btn.pressed.connect(func(): open_settings(true))
@@ -1327,6 +1351,232 @@ func _build_pause_box() -> VBoxContainer:
 	main_menu_btn.pressed.connect(_on_main_menu_pressed)
 	box.add_child(main_menu_btn)
 	return box
+
+
+# ------------------------------------- itens comuns: inventário/venda/troca
+## Tela da pausa (etapa 30): lista stacks com efeito atual, vender 1 por
+## moedas da run, trocar 3 comuns (mesmo item ou misto) por incomum/raro
+## e reroll 2->1. Toda ação pede confirmação no segundo clique/toque;
+## botões são focáveis (mouse/teclado/gamepad) e o foco é restaurado
+## após reconstruir a lista.
+
+func _locale() -> String:
+	var localization := get_node_or_null("/root/Localization")
+	return str(localization.get("locale")) if localization != null else "pt"
+
+
+func _t(pt: String, en: String) -> String:
+	return en if _locale() == "en" else pt
+
+
+func _run_build_node() -> Node:
+	var scene := get_tree().current_scene
+	if scene != null and _in_arena():
+		var build := scene.get_node_or_null("RunBuild")
+		if build != null:
+			return build
+	# Fallback (smoke instanciando a arena): build viva na árvore.
+	return get_tree().get_first_node_in_group("run_build")
+
+
+func _build_items_box() -> VBoxContainer:
+	var box := VBoxContainer.new()
+	box.name = "ItemsBox"
+	box.add_theme_constant_override("separation", 8)
+	_items_status = Label.new()
+	_items_status.name = "ItemsStatus"
+	_items_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_items_status.custom_minimum_size = Vector2(680, 0)
+	_items_status.add_theme_font_size_override("font_size", 13)
+	_items_status.add_theme_color_override("font_color", Color(0.82, 0.92, 1.0))
+	box.add_child(_items_status)
+	var scroll := ScrollContainer.new()
+	scroll.name = "ItemsScroll"
+	scroll.custom_minimum_size = Vector2(680, 300)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	box.add_child(scroll)
+	_items_list = VBoxContainer.new()
+	_items_list.name = "ItemsList"
+	_items_list.add_theme_constant_override("separation", 6)
+	_items_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(_items_list)
+	var footer := HBoxContainer.new()
+	footer.add_theme_constant_override("separation", 8)
+	footer.alignment = BoxContainer.ALIGNMENT_CENTER
+	box.add_child(footer)
+	var mixed_btn := Button.new()
+	mixed_btn.name = "ItemsMixedTrade"
+	mixed_btn.custom_minimum_size = Vector2(250, 42)
+	mixed_btn.add_theme_font_size_override("font_size", 14)
+	mixed_btn.pressed.connect(func(): _on_items_action("mixed", ""))
+	footer.add_child(mixed_btn)
+	var reroll_btn := Button.new()
+	reroll_btn.name = "ItemsReroll"
+	reroll_btn.custom_minimum_size = Vector2(210, 42)
+	reroll_btn.add_theme_font_size_override("font_size", 14)
+	reroll_btn.pressed.connect(func(): _on_items_action("reroll", ""))
+	footer.add_child(reroll_btn)
+	var back_btn := Button.new()
+	back_btn.name = "ItemsBack"
+	back_btn.custom_minimum_size = Vector2(170, 42)
+	back_btn.add_theme_font_size_override("font_size", 14)
+	back_btn.pressed.connect(close_overlay)
+	footer.add_child(back_btn)
+	return box
+
+
+func _refresh_items() -> void:
+	if _items_list == null:
+		return
+	for child in _items_list.get_children():
+		child.queue_free()
+	var build := _run_build_node()
+	var locale := _locale()
+	var mixed_btn := _items_box.find_child("ItemsMixedTrade", true, false) as Button
+	var reroll_btn := _items_box.find_child("ItemsReroll", true, false) as Button
+	var back_btn := _items_box.find_child("ItemsBack", true, false) as Button
+	if back_btn != null:
+		back_btn.text = _t("Voltar", "Back") + "  " + _prompt("ui_cancel")
+	if build == null or not build.has_method("common_item_inventory"):
+		_items_status.text = _t(
+			"Itens comuns só existem durante uma run.",
+			"Common items only exist during a run.")
+		if mixed_btn != null:
+			mixed_btn.disabled = true
+		if reroll_btn != null:
+			reroll_btn.disabled = true
+		return
+	var rows: Array = build.call("common_item_inventory", locale)
+	var result: Dictionary = build.call("common_items_result")
+	_items_status.text = _t(
+		"Moedas da run: %d • stacks: %d • vendas %d • trocas %d • rerolls %d. Vender paga moedas da run (creditadas no resultado); trocar 3 comuns dá 1 incomum (80%%) ou raro (20%%).",
+		"Run coins: %d • stacks: %d • sales %d • trades %d • rerolls %d. Selling pays run coins (credited in the result); trading 3 commons gives 1 uncommon (80%%) or rare (20%%).") % [
+		int(build.get("run_coins")), int(result.get("total_stacks", 0)),
+		int(result.get("sales", 0)), int(result.get("trades", 0)),
+		int(result.get("rerolls", 0))]
+	if rows.is_empty():
+		var empty := Label.new()
+		empty.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		empty.custom_minimum_size = Vector2(660, 0)
+		empty.add_theme_font_size_override("font_size", 14)
+		empty.text = _t(
+			"Nenhum item comum ainda. Eles caem de elites (escolha entre 2), eventos, objetivos, baú (35% da preparação), altar (70%) e raramente da horda — e empilham sem teto, com retorno decrescente.",
+			"No common items yet. They drop from elites (pick 1 of 2), events, objectives, the chest (35% of preparation), the altar (70%) and rarely from the horde — and stack without a cap, with diminishing returns.")
+		_items_list.add_child(empty)
+	for row in rows:
+		_items_list.add_child(_build_item_row(build, row, locale))
+	if mixed_btn != null:
+		var preview: Array = build.call("trade_preview")
+		var preview_text := ""
+		if not preview.is_empty():
+			var names: Array[String] = []
+			for pick in preview:
+				names.append("%s ×%d" % [_item_display_name(str(pick["id"]), locale), int(pick["count"])])
+			preview_text = " (" + " + ".join(names) + ")"
+		mixed_btn.text = (_t("Confirmar troca mista?", "Confirm mixed trade?")
+			if _items_confirm_key == "mixed"
+			else _t("Trocar 3 comuns (misto)", "Trade 3 commons (mixed)")) + preview_text
+		mixed_btn.disabled = not bool(build.call("can_trade_items"))
+	if reroll_btn != null:
+		reroll_btn.text = _t("Confirmar reroll 2→1?", "Confirm reroll 2→1?") \
+			if _items_confirm_key == "reroll" else _t("Reroll: 2 comuns → 1", "Reroll: 2 commons → 1")
+		reroll_btn.disabled = not bool(build.call("can_reroll_items"))
+	if not _items_focus_name.is_empty():
+		var target := _items_box.find_child(_items_focus_name, true, false) as Control
+		if target != null and target.visible \
+				and not (target is BaseButton and (target as BaseButton).disabled):
+			target.call_deferred("grab_focus")
+
+
+func _item_display_name(item_id: String, locale: String) -> String:
+	var catalog := load("res://core/common_item_catalog.gd")
+	var item: Dictionary = catalog.call("get_item", item_id)
+	return str(catalog.call("item_name", item, locale)) if not item.is_empty() else item_id
+
+
+func _build_item_row(build: Node, row: Dictionary, locale: String) -> PanelContainer:
+	var item_id := str(row.get("id", ""))
+	var panel := PanelContainer.new()
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.07, 0.11, 0.19, 0.96)
+	var accent: Color = row.get("color", Color.WHITE)
+	style.border_color = Color(accent.r, accent.g, accent.b, 0.80)
+	style.set_border_width_all(1)
+	style.set_corner_radius_all(8)
+	style.set_content_margin_all(8)
+	panel.add_theme_stylebox_override("panel", style)
+	var hbox := HBoxContainer.new()
+	hbox.add_theme_constant_override("separation", 8)
+	panel.add_child(hbox)
+	var label := Label.new()
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	label.custom_minimum_size = Vector2(360, 0)
+	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	label.add_theme_font_size_override("font_size", 13)
+	var rarity_text: String = str({"comum": _t("Comum", "Common"),
+		"incomum": _t("Incomum", "Uncommon"), "raro": _t("Raro", "Rare")}.get(
+		str(row.get("rarity", "comum")), ""))
+	label.text = "%s %s ×%d [%s]\n%s\n%s" % [
+		str(row.get("icon", "◆")), str(row.get("name", item_id)),
+		int(row.get("count", 0)), rarity_text,
+		str(row.get("effect_text", "")), str(row.get("description", ""))]
+	label.add_theme_color_override("font_color", Color(0.92, 0.96, 1.0))
+	hbox.add_child(label)
+	var sell_btn := Button.new()
+	sell_btn.name = "Sell_" + item_id
+	sell_btn.custom_minimum_size = Vector2(128, 40)
+	sell_btn.add_theme_font_size_override("font_size", 13)
+	sell_btn.text = _t("Confirmar venda?", "Confirm sale?") \
+		if _items_confirm_key == "sell:" + item_id \
+		else _t("Vender 1 (+%d)", "Sell 1 (+%d)") % int(row.get("sell_value", 0))
+	sell_btn.disabled = not bool(build.call("can_sell_item", item_id))
+	sell_btn.pressed.connect(func(): _on_items_action("sell", item_id))
+	hbox.add_child(sell_btn)
+	if str(row.get("rarity", "")) == "comum":
+		var trade_btn := Button.new()
+		trade_btn.name = "Trade_" + item_id
+		trade_btn.custom_minimum_size = Vector2(128, 40)
+		trade_btn.add_theme_font_size_override("font_size", 13)
+		trade_btn.text = _t("Confirmar troca?", "Confirm trade?") \
+			if _items_confirm_key == "trade:" + item_id \
+			else _t("Trocar ×3", "Trade ×3")
+		trade_btn.disabled = int(row.get("count", 0)) < 3 \
+			or not bool(build.call("can_trade_items"))
+		trade_btn.pressed.connect(func(): _on_items_action("trade", item_id))
+		hbox.add_child(trade_btn)
+	return panel
+
+
+func _on_items_action(action: String, item_id: String) -> void:
+	var build := _run_build_node()
+	if build == null:
+		return
+	var key := action if item_id.is_empty() else action + ":" + item_id
+	_items_focus_name = {"sell": "Sell_" + item_id, "trade": "Trade_" + item_id,
+		"mixed": "ItemsMixedTrade", "reroll": "ItemsReroll"}.get(action, "ItemsBack")
+	if _items_confirm_key != key:
+		_items_confirm_key = key
+		_play_ui("ui_click")
+		_refresh_items()
+		return
+	_items_confirm_key = ""
+	var outcome: Dictionary = {}
+	match action:
+		"sell":
+			outcome = build.call("sell_common_item", item_id)
+		"trade":
+			outcome = build.call("trade_common_items", item_id)
+		"mixed":
+			outcome = build.call("trade_common_items", "")
+		"reroll":
+			outcome = build.call("reroll_common_items")
+	_play_ui("choice" if bool(outcome.get("ok", false)) else "ui_click")
+	_refresh_items()
+	_refresh_pause_build()
+	if bool(outcome.get("ok", false)) and outcome.has("item_id") and action != "sell":
+		var gained := _item_display_name(str(outcome["item_id"]), _locale())
+		_items_status.text = _t("Você recebeu: %s. ", "You received: %s. ") % gained \
+			+ _items_status.text
 
 
 func _build_help_box() -> VBoxContainer:
@@ -1833,7 +2083,7 @@ func _grab_first_focus() -> void:
 	if _mode == "settings":
 		_grab_settings_focus()
 		return
-	var box := _pause_box if _mode == "pause" else _help_box
+	var box := _pause_box if _mode == "pause" else (_items_box if _mode == "items" else _help_box)
 	var first := _first_focusable(box)
 	if first != null:
 		first.grab_focus()

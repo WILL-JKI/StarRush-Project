@@ -17,6 +17,12 @@ const MAX_POOLED_PROJECTILES := 80
 ## Bônus temporário de zona do terreno (ex.: Círculos do Compasso).
 var environment_damage_multiplier: float = 1.0
 var environment_cooldown_multiplier: float = 1.0
+## Itens comuns (etapa 30), escritos pelo RunBuild a cada recálculo.
+var item_crit_chance: float = 0.0
+var item_crit_damage: float = 0.0
+var item_extra_projectile_chance: float = 0.0
+var item_duration_multiplier: float = 1.0
+var item_area_multiplier: float = 1.0
 var weapon_config: Dictionary = WeaponCatalogScript.get_weapon(WeaponCatalogScript.DEFAULT_WEAPON_ID)
 
 var _attack_timer: float = 0.0
@@ -98,14 +104,29 @@ func try_fire(body: CharacterBody3D, camera: Camera3D, visual_root: Node3D, firs
 	base_direction = base_direction.normalized()
 	var shot_damage := attack_damage * clampf(environment_damage_multiplier, 0.35, 2.0)
 	var directions := _shot_directions(base_direction)
+	# Cometa Gêmeo: chance de um projétil extra levemente desviado.
+	if item_extra_projectile_chance > 0.0 and randf() < item_extra_projectile_chance:
+		var side := base_direction.cross(Vector3.UP)
+		if side.length_squared() < 0.001:
+			side = Vector3.RIGHT
+		side = side.normalized()
+		var sign := 1.0 if randf() < 0.5 else -1.0
+		directions.append((base_direction + side * 0.09 * sign).normalized())
 	var spawned := 0
 	for shot_direction in directions:
 		var bolt := _acquire_projectile(body.get_parent())
 		if bolt == null:
 			continue
+		var bolt_config := weapon_config.duplicate(true)
+		bolt_config["lifetime"] = float(bolt_config.get("lifetime", 2.0)) \
+			* clampf(item_duration_multiplier, 1.0, 1.8)
+		bolt_config["explosion_radius"] = float(bolt_config.get("explosion_radius", 0.0)) \
+			* clampf(item_area_multiplier, 1.0, 1.8)
+		bolt_config["item_crit_chance"] = item_crit_chance
+		bolt_config["item_crit_damage"] = item_crit_damage
 		bolt.setup_weapon(
 			spawn_pos, shot_direction, shot_damage, projectile_speed,
-			weapon_config, body.get_rid()
+			bolt_config, body.get_rid()
 		)
 		spawned += 1
 	if spawned <= 0:

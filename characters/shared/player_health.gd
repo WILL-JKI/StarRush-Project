@@ -17,6 +17,8 @@ var damage_taken_multiplier: float = 1.0
 ## Escudo temporário de item da run: absorve dano antes do HP/armadura.
 var shield_hp: float = 0.0
 var shield_timer: float = 0.0
+## Teto de escudo: 60 base (consumível/Bram) + itens comuns (etapa 30).
+var shield_capacity: float = 60.0
 var _invuln_timer: float = 0.0
 
 
@@ -88,5 +90,5 @@ func heal(amount: float) -> float:
 
 
 func grant_shield(amount: float, duration: float = 20.0) -> void:
-	shield_hp = minf(60.0, shield_hp + maxf(0.0, amount))
+	shield_hp = minf(maxf(60.0, shield_capacity), shield_hp + maxf(0.0, amount))
 	shield_timer = maxf(shield_timer, duration)

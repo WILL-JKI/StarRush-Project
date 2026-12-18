@@ -335,10 +335,11 @@ Regras propostas:
 - ✅ Fases, janelas de dano e invocações controladas existentes sustentam a duração; HP foi recalibrado pelo modelo de DPS/uptime, sem redesenho.
 - ✅ Invocação antecipada segue arriscada (até +6% HP e nível abaixo do esperado), sem esponja injusta.
 
-## Itens comuns acumuláveis
+## Itens comuns acumuláveis — implementado na etapa 30
 
-- Pequenos efeitos empilháveis, com retorno claro e tetos quando necessário.
-- Fontes controladas: elites, eventos, objetivos, baús e altares.
-- Inventário compacto durante a run e detalhe na pausa/resultado.
-- Venda por moeda da run e troca de vários comuns por recompensa maior, com limites anti-farm.
-- Itens comuns devem gerar satisfação por acúmulo; amuletos devem gerar decisões raras e transformadoras.
+- ✅ 16 comuns + 4 incomuns + 2 raros empilháveis sem teto prático, retorno decrescente hiperbólico e tetos globais por efeito.
+- ✅ Fontes controladas: elites e baú com escolha entre 2; eventos, objetivos, altar e drop raro da horda com caps por segmento.
+- ✅ Inventário compacto em chips no HUD e detalhe na pausa/resultado/códice.
+- ✅ Venda por moeda da run, troca de 3 comuns por 1 incomum/raro e reroll 2→1 na pausa, com limites anti-farm.
+- Itens comuns geram satisfação por acúmulo; amuletos (ainda placeholder) devem gerar decisões raras e transformadoras.
+- Detalhes e números: `docs/COMMON_ITEMS.md`. Resta calibrar ritmo de fontes/satisfação no playtest.
