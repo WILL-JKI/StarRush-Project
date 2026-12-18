@@ -3,6 +3,9 @@ class_name WeaponCatalog
 
 ## Armas iniciais (item 17): escolha horizontal fora da run.
 ##
+## O Chicote de Invocação (etapa 32) é a primeira arma/classe de design
+## jogável: o DPS teórico dele é o do kit inteiro (chicote + 2 espíritos
+## + Chamado amortizado) contra alvo marcado; sem marca cai para ~27.
 ## O DPS teórico abaixo usa personagem base, sem upgrades, hazard,
 ## modificadores ou tempo de mira. Dispersão pressupõe os 3 projéteis
 ## acertando; Lança/Orbe mostram o alvo único (perfurar/área podem somar
@@ -127,6 +130,29 @@ const WEAPONS: Array[Dictionary] = [
 		"price": 380,
 		"requires_completed_terrain": "floresta_2",
 	},
+	{
+		"id": "summoning_whip",
+		"name": "Chicote de Invocação",
+		"icon": "≋",
+		"style": "Invocador/comandante, alcance médio",
+		"description": "Chicote em arco de 9m e dano baixo que aplica a Marca do Condutor. Dois espíritos priorizam o marcado e causam dano extra nele; sem marca, batem fraco e devagar.",
+		"tip": "Marque, reposicione e renove a ordem. Chamado [F] reúne os espíritos, ordena ataque coordenado e dá escudo curto. No nível 5 escolha Matilha ou Guardião.",
+		"damage": 14.0,
+		"cooldown": 0.42,
+		"projectile_speed": 30.0,
+		"projectile_count": 1,
+		"spread_degrees": 0.0,
+		"lifetime": 0.30,
+		"pierce": 0,
+		"pierce_falloff": 1.0,
+		"explosion_radius": 0.0,
+		"explosion_max_targets": 1,
+		"projectile_radius": 0.35,
+		"color": Color(0.45, 0.98, 0.88),
+		"visual": "summoning_whip",
+		"price": 340,
+		"requires_completed_terrain": "floresta_1",
+	},
 ]
 
 
@@ -149,6 +175,9 @@ static func has_weapon(weapon_id: String) -> bool:
 
 
 static func theoretical_dps(weapon: Dictionary) -> float:
+	if str(weapon.get("id", "")) == "summoning_whip":
+		# Kit inteiro marcado: chicote 33 + espíritos 113 + Chamado ~18.
+		return 164.0
 	var cooldown := maxf(0.001, float(weapon.get("cooldown", 0.2)))
 	return float(weapon.get("damage", 0.0)) \
 		* float(maxi(1, int(weapon.get("projectile_count", 1)))) / cooldown
@@ -165,6 +194,9 @@ static func summary_text(weapon: Dictionary) -> String:
 	if count > 1:
 		damage_text = "%d×%s" % [count, damage_text]
 	var extra := ""
+	if str(weapon.get("id", "")) == "summoning_whip":
+		return "%s dano • %.2fs • arco 9m/110° • 2 espíritos • DPS do kit marcado %.0f (sem marca ~27)" % [
+			damage_text, float(weapon.get("cooldown", 0.0)), theoretical_dps(weapon)]
 	if int(weapon.get("pierce", 0)) > 0:
 		extra = " • perfura +%d" % int(weapon.get("pierce", 0))
 	elif float(weapon.get("explosion_radius", 0.0)) > 0.0:

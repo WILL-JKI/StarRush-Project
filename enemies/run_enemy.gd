@@ -79,6 +79,30 @@ const POOL_ARCHETYPES := {
 	"ember_bomber": "bomber",
 }
 
+## Provocação do Guardião do Chicote (etapa 32): alvo estático barato
+## (sem varrer grupos por monstro/frame). Só monstros da preparação são
+## provocados; bosses ignoram. Limpo pelo SummoningWhip ao cair/desativar.
+static var _taunt_node: Node = null
+static var _taunt_pos: Vector3 = Vector3.ZERO
+static var _taunt_radius: float = 0.0
+
+
+static func set_taunt(node: Node, pos: Vector3, radius: float) -> void:
+	_taunt_node = node
+	_taunt_pos = pos
+	_taunt_radius = radius
+
+
+static func clear_taunt(node: Node) -> void:
+	if _taunt_node == node:
+		_taunt_node = null
+		_taunt_radius = 0.0
+
+
+static func taunt_active() -> bool:
+	return _taunt_node != null and is_instance_valid(_taunt_node)
+
+
 static var _shared_meshes: Dictionary = {}
 static var _shared_materials: Dictionary = {}
 static var _shared_shapes: Dictionary = {}
@@ -372,7 +396,12 @@ func _physics_process(delta: float) -> void:
 
 	if _player == null or not is_instance_valid(_player):
 		return
-	var to_player := _player.global_position - global_position
+	# Guardião do Chicote provoca monstros num raio: eles perseguem e
+	# batem nele em vez do jogador (atirador continua mirando no jogador).
+	var taunted := taunt_active() \
+		and global_position.distance_to(_taunt_pos) <= _taunt_radius
+	var target_pos := _taunt_pos if taunted else _player.global_position
+	var to_player := target_pos - global_position
 	to_player.y = 0.0
 	var dist := to_player.length()
 	var dir := to_player / dist if dist > 0.05 else Vector3.FORWARD
@@ -382,7 +411,7 @@ func _physics_process(delta: float) -> void:
 	# Não atravessa o jogador: para na borda de contato (exceto investida).
 	if _state == "charging":
 		global_position += move * delta
-	elif dist > radius + 0.55:
+	elif dist > radius + (1.35 if taunted else 0.55):
 		global_position += move * delta
 	else:
 		global_position += _separation * delta * 0.6
@@ -410,7 +439,9 @@ func _physics_process(delta: float) -> void:
 		var dmg := contact_damage * (1.45 if _state == "charging" else 1.0)
 		if _buff_timer > 0.0:
 			dmg *= 1.10
-		if _player.has_method("take_damage"):
+		if taunted and _taunt_node != null and _taunt_node.has_method("take_damage"):
+			_taunt_node.call("take_damage", dmg, global_position)
+		elif _player.has_method("take_damage"):
 			_player.call("take_damage", dmg, global_position)
 
 

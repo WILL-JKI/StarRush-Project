@@ -226,6 +226,14 @@ func _build_weapon(weapon: Dictionary) -> void:
 			ring_a.rotation.x = PI * 0.5
 			var ring_b := _add_torus("WeaponOrbRingB", Vector3.ZERO, 0.43, 0.52, color, _weapon_root)
 			ring_b.rotation.y = PI * 0.5
+		"summoning_whip":
+			_add_box("WeaponWhipGrip", Vector3(0.0, -0.05, -0.10), Vector3(0.13, 0.13, 0.55), dark, Vector3.ZERO, _weapon_root)
+			var coil := _add_torus("WeaponWhipCoil", Vector3(0.0, 0.08, 0.42), 0.20, 0.30, color, _weapon_root)
+			coil.rotation.x = PI * 0.5
+			var coil_b := _add_torus("WeaponWhipCoilB", Vector3(0.0, 0.08, 0.42), 0.11, 0.19, color.lightened(0.3), _weapon_root)
+			coil_b.rotation.y = PI * 0.5
+			_add_prism("WeaponWhipTip", Vector3(0.0, 0.22, 0.78), Vector3(0.20, 0.44, 0.20), color, Vector3(PI * 0.5, 0.0, 0.0), _weapon_root)
+			_add_sphere("WeaponWhipCore", Vector3(0.0, 0.08, 0.42), 0.13, color.lightened(0.45), _weapon_root)
 		_:
 			_add_prism("WeaponBoltCrystal", Vector3(0.0, 0.05, 0.22), Vector3(0.34, 0.72, 0.34), color, Vector3(PI * 0.5, 0.0, 0.0), _weapon_root)
 			_add_box("WeaponBoltGrip", Vector3(0.0, -0.05, -0.28), Vector3(0.16, 0.16, 0.48), dark, Vector3.ZERO, _weapon_root)

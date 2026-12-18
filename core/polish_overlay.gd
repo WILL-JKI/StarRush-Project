@@ -2308,7 +2308,7 @@ Escolha um terreno, prepare-se derrotando monstros e coletando XP, monte a build
 
 CONTROLES (%s)
 • %s — mover  •  %s — câmera  •  %s — zoom/FOV (1ª pessoa)  •  %s — alternar 1ª/3ª pessoa
-• %s — atirar  •  %s — pular/pulo duplo/wall jump
+• %s — atirar/chicotear  •  %s — especial da arma (Chamado do Chicote)  •  %s — pular/pulo duplo/wall jump
 • %s (toque) — dash invulnerável  •  %s (segurar) — correr
 • %s — portal/interagir  •  %s duas vezes — invocar boss antes (bônus)
 • %s — reiniciar run  •  %s — próximo terreno no resultado
@@ -2326,7 +2326,7 @@ MODOS
 Normal: um terreno + boss. Desafio Diário (após Floresta 1): seed da data fixa terreno/personagem/modificadores/cartas; bônus de 150 só na 1ª vitória do dia, repetir é treino. Boss Rush (após as 4 Florestas): 4 bosses em sequência com preparação curta, build mantida e cura parcial. Endless (após Floresta 4): ciclos de 3min + boss com escala crescente; sobreviva o máximo.""" % [
 		"gamepad" if gamepad else "teclado/mouse",
 		move_text, camera_text, zoom_text, _prompt("toggle_camera"),
-		_prompt("primary_attack"), _prompt("jump"),
+		_prompt("primary_attack"), _prompt("weapon_special"), _prompt("jump"),
 		_prompt("dash"), _prompt("dash"),
 		_prompt("interact"), _prompt("summon_boss"),
 		_prompt("restart_encounter"), _prompt("next_terrain"),

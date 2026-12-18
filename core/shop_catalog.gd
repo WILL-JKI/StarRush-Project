@@ -216,6 +216,17 @@ const ITEMS: Array[Dictionary] = [
 		"requires_completed_terrain": "floresta_2",
 	},
 
+	{
+		"id": "weapon_summoning_whip",
+		"category": "armas",
+		"name": "Chicote de Invocação",
+		"description": "Arma/classe invocadora: chicote em arco aplica Marca do Condutor e 2 espíritos focam o marcado. Chamado [F] coordena o ataque; no nível 5, Matilha ou Guardião. Exige concluir a Floresta 1.",
+		"price": 340,
+		"character_id": "",
+		"weapon_id": "summoning_whip",
+		"unlock_id": "",
+		"requires_completed_terrain": "floresta_1",
+	},
 ]
 
 const CATEGORIES: Array[Dictionary] = [
