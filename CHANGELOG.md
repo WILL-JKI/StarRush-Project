@@ -6,6 +6,7 @@ Todas as mudanças relevantes do StarRush são registradas aqui. O projeto ainda
 
 ### Alterado
 
+- Partículas bem mais legíveis: bursts de impacto/morte/coleta, poeira de passos/pouso, rastro do dash e partículas ambientes ganharam tamanho, duração, brilho e quantidade maiores, com fade/curva de escala e respeito à qualidade configurada.
 - Game feel de movimentação do jogador: aceleração/frenagem/reversão separadas e vetoriais, gravidade assimétrica com pulo variável, coyote time e jump buffer, dash com curva de entrada/saída, animação de locomoção em loop com velocidade ligada ao deslocamento, lean por aceleração e squash de pouso. Velocidades máximas, distância/invulnerabilidade do dash e altura útil do pulo foram preservadas.
 
 ### Adicionado

@@ -39,19 +39,20 @@ initial_velocity_max = 0.11
 gravity = Vector3(0, 0.015, 0)
 damping_min = 0.01
 damping_max = 0.04
-scale_min = 0.35
-scale_max = 0.9
-color = Color(0.6, 0.82, 1, 0.48)
+scale_min = 0.5
+scale_max = 1.1
+color = Color(0.68, 0.88, 1, 0.66)
 
 [sub_resource type="StandardMaterial3D" id="StandardMaterial3D_ambient_particle"]
 transparency = 1
 shading_mode = 0
-albedo_color = Color(0.62, 0.84, 1, 0.58)
+albedo_color = Color(0.7, 0.9, 1, 0.72)
+blend_mode = 1
 
 [sub_resource type="SphereMesh" id="SphereMesh_ambient_particle"]
 material = SubResource("StandardMaterial3D_ambient_particle")
-radius = 0.035
-height = 0.07
+radius = 0.06
+height = 0.12
 
 [sub_resource type="BoxMesh" id="BoxMesh_floor"]
 size = Vector3(140, 1, 140)
@@ -108,8 +109,8 @@ light_energy = 0.35
 
 [node name="AmbientParticles" type="GPUParticles3D" parent="." unique_id=1862239551]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 5, 0)
-amount = 72
-lifetime = 14.0
+amount = 104
+lifetime = 16.0
 preprocess = 4.0
 visibility_aabb = AABB(-75, -12, -75, 150, 30, 150)
 process_material = SubResource("ParticleProcessMaterial_ambient")
