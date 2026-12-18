@@ -9,8 +9,8 @@ class_name VesperMinion
 signal died(minion: VesperMinion)
 signal hatched(minion: VesperMinion)
 
-var max_hp: float = 95.0
-var current_hp: float = 95.0
+var max_hp: float = 320.0
+var current_hp: float = 320.0
 var speed: float = 4.4
 var contact_damage: float = 9.0
 var active: bool = false
@@ -40,7 +40,7 @@ func _ready() -> void:
 	_build_hurtbox()
 
 
-func configure_cocoon(spawn_position: Vector3, player: Node3D, hp: float = 95.0, move_speed: float = 4.4, hatch_time: float = 2.2) -> void:
+func configure_cocoon(spawn_position: Vector3, player: Node3D, hp: float = 320.0, move_speed: float = 4.4, hatch_time: float = 2.2) -> void:
 	max_hp = hp
 	current_hp = hp
 	speed = move_speed

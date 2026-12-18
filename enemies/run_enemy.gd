@@ -18,40 +18,40 @@ signal exploded(enemy: RunEnemy, center: Vector3, radius: float, damage: float, 
 
 const ARCHETYPES := {
 	"chaser": {
-		"max_hp": 62.0, "speed": 3.7, "contact_damage": 8.0, "xp_value": 1,
+		"max_hp": 58.0, "speed": 3.7, "contact_damage": 8.0, "xp_value": 2,
 		"radius": 0.78, "height": 0.85, "color": Color(0.08, 0.46, 0.16),
 	},
 	"swift": {
-		"max_hp": 36.0, "speed": 5.8, "contact_damage": 6.0, "xp_value": 1,
+		"max_hp": 32.0, "speed": 5.6, "contact_damage": 6.0, "xp_value": 2,
 		"radius": 0.55, "height": 1.05, "color": Color(0.10, 0.72, 0.85),
 	},
 	"tank": {
-		"max_hp": 265.0, "speed": 2.15, "contact_damage": 16.0, "xp_value": 5,
+		"max_hp": 230.0, "speed": 2.15, "contact_damage": 15.0, "xp_value": 7,
 		"radius": 1.28, "height": 1.65, "color": Color(0.30, 0.12, 0.58),
 	},
 	# Atirador: mantém ~15m, telegrafa e dispara; cobertura bloqueia o tiro.
 	"shooter": {
-		"max_hp": 85.0, "speed": 2.65, "contact_damage": 7.0, "xp_value": 2,
+		"max_hp": 78.0, "speed": 2.65, "contact_damage": 7.0, "xp_value": 3,
 		"radius": 0.65, "height": 1.25, "color": Color(0.72, 0.85, 0.10),
 	},
 	# Investidor: telegrafa a linha e avança rápido; sair da linha evita.
 	"charger": {
-		"max_hp": 115.0, "speed": 3.05, "contact_damage": 12.0, "xp_value": 2,
+		"max_hp": 105.0, "speed": 3.05, "contact_damage": 11.0, "xp_value": 4,
 		"radius": 0.72, "height": 1.05, "color": Color(0.92, 0.42, 0.10),
 	},
 	# Escudeiro: dano frontal fortemente reduzido; flanquear/atacar por trás.
 	"shieldbearer": {
-		"max_hp": 195.0, "speed": 2.30, "contact_damage": 10.0, "xp_value": 3,
+		"max_hp": 175.0, "speed": 2.30, "contact_damage": 10.0, "xp_value": 5,
 		"radius": 0.90, "height": 1.55, "color": Color(0.32, 0.45, 0.62),
 	},
 	# Invocador: fica atrás, gera perseguidores com cap e acelera aliados perto.
 	"summoner": {
-		"max_hp": 155.0, "speed": 2.40, "contact_damage": 8.0, "xp_value": 4,
+		"max_hp": 140.0, "speed": 2.40, "contact_damage": 8.0, "xp_value": 6,
 		"radius": 0.78, "height": 1.60, "color": Color(0.85, 0.20, 0.75),
 	},
 	# Explosivo: aproxima, acende o pavio com telegraph e detona em área.
 	"bomber": {
-		"max_hp": 58.0, "speed": 4.25, "contact_damage": 5.0, "xp_value": 2,
+		"max_hp": 52.0, "speed": 4.1, "contact_damage": 5.0, "xp_value": 3,
 		"radius": 0.62, "height": 0.95, "color": Color(0.95, 0.18, 0.16),
 	},
 }
@@ -85,8 +85,8 @@ static var _shared_shapes: Dictionary = {}
 
 var archetype: String = "chaser"
 var pool_id: String = ""
-var max_hp: float = 62.0
-var current_hp: float = 62.0
+var max_hp: float = 58.0
+var current_hp: float = 58.0
 var speed: float = 3.7
 var contact_damage: float = 8.0
 var xp_value: int = 1
@@ -98,6 +98,9 @@ var elite_modifier: String = ""
 var event_id: String = ""
 var summoner_owner_id: int = 0
 var death_awards: bool = true
+## Custo no orçamento do diretor de pressão (etapa 29); o RunManager
+## preenche no spawn a partir do arquétipo/elite.
+var threat_cost: float = 1.2
 var last_damage_was_frontal_block: bool = false
 
 var _player: Node3D
@@ -168,9 +171,9 @@ func configure(
 	xp_value = int(cfg["xp_value"])
 	radius = float(cfg["radius"])
 	if is_elite:
-		max_hp *= 7.0
+		max_hp *= 4.5
 		contact_damage *= 1.6
-		xp_value = xp_value * 8 + 10
+		xp_value = xp_value * 5 + 10
 		radius *= 1.45
 		if elite_modifier == "swift":
 			speed *= 1.38
@@ -211,6 +214,7 @@ func deactivate() -> void:
 	elite_modifier = ""
 	event_id = ""
 	summoner_owner_id = 0
+	threat_cost = 0.0
 	_freeze_timer = 0.0
 	_slow_timer = 0.0
 	_slow_factor = 0.0

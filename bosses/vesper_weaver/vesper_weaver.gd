@@ -41,18 +41,18 @@ enum State {
 	DEFEATED,
 }
 
-@export var base_max_hp: float = 3300.0
+@export var base_max_hp: float = 56000.0
 @export var contact_damage: float = 18.0
 @export var needle_damage: float = 13.0
 @export var thread_damage: float = 18.0
 @export var grid_damage: float = 16.0
 @export var dive_damage: float = 22.0
 @export var eclipse_damage: float = 15.0
-@export var anchor_base_hp: float = 280.0
+@export var anchor_base_hp: float = 1800.0
 @export var phase_two_threshold: float = 0.45
 
-var current_hp: float = 3300.0
-var max_hp: float = 3300.0
+var current_hp: float = 56000.0
+var max_hp: float = 56000.0
 
 var _phase: int = 1
 var _state: State = State.IDLE
@@ -467,7 +467,7 @@ func _spawn_cocoons(amount: int) -> void:
 		var distance := _rng.randf_range(8.0, 13.5)
 		var pos := _clamp_arena(_player_pos() + Vector3(sin(angle), 0.0, cos(angle)) * distance)
 		var minion := _obtain_minion()
-		minion.configure_cocoon(pos, _player, 95.0, 4.8 if _phase == 2 else 4.4, 1.9 if _phase == 2 else 2.25)
+		minion.configure_cocoon(pos, _player, 320.0, 4.8 if _phase == 2 else 4.4, 1.9 if _phase == 2 else 2.25)
 
 
 func _obtain_minion() -> VesperMinion:
