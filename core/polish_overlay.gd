@@ -535,7 +535,7 @@ func burst(world_pos: Vector3, color: Color, amount_scale: float = 1.0) -> void:
 	_burst_index += 1
 	if not is_instance_valid(particles):
 		return
-	particles.amount = maxi(4, int([10, 18, 28][quality] * amount_scale))
+	particles.amount = clampi(int(round([14, 24, 36][quality] * amount_scale)), 6, 72)
 	var material := particles.process_material as ParticleProcessMaterial
 	if material != null:
 		material.color = color
@@ -628,32 +628,63 @@ func _ensure_effects_root() -> void:
 	for i in range(BURST_POOL):
 		var particles := GPUParticles3D.new()
 		particles.name = "Burst%d" % i
-		particles.amount = 18
-		particles.lifetime = 0.55
+		particles.amount = 24
+		particles.lifetime = 0.78
 		particles.one_shot = true
 		particles.explosiveness = 0.92
+		particles.visibility_aabb = AABB(Vector3(-8, -8, -8), Vector3(16, 16, 16))
 		particles.emitting = false
 		var material := ParticleProcessMaterial.new()
 		material.direction = Vector3.UP
 		material.spread = 180.0
-		material.initial_velocity_min = 2.2
-		material.initial_velocity_max = 5.2
-		material.gravity = Vector3(0.0, -6.5, 0.0)
-		material.scale_min = 0.045
-		material.scale_max = 0.11
+		material.initial_velocity_min = 2.8
+		material.initial_velocity_max = 6.6
+		material.gravity = Vector3(0.0, -5.4, 0.0)
+		material.damping_min = 1.4
+		material.damping_max = 2.8
+		# Esfera de 0,13 m de diâmetro * escala 0,55–1,10 = ~0,07–0,14 m.
+		# Antes: quad 0,16 * escala 0,045–0,11 = 0,007–0,018 m, invisível.
+		material.scale_min = 0.55
+		material.scale_max = 1.10
+		material.scale_curve = _burst_scale_curve()
+		material.color_ramp = _burst_color_ramp()
 		material.color = Color.WHITE
 		particles.process_material = material
-		var quad := QuadMesh.new()
-		quad.size = Vector2(0.16, 0.16)
-		var quad_mat := StandardMaterial3D.new()
-		quad_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		quad_mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
-		quad_mat.vertex_color_use_as_albedo = true
-		quad_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		quad.material = quad_mat
-		particles.draw_pass_1 = quad
+		var sphere := SphereMesh.new()
+		sphere.radius = 0.065
+		sphere.height = 0.13
+		sphere.radial_segments = 10
+		sphere.rings = 5
+		var sphere_mat := StandardMaterial3D.new()
+		sphere_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		sphere_mat.vertex_color_use_as_albedo = true
+		sphere_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		sphere_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		sphere.material = sphere_mat
+		particles.draw_pass_1 = sphere
 		_effects_root.add_child(particles)
 		_bursts.append(particles)
+
+
+func _burst_scale_curve() -> CurveTexture:
+	var curve := Curve.new()
+	curve.add_point(Vector2(0.0, 0.55))
+	curve.add_point(Vector2(0.18, 1.0))
+	curve.add_point(Vector2(0.72, 0.82))
+	curve.add_point(Vector2(1.0, 0.08))
+	var texture := CurveTexture.new()
+	texture.curve = curve
+	return texture
+
+
+func _burst_color_ramp() -> GradientTexture1D:
+	var gradient := Gradient.new()
+	gradient.set_color(0, Color(1, 1, 1, 1))
+	gradient.set_color(1, Color(1, 1, 1, 0))
+	gradient.add_point(0.62, Color(1, 1, 1, 0.82))
+	var texture := GradientTexture1D.new()
+	texture.gradient = gradient
+	return texture
 
 
 # ------------------------------------------------------------------- ciclo
@@ -813,6 +844,10 @@ func _apply_particle_quality() -> void:
 	var factor: float = [0.35, 0.7, 1.0][clampi(int(settings.call("get_int", "particle_quality")), 0, 2)]
 	for node in scene.find_children("*", "GPUParticles3D", true, false):
 		var particles := node as GPUParticles3D
+		# Bursts do pool já recebem quantidade pela qualidade em burst();
+		# o scan não pode sobrescrever um burst importante em andamento.
+		if particles.name.begins_with("Burst"):
+			continue
 		var id := particles.get_instance_id()
 		if not _particle_base_amounts.has(id):
 			_particle_base_amounts[id] = particles.amount
