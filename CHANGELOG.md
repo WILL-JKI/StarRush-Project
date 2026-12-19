@@ -4,6 +4,10 @@ Todas as mudanças relevantes do StarRush são registradas aqui. O projeto ainda
 
 ## [Não lançado]
 
+### Corrigido
+
+- Bugs do playtest da ponta #37 (etapa 38): geleinhas do Rei Geleia morrendo escalavam a raiz (pai da Hurtbox) com escala não uniforme e o Jolt recusava a forma (`_try_build_shape`, hitbox tratada como uniforme 1,36); squash de morte agora é só no visual, preservando animação e hitbox. Ímã Vivo quebrava com `bool(null)` ao puxar damageable sem `is_elite` (geleinhas); a checagem de elite agora é segura para qualquer alvo. Sem mudança de balanceamento dos amuletos.
+
 ### Alterado
 
 - Balanceamento da preparação e dos bosses (etapa 29): spawn contínuo virou **diretor de pressão** com orçamento de ameaça por arquétipo/elite, ondas de pico/respiro, adaptação limitada ao ritmo de abates, teto de entradas (≤2,3/s, era ~13/s no fim da Floresta 1) e caps de vivos menores (52/64/72/80, teto duro 80). Monstros escalam menos (HP ×2,05 no progresso, era ×2,9), XP por abate e moedas de elite/evento subiram para a economia não colapsar, e os bosses foram recalibrados pelo DPS esperado (Rei Geleia ~69s de luta alvo; demais ~111–123s), sem redesenho. Modelo completo em `docs/BALANCE_PRESSURE_DIRECTOR.md`.
