@@ -2765,7 +2765,9 @@ func _tick_living_magnet(delta: float) -> void:
 		var distance := flat.length()
 		if distance < 1.2 or distance > 14.0:
 			continue
-		var strength := 0.07 if bool(target.get("is_elite")) else 0.14
+		# Nem todo damageable tem is_elite (ex.: geleinhas do Rei Geleia);
+		# get() retorna null e bool(null) é erro em GDScript.
+		var strength := 0.07 if target.get("is_elite") == true else 0.14
 		target.global_position += flat.normalized() * strength
 		pulled += 1
 

@@ -44,6 +44,8 @@ func configure(spawn_pos: Vector3, player: Node3D, hp: float = 240.0, move_speed
 	active = true
 	visible = true
 	scale = Vector3.ONE
+	if _visual != null:
+		_visual.scale = Vector3.ONE
 	set_physics_process(true)
 	_set_hurtbox_enabled(true)
 
@@ -88,7 +90,10 @@ func _physics_process(delta: float) -> void:
 	if _dying:
 		_death_timer -= delta
 		var t := clampf(_death_timer / 0.22, 0.0, 1.0)
-		scale = Vector3(2.0 - t, maxf(0.08, t), 2.0 - t)
+		# Squash só no visual: escalar a raiz (pai da Hurtbox Area3D) com
+		# escala não uniforme faz o Jolt recusar a forma e achatar a hitbox.
+		if _visual != null:
+			_visual.scale = Vector3(2.0 - t, maxf(0.08, t), 2.0 - t)
 		if _death_timer <= 0.0:
 			deactivate()
 		return
